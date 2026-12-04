@@ -166,6 +166,8 @@ internal static partial class AccountSecurityService
                     AdmissionOperations.Finish(link, now, cancelled: true);
                     link.State = AuthenticationOperationState.Superseded;
                 }
+                // The username and email become free for a new account.
+                RecoveryContact.ReleaseLookup(unit.User, unit.Security);
                 audits.Add("AccountDeleted");
                 restrictive = true;
             }

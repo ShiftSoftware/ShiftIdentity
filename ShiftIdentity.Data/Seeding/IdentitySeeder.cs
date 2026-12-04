@@ -361,7 +361,11 @@ public sealed class IdentitySeeder(ShiftIdentityDbContext db, IEnumerable<Type> 
                     throw new IdentitySeedException([$"Users ({r.Username}): a new user needs Password, or PasswordHash and Salt."]);
                 if (write)
                 {
-                    var (oldUsername, oldEmail) = (row.Username, row.Email);
+                    // A deleted row the seed brings back has no lookup keys (deleting released them), so it is keyed
+                    // again below as if its identifiers had changed.
+                    var restored = !isNew && db.Entry(row).Property(x => x.IsDeleted).OriginalValue;
+                    string? oldUsername = restored ? null : row.Username;
+                    string? oldEmail = restored ? null : row.Email;
                     var branch = r.CompanyBranch is null ? null : branches[r.CompanyBranch];
                     row.Username = r.Username; row.FullName = r.FullName ?? r.Username; row.Email = r.Email; row.EmailVerified = r.EmailVerified;
                     row.Phone = r.Phone; row.PhoneVerified = r.PhoneVerified; row.BirthDate = r.BirthDate; row.IntegrationId = r.IntegrationId;

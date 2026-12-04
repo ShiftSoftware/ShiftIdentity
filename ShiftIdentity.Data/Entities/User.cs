@@ -16,6 +16,7 @@ using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.DTOs.User;
 using ShiftSoftware.ShiftIdentity.Core.Localization;
 using ShiftSoftware.ShiftIdentity.Core.Models;
+using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Services;
 using ShiftSoftware.TypeAuth.Core;
 
@@ -464,8 +465,15 @@ public class User : ShiftEntity<User>,
         // Without the authority, deleting needs the admin to cover everything the user holds (review F16). Base() has
         // only flagged the tracked row; nothing is saved when this refuses.
         else
-            await RefuseUncoveredAsync(context.Services.GetRequiredService<ShiftIdentityDbContext>(), context.Services.GetRequiredService<ITypeAuthService>(),
+        {
+            var db = context.Services.GetRequiredService<ShiftIdentityDbContext>();
+            await RefuseUncoveredAsync(db, context.Services.GetRequiredService<ITypeAuthService>(),
                 context.Services.GetRequiredService<ShiftIdentityLocalizer>(), deleted);
+            // The username and email become free for a new account. A user the authority has not seen has no row yet.
+            var deletedID = deleted.ID;
+            if (await db.Set<UserSecurityState>().SingleOrDefaultAsync(x => x.UserID == deletedID) is { } security)
+                RecoveryContact.ReleaseLookup(deleted, security);
+        }
 
         return deleted;
     }

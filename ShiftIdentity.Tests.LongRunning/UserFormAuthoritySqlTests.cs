@@ -770,6 +770,29 @@ public sealed class UserFormAuthoritySqlTests(SqlIdentityFixture fixture) : ICla
         Assert.Equal(AuthenticationFailure.InvalidProof, Assert.IsType<AuthenticationRefused>(await LoginAsync(host, username, Password)).Code);
     }
 
+    [Fact]
+    public async Task A_deleted_users_username_and_email_can_be_given_to_a_new_account()
+    {
+        using var host = await HostAsync();
+        var email = $"reused-{Guid.NewGuid():N}@example.invalid";
+        var first = NewUser(email: email, requireChange: false, sendVerification: false);
+        var id = await CreateAsync(host, first);
+        using (var response = await host.Client.DeleteAsync($"/api/IdentityUser/{id}"))
+            Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var (_, released) = await StateAsync(id);
+        Assert.Null(released.UsernameLookupKey); Assert.Null(released.EmailLookupKey);
+
+        // The same username and email, spelled in another case: the lookup keys would have been equal.
+        var second = NewUser(email: email.ToUpperInvariant(), requireChange: false, sendVerification: false);
+        second.Username = first.Username.ToUpperInvariant();
+        var newID = await CreateAsync(host, second);
+
+        var (_, state) = await StateAsync(newID);
+        Assert.Equal(first.Username.ToUpperInvariant(), state.UsernameLookupKey);
+        Assert.Equal(email.ToUpperInvariant(), state.EmailLookupKey);
+        Assert.IsType<SessionIssued>(await LoginAsync(host, second.Username, Password));
+    }
+
     [Theory]
     [InlineData("self", HttpStatusCode.Forbidden)]
     [InlineData("permission", HttpStatusCode.Forbidden)]

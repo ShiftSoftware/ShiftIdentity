@@ -48,6 +48,33 @@ public sealed class RecoveryContactPolicyTests
     }
 
     [Fact]
+    public void Releasing_a_deleted_users_lookup_frees_both_keys_and_ends_its_contact_authority()
+    {
+        var user = new User { ID = 1, Username = "saved-user", Email = "saved@example.invalid" };
+        var state = new UserSecurityState { UserID = 1 };
+        RecoveryContact.InitializeLookup(user, state);
+        RecoveryContact.RecordOwnership(user, state, RecoveryEmailProvenance.TrustedAdminAssignment);
+
+        // Only a deleted user's keys are released.
+        Assert.Throws<InvalidOperationException>(() => RecoveryContact.ReleaseLookup(user, state));
+        user.IsDeleted = true;
+        RecoveryContact.ReleaseLookup(user, state);
+
+        Assert.Null(state.UsernameLookupKey);
+        Assert.Null(state.EmailLookupKey);
+        Assert.Null(state.RecoveryEmail);
+        Assert.Equal(RecoveryEmailProvenance.Unknown, state.RecoveryEmailProvenance);
+        Assert.Equal(2, state.ContactRevision);
+        // Releasing again changes nothing.
+        RecoveryContact.ReleaseLookup(user, state);
+        Assert.Equal(2, state.ContactRevision);
+        // The released row is what a user created already deleted gets.
+        var createdDeleted = new UserSecurityState { UserID = 1 };
+        RecoveryContact.InitializeLookup(user, createdDeleted);
+        Assert.Equal((createdDeleted.UsernameLookupKey, createdDeleted.EmailLookupKey), (state.UsernameLookupKey, state.EmailLookupKey));
+    }
+
+    [Fact]
     public void Email_change_invalidates_old_authority_and_returning_to_the_old_address_does_not_restore_its_revision()
     {
         var user = new User { ID = 1, Username = "saved-user", Email = "first@example.invalid", EmailVerified = true, PhoneVerified = true, IsActive = true };

@@ -231,6 +231,34 @@ public sealed class SqliteSeedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UpdateExisting_restores_a_deleted_user_with_new_lookup_keys()
+    {
+        using var host = HostOn(() => Context());
+        await host.SeedShiftIdentitySqliteAsync(FullObject(), Ct);
+        await using (var db = Context())
+        {
+            // A deleted user, as a dashboard delete leaves it: flagged, its lookup keys released.
+            var user = await db.Users.SingleAsync(Ct);
+            var security = await db.Set<UserSecurityState>().SingleAsync(Ct);
+            user.IsDeleted = true;
+            RecoveryContact.ReleaseLookup(user, security);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var restore = FullObject();
+        restore.UpdateExisting = true;
+        restore.Users[0].ID = (await Context().Users.IgnoreQueryFilters().SingleAsync(Ct)).ID;
+        restore.Users[0].Password = null;
+        await host.SeedShiftIdentitySqliteAsync(restore, Ct);
+
+        await using var after = Context();
+        var restored = await after.Users.IgnoreQueryFilters().SingleAsync(Ct);
+        var keys = await after.Set<UserSecurityState>().SingleAsync(Ct);
+        Assert.False(restored.IsDeleted);
+        Assert.True(RecoveryContact.LookupMatches(restored, keys));
+    }
+
+    [Fact]
     public async Task A_seed_with_problems_reports_every_one_and_writes_nothing()
     {
         await using var db = Context();

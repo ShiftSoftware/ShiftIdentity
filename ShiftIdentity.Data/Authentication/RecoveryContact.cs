@@ -56,6 +56,23 @@ public static class RecoveryContact
             RecordOwnership(user, security, RecoveryEmailProvenance.VerifiedLegacyMigration);
     }
 
+    /// <summary>
+    /// Frees a deleted user's username and email for reuse. The lookup indexes are unique over every row, deleted or
+    /// not, so a deleted user that kept its keys would block a new account with the same username or email. A deleted
+    /// user's keys are never read (<see cref="LookupMatches"/> refuses deleted users), and a user created already
+    /// deleted gets none (<see cref="InitializeLookup"/>), so this brings a deleted row to that same state.
+    /// </summary>
+    public static void ReleaseLookup(User user, UserSecurityState security)
+    {
+        RequireSubject(user, security);
+        if (!user.IsDeleted) throw new InvalidOperationException("Only a deleted user's lookup keys are released.");
+        if (security.UsernameLookupKey is null && security.EmailLookupKey is null) return;
+        security.UsernameLookupKey = null;
+        security.EmailLookupKey = null;
+        security.ContactRevision = checked(security.ContactRevision + 1);
+        Invalidate(security);
+    }
+
     public static void Invalidate(UserSecurityState security)
     {
         security.RecoveryEmail = null; security.RecoveryEmailRevision = null;
