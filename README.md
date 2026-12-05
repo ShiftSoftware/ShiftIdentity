@@ -9,3 +9,7 @@ login page), sign out, listen for user changes, and get a fresh access token. It
 - `src/login.js`: the library, plain ES5 (works as a `<script>` that sets `window.LoginJS`, as CommonJS, or as AMD).
 - `docs/index.html`: the API documentation. Open it in a browser.
 - `npm test`: checks that the library has exactly the documented functions (Node 18 or later).
+
+## License
+
+Copyright 2026 Shift Software Company for General Trading and Information Technology Ltd. Licensed under the [Apache License, Version 2.0](LICENSE).
