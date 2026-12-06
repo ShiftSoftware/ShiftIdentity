@@ -1,17 +1,29 @@
 # Login JS
 
 Sign-in for ShiftIdentity from any JavaScript app: read the signed-in user, sign in (headless or through Identity's
-login page), sign out, listen for user changes, and get a fresh access token. It will ship on npm
-(`@shiftsoftware/login-js`) and from a CDN. The API is documented in `docs/index.html`; open it in a browser.
+login page), sign out, listen for user changes, and get a fresh access token. It ships on npm as `login-js`, and
+jsDelivr serves it from there. The API is documented in `docs/index.html`; open it in a browser.
 
 TypeScript, built to ES modules with type declarations (`npm run build` writes `dist/`). No runtime dependencies.
 
+```sh
+npm install login-js
+```
+
 ```js
-import LoginJS from '@shiftsoftware/login-js';
+import LoginJS from 'login-js';
 
 const auth = LoginJS.create({ identityUrl: 'https://identity.example.com', appId: 'my-app' });
 auth.onUserChange((user) => render(user));
 await auth.signIn({ username, password });
+```
+
+Without a bundler, import it from jsDelivr, pinned to a version:
+
+```html
+<script type="module">
+  import LoginJS from 'https://cdn.jsdelivr.net/npm/login-js@0.1.0/dist/index.js';
+</script>
 ```
 
 ## Source
@@ -57,6 +69,17 @@ TIQ Identity's Development settings register the app `loginjs-dev` with the addr
 The MFA, lockout and forced-password-change cases change SuperUser in that database and put it back afterwards.
 
 `npm run dev` serves the playground on `http://localhost:5300` to try each call by hand.
+
+## Release
+
+`azure-pipelines.yml` publishes to npm when a tag `release-<version>` is pushed, and never on pull requests.
+
+1. Raise `version` in `package.json` (and `version` in `src/index.ts`), merge to `main`.
+2. Tag that commit `release-<version>` (for example `release-0.2.0`) and push the tag.
+3. The pipeline checks the tag matches the version, runs `npm test`, builds, publishes with the `NPM` service
+   connection, waits a minute and purges jsDelivr's `@latest` cache (`npm run purge`).
+
+jsDelivr needs no setup: every npm version is at `https://cdn.jsdelivr.net/npm/login-js@<version>/`.
 
 ## Limits of the current server
 

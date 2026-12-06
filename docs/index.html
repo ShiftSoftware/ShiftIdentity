@@ -252,18 +252,18 @@
 
     <section id="install" class="part">
       <h2>Install</h2>
-      <p class="intro">Login JS is written in TypeScript and ships as ES modules with type declarations, with no runtime dependencies. Neither npm nor a CDN has it yet.</p>
+      <p class="intro">Login JS is written in TypeScript and ships as ES modules with type declarations, with no runtime dependencies. It is published on npm as <code>login-js</code>, and jsDelivr serves every published version.</p>
       <div class="install">
         <div>
           <h3>npm</h3>
-<pre><code>npm install @shiftsoftware/login-js
+<pre><code>npm install login-js
 
-import LoginJS from '@shiftsoftware/login-js';</code></pre>
+import LoginJS from 'login-js';</code></pre>
         </div>
         <div>
           <h3>Script tag</h3>
 <pre><code>&lt;script type="module"&gt;
-  import LoginJS from '…/dist/index.js';
+  import LoginJS from 'https://cdn.jsdelivr.net/npm/login-js@0.1.0/dist/index.js';
 &lt;/script&gt;
 </code></pre>
         </div>
