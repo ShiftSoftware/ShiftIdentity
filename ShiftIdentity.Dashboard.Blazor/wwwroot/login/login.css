@@ -22,11 +22,11 @@
   --font: var(--language-font,) "Login Arabic", Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Arabic", Tahoma, Helvetica, Arial, sans-serif;
   --tap: 300ms;
   --fade: 125ms;
-  --settle: 500ms;
+  --settle: 400ms;
   --ease: cubic-bezier(.2, 0, 0, 1);
   --ease-out: cubic-bezier(.2, 0, 0, 1);
   --ease-in: cubic-bezier(.2, 0, 0, 1);
-  --slide: 500ms;
+  --slide: 400ms;
   --slide-ease: cubic-bezier(.2, 0, 0, 1);
   --pad-x: 2.5rem;
   --dir: 1;
@@ -391,6 +391,7 @@ button.link {
 button.link:hover { background: color-mix(in srgb, var(--primary) 8%, transparent); }
 
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+[tabindex="-1"]:focus-visible { outline: none; }
 
 .divider { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .75rem; color: var(--text-2); font-size: .8125rem; padding-block: .25rem .75rem; }
 .divider::before, .divider::after { content: ""; height: 1px; background: var(--line); }

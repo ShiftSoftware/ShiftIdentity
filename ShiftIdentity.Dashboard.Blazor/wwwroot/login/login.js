@@ -1,7 +1,7 @@
 const ASSETS = '/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/login/';
 const LOGIN_JS = 'https://cdn.jsdelivr.net/npm/shift-login-js@latest/dist/index.js';
-const SETTLE = 500;
-const SLIDE = 500;
+const SETTLE = 400;
+const SLIDE = 400;
 const DEVICE_LETTERS = /^[BCDFGHJKLMNPQRSTVWXZ]{8}$/;
 const RTL_LANGUAGES = ['ar', 'ku', 'ckb', 'fa', 'he', 'ur'];
 const ROUTES = {
@@ -43,6 +43,7 @@ const state = {
   providers: { microsoft: false, google: false, microsoftDomains: [] },
   view: null,
   ready: false,
+  booting: true,
   trail: [],
   emailMode: 'reset',
   passwordMode: 'change',
@@ -89,6 +90,7 @@ async function boot() {
     requestReset: () => startEmailRequest('reset', false),
     requestVerification: () => startEmailRequest('verify', false)
   })[state.route]();
+  state.booting = false;
 }
 
 function readRoute() {
@@ -328,10 +330,14 @@ function show(name, { back = false, keepTrail = false } = {}) {
   state.view = name;
 
   $('#back').classList.toggle('shown', state.trail.length > 0);
-  if (!state.ready) {
+  if (!state.ready || state.booting) {
     state.ready = true;
+    if (name !== 'working') state.booting = false;
     const first = viewOf(name);
-    for (const view of $$('.view')) view.inert = view !== first;
+    for (const view of $$('.view')) {
+      view.classList.remove('current', 'entering', 'leaving', 'backward');
+      view.inert = view !== first;
+    }
     first.classList.add('current');
     $('#card').setAttribute('aria-busy', String(name === 'working'));
     $('#card').classList.add('ready');
@@ -425,7 +431,7 @@ function refreshDynamicText() {
   target.textContent = state.link?.maskedTarget ?? '';
   $('#verify-target').textContent = state.link?.maskedTarget ?? '';
   if (state.device) {
-    bold($('#device-question'), t('{0} is asking to sign in.'), state.device.clientName);
+    bold($('#device-question'), '{0} is asking to sign in.', state.device.clientName);
     $('#device-account-title').textContent = t('Which account should {0} use?', state.device.clientName);
     $('#device-code').textContent = state.device.userCode;
   }
@@ -434,14 +440,14 @@ function refreshDynamicText() {
     $('#consent-initial').textContent = initial(state.appCode.appName);
     const user = state.client?.getUser();
     $('#consent-user').textContent = initial(user?.fullName || user?.username || '?');
-    bold($('#consent-account'), t('Signed in as {0}'), user?.fullName || user?.username || '');
+    bold($('#consent-account'), 'Signed in as {0}', user?.fullName || user?.username || '');
   }
   if (state.result) applyResult();
 }
 
 function bold(element, template, ...values) {
   element.replaceChildren();
-  const parts = template.split(/(\{\d\})/);
+  const parts = (state.dictionary[template] || template).split(/(\{\d\})/);
   for (const part of parts) {
     const match = /^\{(\d)\}$/.exec(part);
     if (match) {
@@ -722,7 +728,10 @@ function stepRequired(result) {
 }
 
 async function signedIn() {
-  if (state.route === 'authCode') return issueAppCode();
+  if (state.route === 'authCode') {
+    state.signedInHere = true;
+    return issueAppCode();
+  }
   show('working');
   $('#working-title').textContent = t('Signing in…');
   location.assign(localReturnPath(state.providerReturnUrl || state.query.get('ReturnUrl')));
@@ -916,9 +925,14 @@ async function issueAppCode() {
     return notice('signIn', { text: 'Your session has expired. Please log in again.', tone: 'info', slot: 'info' });
   }
   if (result.kind === 'temporarilyUnavailable') {
-    return showResult({ tone: 'danger', title: "We couldn't reach the sign-in service.", text: 'Check your connection and try again in a moment.', action: 'Retry', onAction: issueAppCode });
+    return showResult({ tone: 'danger', title: "We couldn't reach the sign-in service.", text: 'Check your connection and try again in a moment.', action: 'Retry', onAction: () => location.reload() });
   }
-  showResult({ tone: 'danger', title: "We couldn't sign you in.", text: result.serverMessage || 'The request could not be completed. Please try again.', raw: !!result.serverMessage, action: 'Retry', onAction: issueAppCode });
+  if (!state.signedInHere) {
+    await state.client.signOut();
+    await showSignIn();
+    return notice('signIn', { text: 'Your session has expired. Please log in again.', tone: 'info', slot: 'info' });
+  }
+  showResult({ tone: 'danger', title: "We couldn't sign you in.", text: result.serverMessage || 'The request could not be completed. Please try again.', raw: !!result.serverMessage, action: 'Retry', onAction: () => location.reload() });
 }
 
 async function allowApp(event) {
@@ -999,7 +1013,7 @@ function applyResult() {
   icon.className = 'hero-icon ' + (result.tone ?? '');
   icon.innerHTML = result.icon ?? ICONS[result.tone] ?? ICONS.danger;
   $('#result-title').textContent = t(result.title);
-  if (result.bold) bold($('#result-text'), t(result.text), ...result.bold);
+  if (result.bold) bold($('#result-text'), result.text, ...result.bold);
   else $('#result-text').textContent = result.raw ? result.text : t(result.text);
   $('#result-action-label').textContent = t(result.action);
   $('#result-action').onclick = () => {
