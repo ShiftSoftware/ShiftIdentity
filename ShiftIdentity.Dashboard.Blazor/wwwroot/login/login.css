@@ -22,11 +22,11 @@
   --font: var(--language-font,) "Login Arabic", Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Arabic", Tahoma, Helvetica, Arial, sans-serif;
   --tap: 300ms;
   --fade: 125ms;
-  --settle: 300ms;
+  --settle: 500ms;
   --ease: cubic-bezier(.2, 0, 0, 1);
   --ease-out: cubic-bezier(.2, 0, 0, 1);
   --ease-in: cubic-bezier(.2, 0, 0, 1);
-  --slide: 300ms;
+  --slide: 500ms;
   --slide-ease: cubic-bezier(.2, 0, 0, 1);
   --pad-x: 2.5rem;
   --dir: 1;

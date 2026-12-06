@@ -1,7 +1,7 @@
 const ASSETS = '/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/login/';
 const LOGIN_JS = 'https://cdn.jsdelivr.net/npm/shift-login-js@latest/dist/index.js';
-const SETTLE = 300;
-const SLIDE = 300;
+const SETTLE = 500;
+const SLIDE = 500;
 const DEVICE_LETTERS = /^[BCDFGHJKLMNPQRSTVWXZ]{8}$/;
 const RTL_LANGUAGES = ['ar', 'ku', 'ckb', 'fa', 'he', 'ur'];
 const ROUTES = {
