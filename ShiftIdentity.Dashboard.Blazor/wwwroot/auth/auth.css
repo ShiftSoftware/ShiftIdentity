@@ -322,6 +322,7 @@ form { display: grid; gap: 1.75rem; }
 
 .reveal:hover { background-color: color-mix(in srgb, var(--text) 8%, transparent); }
 .reveal svg { width: 1.25rem; height: 1.25rem; fill: currentColor; }
+.reveal[aria-pressed="true"] .eye, .reveal:not([aria-pressed="true"]) .eye-off { display: none; }
 
 button.primary, button.secondary, .provider {
   position: relative;
@@ -547,7 +548,7 @@ button.link:hover { background: color-mix(in srgb, var(--primary) 8%, transparen
   animation: spin .8s linear infinite;
 }
 
-[data-view="working"] h1 { font-size: 1.125rem; font-weight: 500; color: var(--text-2); }
+[data-screen="working"] h1 { font-size: 1.125rem; font-weight: 500; color: var(--text-2); }
 
 
 .footnote { margin: 0; font-size: .75rem; color: var(--text-2); opacity: .8; text-align: center; min-height: 1em; }

@@ -4,12 +4,12 @@ using System.Linq;
 namespace ShiftSoftware.ShiftIdentity.Core;
 
 /// <summary>
-/// The sign-in pages are one static HTML page shipped in ShiftIdentity.Dashboard.Blazor's static web assets. A host
+/// The auth pages (sign-in, consent, device sign-in, reset and verify links) are one static HTML page shipped in ShiftIdentity.Dashboard.Blazor's static web assets. A host
 /// serves it at the <see cref="Routes"/> by rewriting them to <see cref="File"/>, so no Blazor loads before the form.
 /// </summary>
-public static class StaticLoginPage
+public static class StaticAuthPages
 {
-    public const string File = "/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/login/index.html";
+    public const string File = "/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html";
 
     public static readonly string[] Routes =
     [
@@ -31,7 +31,7 @@ public static class StaticLoginPage
     }
 
     /// <summary>
-    /// The static page's own address for a sign-in route, for a host that does not rewrite the routes. The page reads
+    /// The static page's own address for an auth route, for a host that does not rewrite the routes. The page reads
     /// which screen to show from <c>screen</c>; the query and fragment are kept.
     /// </summary>
     public static string Address(string route, string query, string fragment)

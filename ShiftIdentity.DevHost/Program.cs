@@ -62,7 +62,7 @@ await using var app = builder.Build();
 app.UseDevHostGuard(hosts, options.LanAddress is not null, loopbackOrigin, options.TunnelOrigin);
 app.UseRefreshFaults();
 app.UseBlazorFrameworkFiles();
-app.UseShiftIdentityLoginPage();
+app.UseShiftIdentityAuthPages();
 // The static files include the JavaScript token client for the /dev pages, at the path the ShiftIdentity.Blazor package
 // ships it: _content/ShiftSoftware.ShiftIdentity.Blazor/clients/. Through the project reference the files are read from
 // clients/javascript/src, so an edit there needs no rebuild.
