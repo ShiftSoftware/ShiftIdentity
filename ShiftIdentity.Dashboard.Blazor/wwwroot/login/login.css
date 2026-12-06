@@ -92,9 +92,10 @@ body {
   border: 1px solid var(--line);
   box-shadow: 0 24px 60px rgba(0, 0, 0, .10), 0 2px 6px rgba(0, 0, 0, .04);
   overflow: clip;
-  animation: rise 900ms var(--ease-out) both;
+  visibility: hidden;
 }
 
+.card.ready { visibility: visible; animation: rise var(--slide) var(--ease-out) both; }
 .card.failed { animation: nudge 420ms var(--ease-out); }
 
 @keyframes rise { from { opacity: 0; translate: 0 .75rem; scale: .985; } }
@@ -230,18 +231,6 @@ body {
 .view.leaving { opacity: 1; visibility: visible; animation: slide-out var(--slide) var(--slide-ease) both; }
 
 @keyframes slide-in { from { translate: calc(var(--dir) * (100% + var(--pad-x))) 0; } to { translate: 0 0; } }
-.view.unveiling {
-  inset: 0;
-  z-index: 2;
-  padding-inline: var(--pad-x);
-  align-content: start;
-  opacity: 1;
-  visibility: visible;
-  background: var(--surface);
-  animation: unveil var(--slide) var(--slide-ease) both;
-}
-
-@keyframes unveil { from { translate: 0 0; } to { translate: calc(var(--dir) * -100%) 0; } }
 @keyframes slide-out { from { translate: 0 0; } to { translate: calc(var(--dir) * -1 * (100% + var(--pad-x))) 0; } }
 
 .view > * { margin: 0; }
@@ -560,12 +549,6 @@ button.link:hover { background: color-mix(in srgb, var(--primary) 8%, transparen
 
 [data-view="working"] h1 { font-size: 1.125rem; font-weight: 500; color: var(--text-2); }
 
-.shimmer-block { position: relative; overflow: hidden; border-radius: .875rem; background: var(--tint); justify-self: center; }
-.shimmer-block::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--surface) 70%, transparent) 50%, transparent 80%); transform: translateX(-100%); animation: sheen 1.3s var(--ease) infinite; }
-.shimmer-block.title { width: 55%; height: 1.75rem; }
-.shimmer-block.line { width: 75%; height: .875rem; border-radius: 999px; }
-.shimmer-block.field { width: 100%; height: 3rem; }
-.shimmer-block.button { width: 100%; height: 3rem; border-radius: 999px; }
 
 .footnote { margin: 0; font-size: .75rem; color: var(--text-2); opacity: .8; text-align: center; min-height: 1em; }
 
@@ -577,5 +560,5 @@ button.link:hover { background: color-mix(in srgb, var(--primary) 8%, transparen
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; transition-delay: 0s !important; }
-  button.busy::before, .shimmer-block::before, .consent-line i { animation: none !important; }
+  button.busy::before, .consent-line i { animation: none !important; }
 }

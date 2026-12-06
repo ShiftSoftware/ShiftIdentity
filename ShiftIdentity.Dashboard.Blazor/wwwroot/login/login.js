@@ -2,8 +2,6 @@ const ASSETS = '/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/login/';
 const LOGIN_JS = 'https://cdn.jsdelivr.net/npm/shift-login-js@latest/dist/index.js';
 const SETTLE = 750;
 const SLIDE = 750;
-const SKELETON = 3000;
-const bootStarted = performance.now();
 const DEVICE_LETTERS = /^[BCDFGHJKLMNPQRSTVWXZ]{8}$/;
 const RTL_LANGUAGES = ['ar', 'ku', 'ckb', 'fa', 'he', 'ur'];
 const ROUTES = {
@@ -43,8 +41,8 @@ const state = {
   language: null,
   client: null,
   providers: { microsoft: false, google: false, microsoftDomains: [] },
-  view: 'loading',
-  skeleton: true,
+  view: null,
+  ready: false,
   trail: [],
   emailMode: 'reset',
   passwordMode: 'change',
@@ -330,9 +328,14 @@ function show(name, { back = false, keepTrail = false } = {}) {
   state.view = name;
 
   $('#back').classList.toggle('shown', state.trail.length > 0);
-  if (state.skeleton) {
-    clearTimeout(show.unveil);
-    show.unveil = setTimeout(unveil, Math.max(0, SKELETON - (performance.now() - bootStarted)));
+  if (!state.ready) {
+    state.ready = true;
+    const first = viewOf(name);
+    for (const view of $$('.view')) view.inert = view !== first;
+    first.classList.add('current');
+    $('#card').setAttribute('aria-busy', String(name === 'working'));
+    $('#card').classList.add('ready');
+    focusView(first);
     return;
   }
 
@@ -358,7 +361,7 @@ function show(name, { back = false, keepTrail = false } = {}) {
   incoming.classList.add('current', 'entering');
   if (back) incoming.classList.add('backward');
   incoming.inert = false;
-  $('#card').setAttribute('aria-busy', String(name === 'loading' || name === 'working'));
+  $('#card').setAttribute('aria-busy', String(name === 'working'));
   $('#back').classList.toggle('shown', state.trail.length > 0);
 
   const endHeight = incoming.offsetHeight;
@@ -370,26 +373,6 @@ function show(name, { back = false, keepTrail = false } = {}) {
     viewport.style.height = '';
     outgoing?.classList.remove('leaving', 'backward');
     incoming.classList.remove('entering', 'backward');
-  }, SLIDE + 40);
-  focusView(incoming);
-}
-
-function unveil() {
-  state.skeleton = false;
-  const viewport = $('#viewport');
-  const skeleton = viewOf('loading');
-  const incoming = viewOf(state.view);
-  viewport.style.height = viewport.offsetHeight + 'px';
-  for (const view of $$('.view')) view.inert = view !== incoming;
-  skeleton.classList.remove('current');
-  skeleton.classList.add('unveiling');
-  incoming.classList.add('current');
-  $('#card').setAttribute('aria-busy', String(state.view === 'working'));
-  const endHeight = incoming.offsetHeight;
-  requestAnimationFrame(() => { viewport.style.height = endHeight + 'px'; });
-  setTimeout(() => {
-    viewport.style.height = '';
-    skeleton.classList.remove('unveiling');
   }, SLIDE + 40);
   focusView(incoming);
 }
