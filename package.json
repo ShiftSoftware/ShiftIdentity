@@ -1,5 +1,5 @@
 {
-  "name": "login-js",
+  "name": "shift-login-js",
   "version": "0.1.0",
   "description": "Sign-in for ShiftIdentity from any JavaScript app.",
   "license": "Apache-2.0",
