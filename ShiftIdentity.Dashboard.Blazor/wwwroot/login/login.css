@@ -23,11 +23,11 @@
   --tap: 300ms;
   --fade: 125ms;
   --settle: 300ms;
-  --ease: linear;
-  --ease-out: linear;
-  --ease-in: linear;
+  --ease: cubic-bezier(.2, 0, 0, 1);
+  --ease-out: cubic-bezier(.2, 0, 0, 1);
+  --ease-in: cubic-bezier(.2, 0, 0, 1);
   --slide: 300ms;
-  --slide-ease: linear;
+  --slide-ease: cubic-bezier(.2, 0, 0, 1);
   --pad-x: 2.5rem;
   --dir: 1;
   color-scheme: light;
