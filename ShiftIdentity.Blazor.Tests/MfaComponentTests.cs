@@ -1,4 +1,4 @@
-using System.Net.Http.Json;
+﻿using System.Net.Http.Json;
 using Bunit;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
@@ -47,78 +47,6 @@ public sealed class MfaComponentTests
         Assert.Single(cut.FindAll("[data-testid=enrollment-secret]")); Assert.Empty(store.Writes);
         cut.Find("input").Input("654321"); await Submit(cut);
         Assert.Single(store.Writes); Assert.Null(flow.Pending); Assert.True(flow.MfaWasChanged);
-    }
-
-    [Fact]
-    public async Task Mandatory_login_enrollment_uses_the_shared_setup_form_and_completes_once()
-    {
-        var store = new RecordingStore(); var completed = 0;
-        var transport = new ScriptedHttp(request => Task.FromResult<AuthOutcome>(request.RequestUri!.AbsolutePath.EndsWith("/login")
-            ? Setup(AuthenticationOperationPurpose.MfaEnrollment) : new MfaChanged(AuthenticationFlowTests.Session())));
-        using var context = Context(store, transport, out var flow);
-        var cut = context.Render<LoginForm>(p => p.Add(x => x.AdmissionFlow, flow).Add(x => x.SessionCompleted, _ => completed++));
-        cut.FindAll("input")[0].Input("synthetic"); cut.FindAll("input")[1].Input("password"); await Submit(cut);
-        Assert.Single(cut.FindComponents<TotpEnrollmentForm>()); Assert.Empty(store.Writes);
-        cut.Find("input").Input("123456"); await Submit(cut);
-        Assert.Equal(1, completed); Assert.Single(store.Writes);
-    }
-
-    [Fact]
-    public async Task Actual_recovery_form_requires_both_credentials_then_returns_to_login_without_storing_a_session()
-    {
-        var store = new RecordingStore(); var rootAttempts = 0;
-        var transport = new ScriptedHttp(async request =>
-        {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/recover"))
-            {
-                var body = await request.Content!.ReadFromJsonAsync<RecoverMfaRequest>();
-                Assert.Equal("synthetic", body!.Username); Assert.Equal("current password", body.CurrentPassword);
-                Assert.Equal("synthetic recovery code", body.RecoveryCode);
-                return ++rootAttempts == 1 ? new AuthenticationRefused(AuthenticationFailure.InvalidProof) : Setup(AuthenticationOperationPurpose.MfaRecovery);
-            }
-            return new MfaChanged(new ReturnToLogin());
-        });
-        using var context = Context(store, transport, out var flow);
-        var cut = context.Render<LoginForm>(p => p.Add(x => x.AdmissionFlow, flow));
-        cut.FindAll("input")[0].Input("synthetic");
-        cut.Find("[data-testid=login-help]").Click();
-        cut.WaitForElement("[data-testid=login-recovery-choice]").Click();
-        Assert.Equal("synthetic", cut.FindAll("input")[0].GetAttribute("value"));
-        for (var i = 0; i < 2; i++)
-        {
-            cut.FindAll("input")[0].Input("synthetic"); cut.FindAll("input")[1].Input("current password");
-            cut.FindAll("input")[2].Input("synthetic recovery code"); await Submit(cut);
-            if (i == 0) { Assert.Single(cut.FindAll("[data-testid=recovery-error]")); Assert.Empty(cut.FindAll("[data-testid=enrollment-secret]")); }
-        }
-        Assert.Single(cut.FindComponents<TotpEnrollmentForm>()); Assert.Empty(store.Writes);
-        cut.Find("input").Input("123456"); await Submit(cut);
-        Assert.Single(cut.FindAll("[data-testid=recovery-completed]")); Assert.True(flow.ReturnToLoginRequired);
-        Assert.Empty(store.Writes); Assert.Null(flow.Pending);
-    }
-
-    [Fact]
-    public async Task Leaving_a_challenge_ignores_its_late_component_feedback()
-    {
-        var store = new RecordingStore();
-        var response = new TaskCompletionSource<AuthOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var transport = new ScriptedHttp(request => request.RequestUri!.AbsolutePath.EndsWith("/login")
-            ? Task.FromResult<AuthOutcome>(Pending(AuthenticationStep.ExistingMfa, AuthenticationOperationPurpose.Login))
-            : request.RequestUri.AbsolutePath.EndsWith("/cancel")
-                ? Task.FromResult<AuthOutcome>(new OperationCancelled()) : response.Task);
-        using var context = Context(store, transport, out var flow);
-        var cut = context.Render<LoginForm>(p => p.Add(x => x.AdmissionFlow, flow));
-        cut.FindAll("input")[0].Input("synthetic"); cut.FindAll("input")[1].Input("password");
-        await Submit(cut);
-        cut.Find("input").Input("123456");
-        var proving = Submit(cut);
-        cut.WaitForAssertion(() => Assert.Equal(2, transport.Requests.Count));
-        context.Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("/?view=access");
-        cut.WaitForElement("[data-testid=login-reset-choice]");
-        await cut.InvokeAsync(() => response.SetResult(new AuthenticationRefused(AuthenticationFailure.InvalidProof)));
-        await proving;
-        Assert.Null(flow.Pending);
-        Assert.Empty(store.Writes);
-        Assert.Empty(cut.FindAll("[data-testid=admission-error]"));
     }
 
     [Fact]

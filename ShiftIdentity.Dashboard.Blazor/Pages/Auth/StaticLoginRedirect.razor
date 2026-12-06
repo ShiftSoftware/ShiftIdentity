@@ -1,0 +1,24 @@
+@page "/Identity/login"
+@page "/Identity/Auth/AuthCode"
+@page "/Identity/device"
+@page "/Identity/ResetPassword"
+@page "/Identity/ResetPassword/{Id}"
+@page "/Identity/VerifyEmail"
+@page "/Identity/SendResetPasswordLink"
+@page "/Identity/SendEmailVerificationLink"
+@layout BareLayout
+@using ShiftSoftware.ShiftIdentity.Core
+@inject NavigationManager Navigation
+
+@code {
+    [Parameter] public string? Id { get; set; }
+
+    // Reached when the dashboard navigates to a sign-in route itself, or when the host does not rewrite these routes
+    // to the static page. The static page's own address always serves the page, so this never loops.
+    protected override void OnInitialized()
+    {
+        var address = new Uri(Navigation.Uri);
+        var route = Navigation.ToBaseRelativePath(address.GetLeftPart(UriPartial.Path));
+        Navigation.NavigateTo(StaticLoginPage.Address(route, address.Query, address.Fragment), forceLoad: true, replace: true);
+    }
+}

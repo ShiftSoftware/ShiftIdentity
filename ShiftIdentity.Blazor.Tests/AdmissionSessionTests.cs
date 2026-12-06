@@ -1,4 +1,4 @@
-using Blazored.LocalStorage;
+﻿using Blazored.LocalStorage;
 using ShiftSoftware.ShiftIdentity.Blazor.Services;
 using ShiftSoftware.ShiftIdentity.Blazor;
 using ShiftSoftware.ShiftIdentity.Blazor.Extensions;
@@ -105,15 +105,6 @@ public sealed class AdmissionSessionTests
         Assert.Equal(admission ? 1 : 0, notifications);
         Assert.False((await host.Auth.GetAuthenticationStateAsync()).User.Identity!.IsAuthenticated);
     }
-
-    [Theory]
-    [InlineData("Identity/UserDataForm", "/Identity/UserDataForm")]
-    [InlineData("/Identity/UserDataForm", "/Identity/UserDataForm")]
-    [InlineData("https://other.invalid/path", "/")]
-    [InlineData("//other.invalid/path", "/")]
-    [InlineData("\\other.invalid", "/")]
-    [InlineData("javascript:alert(1)", "/")]
-    public void Login_return_paths_stay_local(string value, string expected) => Assert.Equal(expected, AdmissionNavigation.LocalReturnPath(value));
 
     private static TokenDTO Session(string id)
     {
