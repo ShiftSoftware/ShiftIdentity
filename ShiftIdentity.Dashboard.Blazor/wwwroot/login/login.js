@@ -1,6 +1,9 @@
 const ASSETS = '/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/login/';
 const LOGIN_JS = 'https://cdn.jsdelivr.net/npm/shift-login-js@latest/dist/index.js';
-const SETTLE = 320;
+const SETTLE = 750;
+const SLIDE = 750;
+const SKELETON = 3000;
+const bootStarted = performance.now();
 const DEVICE_LETTERS = /^[BCDFGHJKLMNPQRSTVWXZ]{8}$/;
 const RTL_LANGUAGES = ['ar', 'ku', 'ckb', 'fa', 'he', 'ur'];
 const ROUTES = {
@@ -41,6 +44,7 @@ const state = {
   client: null,
   providers: { microsoft: false, google: false, microsoftDomains: [] },
   view: 'loading',
+  skeleton: true,
   trail: [],
   emailMode: 'reset',
   passwordMode: 'change',
@@ -122,9 +126,26 @@ function languages() {
   return list.filter((item) => item && typeof item.culture === 'string').map((item) => ({
     culture: item.culture,
     label: item.label || item.culture,
-    rtl: typeof item.rtl === 'boolean' ? item.rtl : RTL_LANGUAGES.includes(item.culture.split('-')[0].toLowerCase())
+    rtl: typeof item.rtl === 'boolean' ? item.rtl : RTL_LANGUAGES.includes(item.culture.split('-')[0].toLowerCase()),
+    font: typeof item.font === 'string' ? item.font : null,
+    headingFont: typeof item.headingFont === 'string' ? item.headingFont : null
   }));
 }
+
+function registerFonts() {
+  if (registerFonts.done || !Array.isArray(state.config.fonts) || !('FontFace' in window)) return;
+  registerFonts.done = true;
+  for (const font of state.config.fonts) {
+    if (!font || typeof font.family !== 'string' || typeof font.src !== 'string') continue;
+    const descriptors = { display: 'swap' };
+    if (font.weight !== undefined) descriptors.weight = String(font.weight);
+    if (typeof font.style === 'string') descriptors.style = font.style;
+    if (typeof font.unicodeRange === 'string') descriptors.unicodeRange = font.unicodeRange;
+    document.fonts.add(new FontFace(font.family, 'url("' + encodeURI(font.src) + '")', descriptors));
+  }
+}
+
+const fontStack = (family) => family ? '"' + family.replace(/["\\]/g, '') + '", ' : '';
 
 function chooseLanguage() {
   const list = languages();
@@ -149,6 +170,9 @@ async function useLanguage(language, remember) {
   }
   state.language = language;
   state.dictionary = dictionary;
+  registerFonts();
+  document.documentElement.style.setProperty('--language-font', fontStack(language.font));
+  document.documentElement.style.setProperty('--language-heading-font', fontStack(language.headingFont ?? language.font));
   document.documentElement.lang = language.culture;
   document.documentElement.dir = language.rtl ? 'rtl' : 'ltr';
   if (remember) {
@@ -274,7 +298,7 @@ function wireStatic() {
     } catch {}
   });
 
-  for (const input of $$('input')) input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
+  for (const input of $$('input')) input.addEventListener('input', () => clearInvalid(input));
 
   $('#sign-in-form').addEventListener('submit', submitSignIn);
   $('#mfa-form').addEventListener('submit', (event) => submitCode(event, (code) => state.client.completeMfa(code)));
@@ -304,6 +328,13 @@ function show(name, { back = false, keepTrail = false } = {}) {
   }
   if (!['access', 'reset', 'recovery'].includes(name)) state.trail = [];
   state.view = name;
+
+  $('#back').classList.toggle('shown', state.trail.length > 0);
+  if (state.skeleton) {
+    clearTimeout(show.unveil);
+    show.unveil = setTimeout(unveil, Math.max(0, SKELETON - (performance.now() - bootStarted)));
+    return;
+  }
 
   const viewport = $('#viewport');
   const outgoing = viewOf(from);
@@ -339,12 +370,33 @@ function show(name, { back = false, keepTrail = false } = {}) {
     viewport.style.height = '';
     outgoing?.classList.remove('leaving', 'backward');
     incoming.classList.remove('entering', 'backward');
-  }, SETTLE + 40);
+  }, SLIDE + 40);
+  focusView(incoming);
+}
+
+function unveil() {
+  state.skeleton = false;
+  const viewport = $('#viewport');
+  const skeleton = viewOf('loading');
+  const incoming = viewOf(state.view);
+  viewport.style.height = viewport.offsetHeight + 'px';
+  for (const view of $$('.view')) view.inert = view !== incoming;
+  skeleton.classList.remove('current');
+  skeleton.classList.add('unveiling');
+  incoming.classList.add('current');
+  $('#card').setAttribute('aria-busy', String(state.view === 'working'));
+  const endHeight = incoming.offsetHeight;
+  requestAnimationFrame(() => { viewport.style.height = endHeight + 'px'; });
+  setTimeout(() => {
+    viewport.style.height = '';
+    skeleton.classList.remove('unveiling');
+  }, SLIDE + 40);
   focusView(incoming);
 }
 
 function focusView(view) {
   requestAnimationFrame(() => {
+    if (view.contains(document.activeElement) && document.activeElement.matches('input, button')) return;
     const input = $('input:not([hidden]):not([type="hidden"])', view);
     if (input && matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
     else $('h1', view)?.focus({ preventScroll: true });
@@ -473,9 +525,27 @@ async function working(button, task) {
   }
 }
 
-function invalid(input) {
+function invalid(input, message = 'This field is required.') {
+  const field = input.closest('.field');
+  let error = $('.field-error', field);
+  if (!error) {
+    error = document.createElement('span');
+    error.className = 'field-error';
+    error.id = 'error-' + Math.random().toString(36).slice(2);
+    error.setAttribute('role', 'alert');
+    field.append(error);
+    input.setAttribute('aria-describedby', error.id);
+  }
+  error.textContent = t(message);
+  error.title = error.textContent;
   input.setAttribute('aria-invalid', 'true');
+  requestAnimationFrame(() => error.classList.add('shown'));
   input.focus();
+}
+
+function clearInvalid(input) {
+  input.removeAttribute('aria-invalid');
+  $('.field-error', input.closest('.field'))?.classList.toggle('shown', false);
 }
 
 function unavailableNotice(view, result, reference = 'LOGIN-SERVICE') {
@@ -551,8 +621,8 @@ async function submitSignIn(event) {
   const form = event.currentTarget;
   const username = form.username.value.trim();
   const password = form.password.value;
-  if (!username) return invalid(form.username);
-  if (!password) return invalid(form.password);
+  if (!username) return invalid(form.username, 'Enter the username.');
+  if (!password) return invalid(form.password, 'Enter the password.');
   state.username = username;
   clearNotices('signIn');
 
@@ -655,7 +725,7 @@ function stepRequired(result) {
   } else {
     showResult({
       tone: 'danger',
-      title: 'Additional account verification is required',
+      title: 'Additional authentication required',
       text: purposeText[result.purpose] ?? 'Additional account verification is required before signing in.',
       action: 'Back to login',
       onAction: () => go('signIn')
@@ -680,7 +750,7 @@ async function submitCode(event, send) {
   const form = event.currentTarget;
   const view = form.closest('.view').dataset.view;
   const code = form.code.value.trim();
-  if (!/^\d{6,8}$/.test(code)) return invalid(form.code);
+  if (!/^\d{6,8}$/.test(code)) return invalid(form.code, 'Enter the code the app shows, using digits only.');
   clearNotices(view);
   const result = await working($('button.primary', form), () => send(code));
   stepFailureOr(view, result, () => {
@@ -693,7 +763,7 @@ async function submitCode(event, send) {
 async function submitPassword(event) {
   event.preventDefault();
   const form = event.currentTarget;
-  if (!form.password.value) return invalid(form.password);
+  if (!form.password.value) return invalid(form.password, 'Enter the password.');
   clearNotices('password');
   const result = await working($('button.primary', form), () => state.client.confirmPassword(form.password.value));
   stepFailureOr('password', result, () => {
@@ -707,11 +777,8 @@ async function submitNewPassword(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const password = form.password.value;
-  if (!password) return invalid(form.password);
-  if (password !== form.confirm.value) {
-    notice('newPassword', { title: 'Passwords must match.' });
-    return invalid(form.confirm);
-  }
+  if (!password) return invalid(form.password, 'Enter the password.');
+  if (password !== form.confirm.value) return invalid(form.confirm, 'Passwords must match.');
   clearNotices('newPassword');
   if (state.link) {
     const result = await working($('button.primary', form), () => state.client.completePasswordReset(state.link.handle, password));
@@ -795,7 +862,7 @@ async function submitEmailRequest(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const identifier = form.identifier.value.trim();
-  if (!identifier) return invalid(form.identifier);
+  if (!identifier) return invalid(form.identifier, 'Enter your username or saved email address.');
   clearNotices('reset');
   const send = state.emailMode === 'verify' ? state.client.requestEmailVerification : state.client.requestPasswordReset;
   const result = await working($('button.primary', form), () => send(identifier));
@@ -973,10 +1040,7 @@ async function submitDeviceCode(event) {
   const form = event.currentTarget;
   const code = form.code.value.toUpperCase().replace(/[^A-Z]/g, '');
   clearNotices('deviceEntry');
-  if (!DEVICE_LETTERS.test(code)) {
-    notice('deviceEntry', { title: 'That code is not complete. Enter the 8 letters shown on the device.' });
-    return invalid(form.code);
-  }
+  if (!DEVICE_LETTERS.test(code)) return invalid(form.code, 'Enter the code shown on the device.');
   const result = await working($('button.primary', form), () => state.client.readDevice(code));
   deviceAnswer(result, 'deviceEntry');
 }
@@ -1042,8 +1106,8 @@ async function denyDevice(event) {
 async function approveDevice(event) {
   event.preventDefault();
   const form = event.currentTarget;
-  if (!form.username.value.trim()) return invalid(form.username);
-  if (!form.password.value) return invalid(form.password);
+  if (!form.username.value.trim()) return invalid(form.username, 'Enter the username.');
+  if (!form.password.value) return invalid(form.password, 'Enter the password.');
   clearNotices('deviceAccount');
   const result = await working($('button.primary', form), () => state.client.approveDevice(state.device.userCode, {
     username: form.username.value, password: form.password.value

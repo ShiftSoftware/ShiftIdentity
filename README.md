@@ -42,9 +42,14 @@ Put `identity-login.json` in the host's `wwwroot`. Every field is optional:
   "primaryColor": "#eb0a1e",
   "helpGuideUrl": "https://example.com/sign-in-guide.pdf",
   "footnote": "Shown under the card.",
+  "fonts": [
+    { "family": "Brand Text", "src": "/fonts/BrandText-Regular.woff2", "weight": 400 },
+    { "family": "Brand Text", "src": "/fonts/BrandText-Bold.woff2", "weight": 700 }
+  ],
   "languages": [
     { "culture": "en-US", "label": "English" },
-    { "culture": "ar-IQ", "label": "العربية", "rtl": true }
+    { "culture": "ar-IQ", "label": "العربية", "rtl": true },
+    { "culture": "ru-RU", "label": "Русский", "font": "Brand Text", "headingFont": "Brand Text" }
   ],
   "sites": [
     { "origin": "https://identity.example.com", "api": "https://identity-api.example.com/api/", "cookieDomain": "example.com" }
@@ -53,7 +58,7 @@ Put `identity-login.json` in the host's `wwwroot`. Every field is optional:
 ```
 
 `sites` maps the page's origin to its Identity API and, when apps share the session through a cookie, the cookie
-domain. Without a match the API is the page's own origin. Without `languages` the page is English only. The page's
+domain. Without a match the API is the page's own origin. Without `languages` the page is English only. `fonts` registers the host's own font files; a language's `font` and `headingFont` use them for that language. Arabic-script text uses Noto Kufi Arabic. The page's
 translations are built from ShiftFrameworkLocalization with `node eng/login-page-strings.mjs`.
 
 ## Licence and ownership

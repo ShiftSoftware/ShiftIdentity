@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "Login Arabic";
+  src: url("https://cdn.jsdelivr.net/fontsource/fonts/noto-kufi-arabic:vf@latest/arabic-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0898-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+
 :root {
   --primary: #eb0a1e;
   --text: #212121;
@@ -11,13 +19,17 @@
   --info: #0b57d0;
   --info-surface: #eef3fd;
   --success: #1e7d3a;
-  --font: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Arabic", Tahoma, Helvetica, Arial, sans-serif;
-  --tap: 120ms;
-  --fade: 260ms;
-  --settle: 320ms;
-  --ease: cubic-bezier(.2, 0, 0, 1);
-  --ease-out: cubic-bezier(.16, 1, .3, 1);
-  --ease-in: cubic-bezier(.3, 0, 1, 1);
+  --font: var(--language-font,) "Login Arabic", Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Arabic", Tahoma, Helvetica, Arial, sans-serif;
+  --tap: 300ms;
+  --fade: 500ms;
+  --settle: 750ms;
+  --ease: linear;
+  --ease-out: linear;
+  --ease-in: linear;
+  --slide: 750ms;
+  --slide-ease: linear;
+  --pad-x: 2.5rem;
+  --dir: 1;
   color-scheme: light;
 }
 
@@ -39,7 +51,13 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; font-size: 106.25%; }
+
+@media (min-width: 640px) { html { font-size: 112.5%; } }
+
+html:lang(ar) body, html:lang(ku) body, html:lang(ckb) body { line-height: 1.75; }
+[dir="rtl"] { --dir: -1; }
+[dir="rtl"] :where(*:not(.field.code input)) { letter-spacing: 0 !important; }
 
 body {
   margin: 0;
@@ -65,15 +83,16 @@ body {
 
 .card {
   position: relative;
-  width: min(26.5rem, calc(100vw - 2rem));
-  padding: 1.75rem 2rem 2rem;
+  width: min(27rem, calc(100vw - 2rem));
+  padding: 2rem var(--pad-x) 2.25rem;
   border-radius: 1.75rem;
   background: color-mix(in srgb, var(--surface) 86%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
   backdrop-filter: blur(20px) saturate(1.4);
   border: 1px solid var(--line);
   box-shadow: 0 24px 60px rgba(0, 0, 0, .10), 0 2px 6px rgba(0, 0, 0, .04);
-  animation: rise 700ms var(--ease-out) both;
+  overflow: clip;
+  animation: rise 900ms var(--ease-out) both;
 }
 
 .card.failed { animation: nudge 420ms var(--ease-out); }
@@ -189,7 +208,9 @@ body {
 
 .viewport {
   position: relative;
-  transition: height var(--settle) var(--ease);
+  margin-inline: calc(var(--pad-x) * -1);
+  padding-inline: var(--pad-x);
+  transition: height var(--slide) var(--slide-ease);
 }
 
 .view {
@@ -198,34 +219,37 @@ body {
   opacity: 0;
   visibility: hidden;
   position: absolute;
-  inset: 0 0 auto;
+  inset: 0 var(--pad-x) auto;
   pointer-events: none;
 }
 
-.view.current { position: relative; opacity: 1; visibility: visible; pointer-events: auto; }
-.view.entering { animation: enter var(--settle) var(--ease-out) both; }
-.view.leaving { position: absolute; visibility: visible; animation: leave calc(var(--settle) - 60ms) var(--ease-in) both; }
-.view.entering.backward { animation-name: enter-back; }
-.view.leaving.backward { animation-name: leave-back; }
+.view.current { position: relative; inset: auto; opacity: 1; visibility: visible; pointer-events: auto; }
+.view.backward { --dir: -1; }
+[dir="rtl"] .view.backward { --dir: 1; }
+.view.entering { animation: slide-in var(--slide) var(--slide-ease) both; }
+.view.leaving { opacity: 1; visibility: visible; animation: slide-out var(--slide) var(--slide-ease) both; }
 
-@keyframes enter { from { opacity: 0; translate: var(--shift, 2.5rem) 0; } to { opacity: 1; translate: 0 0; } }
-@keyframes leave { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: calc(var(--shift, 2.5rem) * -1) 0; } }
-@keyframes enter-back { from { opacity: 0; translate: calc(var(--shift, 2.5rem) * -1) 0; } to { opacity: 1; translate: 0 0; } }
-@keyframes leave-back { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: var(--shift, 2.5rem) 0; } }
+@keyframes slide-in { from { translate: calc(var(--dir) * (100% + var(--pad-x))) 0; } to { translate: 0 0; } }
+.view.unveiling {
+  inset: 0;
+  z-index: 2;
+  padding-inline: var(--pad-x);
+  align-content: start;
+  opacity: 1;
+  visibility: visible;
+  background: var(--surface);
+  animation: unveil var(--slide) var(--slide-ease) both;
+}
 
-[dir="rtl"] { --shift: -2.5rem; }
+@keyframes unveil { from { translate: 0 0; } to { translate: calc(var(--dir) * -100%) 0; } }
+@keyframes slide-out { from { translate: 0 0; } to { translate: calc(var(--dir) * -1 * (100% + var(--pad-x))) 0; } }
 
 .view > * { margin: 0; }
 
-.view.entering > * { animation: stagger var(--settle) var(--ease-out) both; }
-.view.entering > *:nth-child(2) { animation-delay: 30ms; }
-.view.entering > *:nth-child(3) { animation-delay: 60ms; }
-.view.entering > *:nth-child(4) { animation-delay: 90ms; }
-.view.entering > *:nth-child(n+5) { animation-delay: 110ms; }
-
-@keyframes stagger { from { opacity: 0; translate: 0 .375rem; } }
+a { transition: color var(--tap) var(--ease), background-color var(--tap) var(--ease), opacity var(--tap) var(--ease); }
 
 h1 {
+  font-family: var(--language-heading-font,) var(--font);
   font-size: 1.5rem;
   font-weight: 700;
   line-height: 1.2;
@@ -239,7 +263,7 @@ h1 {
 .caution { font-size: .8125rem; padding: .75rem 1rem; border-radius: 1rem; background: var(--tint); text-align: start; }
 .lead strong { color: var(--text); font-weight: 500; }
 
-form { display: grid; gap: .875rem; }
+form { display: grid; gap: 1.75rem; }
 
 .field { position: relative; display: grid; gap: .375rem; }
 .field > span { font-size: .8125rem; font-weight: 500; color: var(--text-2); padding-inline: .25rem; }
@@ -260,6 +284,25 @@ form { display: grid; gap: .875rem; }
 .field input:hover { border-color: color-mix(in srgb, var(--text) 22%, transparent); }
 .field input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 14%, transparent); background: var(--surface); }
 .field input[aria-invalid="true"] { border-color: var(--danger); }
+.field input[aria-invalid="true"]:focus { box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 16%, transparent); }
+
+.field > .field-error {
+  position: absolute;
+  top: calc(100% + .25rem);
+  inset-inline: .25rem;
+  font-size: .8125rem;
+  line-height: 1.2;
+  color: var(--danger);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  translate: 0 -.375rem;
+  pointer-events: none;
+  transition: opacity var(--fade) var(--ease), translate var(--settle) var(--ease-out);
+}
+
+.field > .field-error.shown { opacity: 1; translate: 0 0; }
 .field input:disabled { opacity: .6; }
 .field.password input { padding-inline-end: 3rem; }
 
@@ -528,7 +571,7 @@ button.link:hover { background: color-mix(in srgb, var(--primary) 8%, transparen
 
 @media (max-width: 30rem) {
   .stage { place-content: start center; padding-top: 1rem; }
-  .card { padding: 1.25rem 1.25rem 1.5rem; border-radius: 1.5rem; width: calc(100vw - 1.5rem); }
+  .card { --pad-x: 1.25rem; padding: 1.5rem var(--pad-x) 1.75rem; border-radius: 1.5rem; width: calc(100vw - 1.5rem); }
   h1 { font-size: 1.375rem; }
 }
 

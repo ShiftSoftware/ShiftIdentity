@@ -23,8 +23,8 @@ const html = readFileSync(join(page, 'index.html'), 'utf8');
 const script = readFileSync(join(page, 'login.js'), 'utf8');
 const strings = new Set();
 for (const match of html.matchAll(/data-(?:t|label)="([^"]+)"/g)) strings.add(decode(match[1]));
-for (const match of script.matchAll(/'((?:[^'\\n]|\.)*)'|"((?:[^"\\n]|\.)*)"/g)) {
-  const value = (match[1] ?? match[2]).replace(/\'/g, "'");
+for (const match of script.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g)) {
+  const value = (match[1] ?? match[2]).replace(/\\'/g, "'");
   if (/^[A-Z{].*[a-z]/.test(value) && value.includes(' ') && !/^M[\d.]/.test(value)) strings.add(value);
 }
 
