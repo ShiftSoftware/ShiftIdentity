@@ -163,7 +163,7 @@ public sealed class MfaComponentTests
         var transport = new ScriptedHttp(_ => response.Task);
         using var context = Context(store, transport, out var flow);
         var cut = context.Render<MfaRecoveryAdminForm>(p => p.Add(x => x.AdmissionFlow, flow).Add(x => x.AccessToken, "admin-access").Add(x => x.UserID, 42));
-        await cut.InvokeAsync(() => Assert.False(cut.FindComponent<EditForm>().Instance.EditContext!.Validate()));
+        await cut.InvokeAsync(async () => Assert.False(await cut.FindComponent<EditForm>().Instance.EditContext!.ValidateAsync()));
         Assert.Empty(transport.Requests);
         cut.Find("input").Input("Synthetic independent check");
         var sending = Submit(cut);

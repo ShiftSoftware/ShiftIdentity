@@ -30,7 +30,7 @@ public sealed class LocalizedValidatorTests
             using var context = Context();
             var cut = RenderForm(context, new Entry { Code = "12345", Password = "one", Confirm = "two" });
             cut.Find("form").Submit();
-            Assert.Equal([required, tooLong, mismatch], cut.FindAll(".validation-message").Select(x => x.TextContent));
+            Assert.Equal([required, tooLong, mismatch], cut.FindAll(".validation-message:not([hidden])").Select(x => x.TextContent));
         }
         finally { CultureInfo.CurrentUICulture = previous; }
     }
@@ -45,9 +45,11 @@ public sealed class LocalizedValidatorTests
         cut.Find("form").Submit();
         entry.Confirm = "one";
         cut.InvokeAsync(() => editContext!.NotifyFieldChanged(FieldIdentifier.Create(() => entry.Confirm)));
-        Assert.Equal(["This field is required.", "This value is too long."], cut.FindAll(".validation-message").Select(x => x.TextContent));
+        Assert.Equal(["This field is required.", "This value is too long."], cut.FindAll(".validation-message:not([hidden])").Select(x => x.TextContent));
     }
 
+    // Since .NET 11 ValidationMessage also renders an empty, hidden element for a field without a message, so the tests
+    // read only the visible ones.
     private static IRenderedComponent<EditForm> RenderForm(BunitContext context, Entry entry, Action<EditContext>? capture = null) =>
         context.Render<EditForm>(p => p.Add(x => x.Model, entry).Add(x => x.ChildContent, (RenderFragment<EditContext>)(editContext => builder =>
         {

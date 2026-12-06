@@ -36,7 +36,7 @@
 
     private Task PressAsync(EditContext context) => Feedback!.AttemptAsync(async () =>
     {
-        if (context.Validate()) await Submit.InvokeAsync();
+        if (await context.ValidateAsync()) await Submit.InvokeAsync();
         else await FocusInvalidAsync();
     });
 

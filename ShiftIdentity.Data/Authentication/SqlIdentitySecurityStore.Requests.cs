@@ -65,7 +65,7 @@ public sealed partial class SqlIdentitySecurityStore
             // sp_getapplock is SQL Server's. Elsewhere it is skipped: the bucket's unique key refuses a second create.
             var resource = "IdentityIngress:" + key;
             if (db.Database.IsSqlServer())
-                await db.Database.ExecuteSqlInterpolatedAsync($"DECLARE @r int; EXEC @r = sys.sp_getapplock @Resource={resource}, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000; IF @r < 0 THROW 51000, 'Throttle lock unavailable.', 1;", ct);
+                await db.Database.ExecuteSqlAsync($"DECLARE @r int; EXEC @r = sys.sp_getapplock @Resource={resource}, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000; IF @r < 0 THROW 51000, 'Throttle lock unavailable.', 1;", ct);
             var bucket = await db.Set<AuthThrottleBucket>().SingleOrDefaultAsync(x => x.Key == key, ct);
             if (bucket is null) { bucket = new() { Key = key, WindowStart = now }; db.Add(bucket); }
             if (now >= bucket.WindowStart + window) { bucket.WindowStart = now; bucket.Count = 0; }

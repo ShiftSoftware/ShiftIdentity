@@ -69,7 +69,7 @@ public sealed class PasswordChangeComponentTests
         cut.Find("input").Input("the current password"); await Submit(cut);
         Assert.Contains(NewPasswordPolicy.Guidance, cut.Markup);
         cut.FindAll("input")[0].Input("A long new synthetic password"); cut.FindAll("input")[1].Input("does not match");
-        await cut.InvokeAsync(() => Assert.False(cut.FindComponent<EditForm>().Instance.EditContext!.Validate()));
+        await cut.InvokeAsync(async () => Assert.False(await cut.FindComponent<EditForm>().Instance.EditContext!.ValidateAsync()));
         Assert.Equal(2, calls); Assert.Empty(store.Writes);
     }
 

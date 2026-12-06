@@ -13,7 +13,7 @@
 	     ShiftIdentity.Tests references this project, so the pipeline's fast tier builds it with the tests. Nothing
 	     runs it and nothing loads it. -->
 	<PropertyGroup>
-		<TargetFramework>net10.0</TargetFramework>
+		<TargetFramework>net11.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<IsPackable>false</IsPackable>
