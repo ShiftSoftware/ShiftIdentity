@@ -76,8 +76,11 @@ The MFA, lockout and forced-password-change cases change SuperUser in that datab
 
 1. Raise `version` in `package.json` (and `version` in `src/index.ts`), merge to `main`.
 2. Tag that commit `release-<version>` (for example `release-0.2.0`) and push the tag.
-3. The pipeline checks the tag matches the version, runs `npm test`, builds, publishes with the `NPM` service
-   connection, waits a minute and purges jsDelivr's `@latest` cache (`npm run purge`).
+3. The pipeline checks the tag matches the version, runs `npm test`, builds, and publishes with the `NPM` service
+   connection. npm stages the publish: nothing is released yet.
+4. On npmjs.com, a maintainer of `shift-login-js` approves the staged release. Only then is the version installable.
+5. Run `npm run purge` so jsDelivr drops its cached `@latest` files. The pipeline also purges, but that runs before
+   the approval.
 
 jsDelivr needs no setup: every npm version is at `https://cdn.jsdelivr.net/npm/shift-login-js@<version>/`.
 
