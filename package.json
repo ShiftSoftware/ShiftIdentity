@@ -1,14 +1,31 @@
 {
   "name": "@shiftsoftware/login-js",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
-  "description": "Sign-in for ShiftIdentity from any JavaScript app. Mock only: no logic yet.",
+  "description": "Sign-in for ShiftIdentity from any JavaScript app.",
   "license": "Apache-2.0",
-  "main": "src/login.js",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
   "files": [
-    "src"
+    "dist"
   ],
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "test": "node --test"
+    "build": "tsc",
+    "test": "tsc --noEmit && node --test test/unit/",
+    "test:identity": "node --test --test-concurrency=1 test/identity/",
+    "test:browser": "tsc && node --test --test-concurrency=1 test/browser/",
+    "dev": "tsc && node playground/server.js"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2"
   }
 }

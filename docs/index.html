@@ -140,8 +140,6 @@
   .fn > p { margin: 12px 0 0; max-width: 70ch; color: var(--ink-2); }
   .fn h4 { margin: 24px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
   .outs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; align-items: baseline; font-size: 14.5px; color: var(--ink-2); }
-  .mock { display: flex; gap: 8px; align-items: baseline; margin-top: 16px; font-size: 13.5px; color: var(--muted); }
-  .mock::before { content: "Mock"; flex: none; font-size: 11.5px; font-weight: 600; color: var(--step); background: var(--step-bg); padding: 2px 7px; border-radius: 5px; }
 
   .install { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 22px; }
   .install h3 { margin: 0; font-size: 14px; color: var(--ink-2); }
@@ -170,7 +168,7 @@
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor"/></svg>
       Login JS
     </div>
-    <p class="ver">v0.0.0 · mock</p>
+    <p class="ver">v0.1.0</p>
     <div class="groups">
       <div>
         <h2>Guide</h2>
@@ -210,7 +208,7 @@
       <h1>Login JS</h1>
       <p class="lead">Sign-in for ShiftIdentity from any JavaScript app. It keeps the signed-in user, signs in with your
         own form or through Identity's login page, refreshes tokens, and tells your app when the user changes.</p>
-      <p class="status"><span><strong>Mock.</strong> Every function returns fixed sample data and calls no server.</span><span>Names and shapes are a proposal.</span></p>
+      <p class="status"><span><strong>v0.1.0, not published yet.</strong> Tested against TIQ Identity's Development host.</span><span>Not yet on npm or a CDN.</span></p>
 
       <div class="arch" role="img" aria-label="Your app calls Login JS; Login JS talks to ShiftIdentity">
         <div class="node">
@@ -248,13 +246,13 @@
         <tr><td><a class="mono" href="#handleRedirect">handleRedirect()</a></td><td>Finishes the sign-in on your callback page.</td><td class="kind">async</td></tr>
         <tr class="grp"><td colspan="3">Session</td></tr>
         <tr><td><a class="mono" href="#getToken">getToken()</a></td><td>A fresh access token for your API calls.</td><td class="kind">async</td></tr>
-        <tr><td><a class="mono" href="#signOut">signOut(options)</a></td><td>Signs out here, or on every device.</td><td class="kind">async</td></tr>
+        <tr><td><a class="mono" href="#signOut">signOut()</a></td><td>Signs out on this device.</td><td class="kind">async</td></tr>
       </table>
     </section>
 
     <section id="install" class="part">
       <h2>Install</h2>
-      <p class="intro">Both are planned; neither is published yet.</p>
+      <p class="intro">Login JS is written in TypeScript and ships as ES modules with type declarations, with no runtime dependencies. Neither npm nor a CDN has it yet.</p>
       <div class="install">
         <div>
           <h3>npm</h3>
@@ -264,8 +262,10 @@ import LoginJS from '@shiftsoftware/login-js';</code></pre>
         </div>
         <div>
           <h3>Script tag</h3>
-<pre><code>&lt;script src="…/login.js"&gt;&lt;/script&gt;
-<span class="c">&lt;!-- sets window.LoginJS --&gt;</span></code></pre>
+<pre><code>&lt;script type="module"&gt;
+  import LoginJS from '…/dist/index.js';
+&lt;/script&gt;
+</code></pre>
         </div>
       </div>
 <pre><code>const auth = LoginJS.create({
@@ -399,7 +399,7 @@ auth.onUserChange(user =&gt; render(user));</code></pre>
 
     <section class="part" id="functions">
       <h2>Functions</h2>
-      <p class="intro">Each function, what it will do, and what the mock returns today.</p>
+      <p class="intro">Each function and what it answers.</p>
 
       <article class="fn" id="create">
         <div class="fn-head"><h3>LoginJS.<b>create</b>(options)</h3><span class="kind">returns client</span></div>
@@ -408,10 +408,11 @@ auth.onUserChange(user =&gt; render(user));</code></pre>
         <table>
           <tr><th>Name</th><th>Type</th><th>Meaning</th></tr>
           <tr><td><code>identityUrl</code></td><td>string</td><td>Address of the ShiftIdentity server.</td></tr>
-          <tr><td><code>appId</code></td><td>string</td><td>Your app's id in Identity. It picks the login page's branding and the allowed return addresses.</td></tr>
-          <tr><td><code>storageKey</code></td><td>string</td><td>The <code>localStorage</code> key where the session is kept.</td></tr>
+          <tr><td><code>appId</code></td><td>string</td><td>Your app's id in Identity. Needed only for sign-in through the page.</td></tr>
+          <tr><td><code>storageKey</code></td><td>string, default <code>loginjs.session</code></td><td>The <code>localStorage</code> key where the session is kept.</td></tr>
+          <tr><td><code>pageUrl</code></td><td>string, default <code>identityUrl</code></td><td>Where Identity's login page is, when it is not on the API's address.</td></tr>
+          <tr><td><code>storage</code>, <code>fetch</code>, <code>now</code>, <code>navigate</code></td><td>functions</td><td>Replace the browser's own, for tests and other runtimes.</td></tr>
         </table>
-        <p class="mock">Returns a client whose eight functions are mocks.</p>
       </article>
 
       <article class="fn" id="getUser">
@@ -420,7 +421,6 @@ auth.onUserChange(user =&gt; render(user));</code></pre>
           stored session and never calls the server.</p>
 <pre><code>const user = auth.getUser();
 if (user) greet(user.fullName);</code></pre>
-        <p class="mock">Always returns the sample user Jane Doe.</p>
       </article>
 
       <article class="fn" id="onUserChange">
@@ -431,7 +431,6 @@ if (user) greet(user.fullName);</code></pre>
 <pre><code>const unsubscribe = auth.onUserChange(user =&gt; setUser(user));
 <span class="c">// when the component goes away</span>
 unsubscribe();</code></pre>
-        <p class="mock">Never calls the listener.</p>
       </article>
 
       <article class="fn" id="signIn">
@@ -441,20 +440,18 @@ unsubscribe();</code></pre>
         <div class="outs">
           <span class="o ok">signedIn</span><span>Done. <code>user</code> holds the signed-in user.</span>
           <span class="o step">mfaRequired</span><span>Ask for the code and call <a href="#completeMfa">completeMfa</a>.</span>
-          <span class="o step">stepRequired</span><span>The account needs a step only the page does, such as a forced password change or MFA enrollment. <code>step</code> names it; use <a href="#signInWithPage">signInWithPage</a>.</span>
-          <span class="o stop">refused</span><span>Wrong credentials or a locked account. <code>reason</code> says which.</span>
-          <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. Try again later.</span>
+          <span class="o step">stepRequired</span><span>The account needs a step only the page does. <code>step</code> is <code>passwordChange</code>, <code>mfaEnrollment</code>, <code>mfaRecovery</code> or <code>emailVerification</code>; use <a href="#signInWithPage">signInWithPage</a>.</span>
+          <span class="o stop">refused</span><span><code>reason</code> is the server's: <code>invalidProof</code> (wrong password or user, or a wrong MFA code, which can be retried), <code>attemptsExhausted</code> (10 failures in 15 minutes), <code>accountUnavailable</code>, <code>passwordSignInDisabled</code>, <code>noPendingSignIn</code>. When the server says more, <code>serverMessage</code> and <code>passwordFailure</code> carry it.</span>
+          <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. Try again later. <code>cause</code> says why: <code>network</code> (no answer; browsers hide whether it was the network or CORS), <code>timeout</code> (no answer in 30 seconds) or <code>server</code> (an error answer, with its HTTP <code>status</code>).</span>
         </div>
 <pre><code>const result = await auth.signIn({ username, password });
 if (result.kind === 'mfaRequired') showCodeField();</code></pre>
-        <p class="mock">Always resolves <code>{ kind: 'signedIn', user }</code>.</p>
       </article>
 
       <article class="fn" id="completeMfa">
         <div class="fn-head"><h3><b>completeMfa</b>(code)</h3><span class="kind">async</span></div>
         <p>Finishes a sign-in that answered <span class="o step">mfaRequired</span>, with the code from the user's
           authenticator app or a recovery code. Resolves with the same outcomes as <a href="#signIn">signIn</a>.</p>
-        <p class="mock">Always resolves <code>{ kind: 'signedIn', user }</code>.</p>
       </article>
 
       <article class="fn" id="signInWithPage">
@@ -466,51 +463,42 @@ if (result.kind === 'mfaRequired') showCodeField();</code></pre>
           <tr><th>Name</th><th>Type</th><th>Meaning</th></tr>
           <tr><td><code>returnUrl</code></td><td>string</td><td>Where to take the user in your app after sign-in.</td></tr>
         </table>
-        <p class="mock">Resolves and does not navigate.</p>
       </article>
 
       <article class="fn" id="handleRedirect">
-        <div class="fn-head"><h3><b>handleRedirect</b>()</h3><span class="kind">async</span></div>
-        <p>Call it on your callback page. It reads the one-time code from the address, exchanges it for a session,
+        <div class="fn-head"><h3><b>handleRedirect</b>(url?)</h3><span class="kind">async</span></div>
+        <p>Call it on your callback page, which Identity opens at <code>&lt;your app's RedirectUri&gt;/Auth/Token</code>. It reads the one-time code from the address (or from <code>url</code>), exchanges it for a session,
           stores it, and tells you where to go next.</p>
         <h4>Resolves with</h4>
         <div class="outs">
           <span class="o ok">signedIn</span><span>With <code>user</code> and <code>returnUrl</code>.</span>
-          <span class="o stop">refused</span><span>The code is missing, already used or expired.</span>
+          <span class="o stop">refused</span><span><code>noCode</code>, <code>noPendingSignIn</code>, or <code>invalidCode</code> when the code is used, expired or from another device, with the server's <code>serverMessage</code>.</span>
         </div>
 <pre><code>const result = await auth.handleRedirect();
 if (result.kind === 'signedIn') location.replace(result.returnUrl);</code></pre>
-        <p class="mock">Always resolves <code>{ kind: 'signedIn', user, returnUrl: '/' }</code>.</p>
       </article>
 
       <article class="fn" id="getToken">
         <div class="fn-head"><h3><b>getToken</b>()</h3><span class="kind">async</span></div>
         <p>Returns an access token to send to your API. Call it before each request; it refreshes when needed and never
-          throws for network problems. See <a href="#flow-token">Getting a token</a>.</p>
+          throws for network problems. See <a href="#flow-token">Getting a token</a>. Sessions from the page renew
+          through <code>api/Auth/Refresh</code>, because ShiftIdentity's <code>v2/refresh</code> does not accept them yet.</p>
         <h4>Resolves with</h4>
         <div class="outs">
           <span class="o ok">tokenAvailable</span><span><code>token</code> and <code>expiresAt</code> (ms since 1970).</span>
-          <span class="o stop">signInRequired</span><span>No session, or it has ended. <code>reason</code> says why.</span>
-          <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. The session is kept; <code>retryAfter</code> is in seconds.</span>
+          <span class="o stop">signInRequired</span><span>No session, or it has ended. <code>reason</code> says why. With <code>reason: 'challenge'</code> and a <code>step</code>, Identity wants a step first, such as a password change an administrator asked for: the session is kept, and the next call renews it once the step is done.</span>
+          <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. The session is kept; <code>retryAfter</code> is in seconds, and <code>cause</code> and <code>status</code> say why, as for <code>signIn</code>.</span>
         </div>
 <pre><code>const t = await auth.getToken();
 if (t.kind === 'tokenAvailable') {
   fetch('/api/orders', { headers: { Authorization: 'Bearer ' + t.token } });
 }</code></pre>
-        <p class="mock">Always resolves <code>{ kind: 'tokenAvailable', token: 'mock-access-token' }</code>.</p>
       </article>
 
       <article class="fn" id="signOut">
-        <div class="fn-head"><h3><b>signOut</b>({ everywhere })</h3><span class="kind">async</span></div>
+        <div class="fn-head"><h3><b>signOut</b>()</h3><span class="kind">async</span></div>
         <p>Clears the stored session and calls the <a href="#onUserChange">onUserChange</a> listeners with
-          <code>null</code>. With <code>everywhere: true</code> it first asks Identity to end the account's sessions on
-          every device.</p>
-        <h4>Options</h4>
-        <table>
-          <tr><th>Name</th><th>Type</th><th>Meaning</th></tr>
-          <tr><td><code>everywhere</code></td><td>boolean, default <code>false</code></td><td>Also sign out all other devices.</td></tr>
-        </table>
-        <p class="mock">Resolves and clears nothing.</p>
+          <code>null</code>. ShiftIdentity has no sign-out route yet, so the refresh token stays valid on the server until it expires.</p>
       </article>
     </section>
 
@@ -524,7 +512,8 @@ if (t.kind === 'tokenAvailable') {
         <tr><td><code>fullName</code></td><td>string</td><td>Display name.</td></tr>
         <tr><td><code>emails</code></td><td>array</td><td>The user's email addresses.</td></tr>
         <tr><td><code>phones</code></td><td>array</td><td>The user's phone numbers.</td></tr>
-        <tr><td><code>accessTree</code></td><td>string</td><td>The user's TypeAuth access tree, for permission checks in the browser.</td></tr>
+        <tr><td><code>companyType</code></td><td>number or null</td><td>The user's company type.</td></tr>
+        <tr><td><code>accessTrees</code></td><td>string[]</td><td>The user's TypeAuth access trees from the access token, for permission checks in the browser.</td></tr>
       </table>
     </section>
 
