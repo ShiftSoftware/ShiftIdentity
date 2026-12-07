@@ -1,0 +1,32 @@
+namespace ShiftSoftware.ShiftIdentity.Auth.Accounts;
+
+/// <summary>
+/// An account the package can sign in. The host's own account entity implements it (and the interfaces for the
+/// proofs it accepts); the package never asks for a base class or a fixed entity.
+/// </summary>
+/// <remarks>
+/// An existing property of the same name satisfies a member. A column with another name is matched with an explicit
+/// interface implementation, so no live table needs a migration.
+/// </remarks>
+public interface IAuthAccount
+{
+    /// <summary>The account's ID, the key every table of the package refers to.</summary>
+    long ID { get; }
+
+    /// <summary>Whether the account may sign in now: false when it is blocked or deleted.</summary>
+    bool CanSignIn { get; }
+}
+
+/// <summary>An account that signs in with a code sent to its phone.</summary>
+public interface IPhoneAuthAccount : IAuthAccount
+{
+    /// <summary>The phone number the codes go to, in the form the host stores it.</summary>
+    string? Phone { get; }
+}
+
+/// <summary>An account that has an email address: needed for codes by email and for finding the account of an external login by its verified email.</summary>
+public interface IEmailAuthAccount : IAuthAccount
+{
+    /// <summary>The account's email address.</summary>
+    string? Email { get; }
+}

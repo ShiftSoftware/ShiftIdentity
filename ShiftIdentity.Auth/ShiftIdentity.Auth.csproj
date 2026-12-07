@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<Import Project="..\..\ShiftTemplates\ShiftFrameworkGlobalSettings.props" Condition="Exists('..\..\ShiftTemplates\ShiftFrameworkGlobalSettings.props')" />
+
+	<!--The Azure Pipeline clones ShiftTemplates into a directory called 's' by default-->
+	<Import Project="..\..\s\ShiftFrameworkGlobalSettings.props" Condition="Exists('..\..\s\ShiftFrameworkGlobalSettings.props')" />
+
+	<!-- Authentication for any account type: the host's account entity implements the package's interfaces.
+	     It references neither ShiftIdentity.Core (the Blazor WebAssembly packages reference Core, so whatever is
+	     there is downloaded by the browser) nor ShiftIdentity.Data (the staff User entity). -->
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+
+		<PackageId>ShiftSoftware.ShiftIdentity.Auth</PackageId>
+		<Product>Shift Identity Auth</Product>
+		<AssemblyName>ShiftSoftware.ShiftIdentity.Auth</AssemblyName>
+		<RootNamespace>ShiftSoftware.ShiftIdentity.Auth</RootNamespace>
+		<Version>$(ShiftFrameworkVersion)</Version>
+		<Authors>aza.asim,Shift Software,Nahro</Authors>
+		<IsPackable>True</IsPackable>
+		<PackageIcon>icon.png</PackageIcon>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\ShiftIdentity.Auth.Validation\ShiftIdentity.Auth.Validation.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<None Include="Images\icon.png" Pack="true" PackagePath="\" />
+	</ItemGroup>
+
+</Project>
