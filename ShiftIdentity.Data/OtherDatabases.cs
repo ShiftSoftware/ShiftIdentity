@@ -35,7 +35,8 @@ internal static class OtherDatabases
     /// </summary>
     internal static void AdaptModel(ModelBuilder builder, bool sqlite)
     {
-        var identityAssembly = typeof(ShiftIdentityDbContext).Assembly;
+        // The identity's tables: its own entities and the ShiftIdentity.Auth tables it maps (the throttle).
+        var identityAssemblies = new[] { typeof(ShiftIdentityDbContext).Assembly, typeof(Auth.Throttling.AuthThrottleBucket).Assembly };
         foreach (var entity in builder.Model.GetEntityTypes())
         {
             if (sqlite && entity.BaseType is null && entity.GetTableName() is { } table && entity.GetSchema() is { Length: > 0 } schema)
@@ -44,7 +45,7 @@ internal static class OtherDatabases
                 entity.SetSchema(null);
             }
 
-            var identityEntity = entity.ClrType.Assembly == identityAssembly;
+            var identityEntity = identityAssemblies.Contains(entity.ClrType.Assembly);
             if (identityEntity)
                 foreach (var check in entity.GetCheckConstraints().ToList())
                     entity.RemoveCheckConstraint(check.ModelName);

@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using Microsoft.EntityFrameworkCore;
 using ShiftSoftware.ShiftIdentity.Data;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;

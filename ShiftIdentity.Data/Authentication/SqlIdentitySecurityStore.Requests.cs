@@ -1,6 +1,7 @@
 using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 
 namespace ShiftSoftware.ShiftIdentity.Data.Authentication;
 
@@ -60,30 +61,12 @@ public sealed partial class SqlIdentitySecurityStore
         db.ChangeTracker.Clear();
         try
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-            // Serialize creation as well as increments, across processes. The key is a digest, never a raw IP address.
-            // sp_getapplock is SQL Server's. Elsewhere it is skipped: the bucket's unique key refuses a second create.
-            var resource = "IdentityIngress:" + key;
-            if (db.Database.IsSqlServer())
-                await db.Database.ExecuteSqlAsync($"DECLARE @r int; EXEC @r = sys.sp_getapplock @Resource={resource}, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000; IF @r < 0 THROW 51000, 'Throttle lock unavailable.', 1;", ct);
-            var bucket = await db.Set<AuthThrottleBucket>().SingleOrDefaultAsync(x => x.Key == key, ct);
-            if (bucket is null) { bucket = new() { Key = key, WindowStart = now }; db.Add(bucket); }
-            if (now >= bucket.WindowStart + window) { bucket.WindowStart = now; bucket.Count = 0; }
-            var allowed = now >= bucket.WindowStart && bucket.Count < limit;
-            if (allowed) bucket.Count++;
-            else if (refusalAudit is not null && bucket.Count == limit)
-            {
-                // Count one past the limit, so later refusals in this window write no further row. A flood from one
-                // address then adds one row per window, not one row per request.
-                bucket.Count++;
-                db.Set<AuthenticationAuditEvent>().Add(new() { Outcome = refusalAudit, CreatedAt = now });
-            }
-            await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-            return allowed;
+            // The package's throttle: its own transaction, the SQL Server lock on the key, and on the first refusal of a
+            // window one audit row, which names no user, identifier or address. The key is a digest (AuthThrottleKeys).
+            return await AuthThrottle.ConsumeAsync(db, key, now, limit, window, ct, refusalAudit is null ? null :
+                context => context.Set<AuthenticationAuditEvent>().Add(new() { Outcome = refusalAudit, CreatedAt = now }));
         }
-        catch (SqlException e) { throw new IdentitySecurityUnavailableException("Delivery limit unavailable.", e); }
-        catch (DbUpdateException e) { throw new IdentitySecurityUnavailableException("Delivery limit unavailable.", e); }
+        catch (AuthThrottleUnavailableException e) { throw new IdentitySecurityUnavailableException("Delivery limit unavailable.", e.InnerException); }
         finally { db.ChangeTracker.Clear(); }
     }
 

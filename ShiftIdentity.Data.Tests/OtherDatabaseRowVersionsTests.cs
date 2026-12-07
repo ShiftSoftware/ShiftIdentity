@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using System.Collections;
 using System.Reflection;
 using Microsoft.Data.Sqlite;
@@ -253,11 +254,12 @@ public sealed class OtherDatabaseRowVersionsTests : IAsyncLifetime
     [Fact]
     public async Task The_guard_finds_exactly_the_row_versions_the_model_hands_to_the_context_every_identity_row_version_and_nothing_else()
     {
-        var identity = typeof(ShiftIdentityDbContext).Assembly;
+        // The identity's tables: its own entities and the ShiftIdentity.Auth tables it maps (the throttle).
+        Assembly[] identity = [typeof(ShiftIdentityDbContext).Assembly, typeof(AuthThrottleBucket).Assembly];
 
         // On SQL Server: the identity's row versions, which the server generates. Not the host's concurrency token.
         await using var sqlServer = OnSqlServer();
-        var rowVersions = Properties(sqlServer.Model, property => property.DeclaringType.ClrType.Assembly == identity &&
+        var rowVersions = Properties(sqlServer.Model, property => identity.Contains(property.DeclaringType.ClrType.Assembly) &&
             property.ClrType == typeof(byte[]) && property.IsConcurrencyToken && property.ValueGenerated == ValueGenerated.OnAddOrUpdate);
 
         // On SQLite: the properties the guard sets, in the model the context adapted. Should the model stop marking a row

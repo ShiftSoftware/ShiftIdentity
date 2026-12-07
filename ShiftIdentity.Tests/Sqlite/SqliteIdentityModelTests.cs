@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;

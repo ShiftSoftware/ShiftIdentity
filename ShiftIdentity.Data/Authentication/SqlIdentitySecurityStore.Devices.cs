@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
+using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 
 namespace ShiftSoftware.ShiftIdentity.Data.Authentication;
 
@@ -9,12 +10,8 @@ public sealed partial class SqlIdentitySecurityStore
 {
     public async Task<bool> IngressExhaustedAsync(string key, DateTimeOffset now, int limit, TimeSpan window, CancellationToken ct)
     {
-        try
-        {
-            var bucket = await db.Set<AuthThrottleBucket>().AsNoTracking().SingleOrDefaultAsync(x => x.Key == key, ct);
-            return bucket is not null && now >= bucket.WindowStart && now < bucket.WindowStart + window && bucket.Count >= limit;
-        }
-        catch (SqlException e) { throw new IdentitySecurityUnavailableException("Throttle state unavailable.", e); }
+        try { return await AuthThrottle.ExhaustedAsync(db, key, now, limit, window, ct); }
+        catch (AuthThrottleUnavailableException e) { throw new IdentitySecurityUnavailableException("Throttle state unavailable.", e.InnerException); }
     }
 
     public async Task<bool> AddDeviceAuthorizationAsync(DeviceAuthorization authorization, CancellationToken ct)

@@ -26,6 +26,12 @@
 		<ProjectReference Include="..\ShiftIdentity.Auth.Validation\ShiftIdentity.Auth.Validation.csproj" />
 	</ItemGroup>
 
+	<!-- The package's tables live in the host's own DbContext, on any relational database. No provider package:
+	     the one SQL Server-only step (the throttle's lock) checks the provider by name. -->
+	<ItemGroup>
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.0" />
+	</ItemGroup>
+
 	<ItemGroup>
 		<None Include="Images\icon.png" Pack="true" PackagePath="\" />
 	</ItemGroup>

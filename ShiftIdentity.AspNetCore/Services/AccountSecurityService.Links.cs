@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
+using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
@@ -23,7 +24,7 @@ internal static partial class AccountSecurityService
             if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
             // Missing host delivery support is a global failure, independent of the supplied account.
             if (services.EmailSink is null) return Refuse(AuthenticationFailure.Unavailable);
-            var digest = Convert.ToHexString(HMACSHA256.HashData(services.Options.OperationKey, Encoding.UTF8.GetBytes("delivery:" + ingressKey)));
+            var digest = AuthThrottleKeys.For(services.Options.OperationKey, "delivery", ingressKey);
             var purpose = verification ? AuthenticationOperationPurpose.EmailVerify : AuthenticationOperationPurpose.PasswordResetEmail;
             // A refused request is audited once per address and window, in the limit's own transaction. The row names no
             // user, identifier or address.

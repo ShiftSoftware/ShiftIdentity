@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
 
@@ -253,11 +254,8 @@ public sealed partial class SqlIdentitySecurityStore(ShiftIdentityDbContext db) 
             !db.Set<UserSecurityState>().Any(s => s.MfaRecoveryOperationID == x.ID))
             .OrderBy(x => x.CompletedAt).Select(x => x.ID).Take(100).ToListAsync(ct);
         if (tombstones.Count > 0) await db.Set<AuthenticationOperation>().Where(x => tombstones.Contains(x.ID)).ExecuteDeleteAsync(ct);
-        var oldBuckets = await db.Set<AuthThrottleBucket>().Where(x => x.WindowStart < retentionCutoff)
-            .OrderBy(x => x.WindowStart).Select(x => x.Key).Take(100).ToListAsync(ct);
-        if (oldBuckets.Count > 0)
-            // A request can restart a bucket after selection. Never delete its refreshed window.
-            await db.Set<AuthThrottleBucket>().Where(x => oldBuckets.Contains(x.Key) && x.WindowStart < retentionCutoff).ExecuteDeleteAsync(ct);
+        // 100 at a time; a bucket a request restarted after the selection keeps its refreshed window.
+        await AuthThrottle.DeleteOlderThanAsync(db, retentionCutoff, ct, batchSize: 100);
         return count;
     }
 }

@@ -30,7 +30,7 @@ public partial class AuthService
         if (services.Device is not { } device || !device.Clients.ContainsKey(request.ClientId))
             return Refuse(AuthenticationFailure.ClientDenied);
         var now = services.Clock.GetUtcNow();
-        if (!await services.Store.ConsumeIngressAsync(DeviceKey(services, "device-authorize:" + address), now,
+        if (!await services.Store.ConsumeIngressAsync(DeviceKey(services, "device-authorize", address), now,
             services.DeliveryLimits.DeviceAuthorizationsPerIpPer15Minutes, DeviceThrottleWindow, ct))
             return Refuse(AuthenticationFailure.AttemptsExhausted);
         // A user code must be unique among the rows that still hold one. A collision is rare; draw again.
@@ -74,7 +74,7 @@ public partial class AuthService
             if (found is null)
             {
                 // A screen that holds its own code never comes here, so a legitimate device is never slowed by this.
-                return await services.Store.ConsumeIngressAsync(DeviceKey(services, "device-token:" + address), services.Clock.GetUtcNow(),
+                return await services.Store.ConsumeIngressAsync(DeviceKey(services, "device-token", address), services.Clock.GetUtcNow(),
                     services.DeliveryLimits.DeviceUnknownCodesPerIpPer15Minutes, DeviceThrottleWindow, ct)
                     ? DeviceRefusal(AuthenticationFailure.InvalidGrant) : DeviceRefusal(AuthenticationFailure.AttemptsExhausted);
             }
@@ -292,10 +292,10 @@ public partial class AuthService
     {
         if (services.Device is null) return (null, "", Refuse(AuthenticationFailure.ClientDenied));
         var limits = services.DeliveryLimits;
-        if (!await services.Store.ConsumeIngressAsync(DeviceKey(services, "device-lookup:" + address), services.Clock.GetUtcNow(),
+        if (!await services.Store.ConsumeIngressAsync(DeviceKey(services, "device-lookup", address), services.Clock.GetUtcNow(),
             limits.DeviceLookupsPerIpPer15Minutes, DeviceThrottleWindow, ct))
             return (null, "", Refuse(AuthenticationFailure.AttemptsExhausted));
-        var failures = DeviceKey(services, "device-lookup-failure:" + address);
+        var failures = DeviceKey(services, "device-lookup-failure", address);
         if (await services.Store.IngressExhaustedAsync(failures, services.Clock.GetUtcNow(), limits.DeviceLookupFailuresPerIpPer15Minutes, DeviceThrottleWindow, ct))
             return (null, "", Refuse(AuthenticationFailure.AttemptsExhausted));
         var normalized = DeviceUserCode.Normalize(userCode);
@@ -347,8 +347,8 @@ public partial class AuthService
         HMACSHA256.HashData(services.Options.OperationKey, Encoding.ASCII.GetBytes("device-user-code:" + normalized));
 
     // Throttle keys are digests, never raw addresses or account numbers.
-    private static string DeviceKey(IdentityAdmissionServices services, string value) =>
-        Convert.ToHexString(HMACSHA256.HashData(services.Options.OperationKey, Encoding.UTF8.GetBytes(value)));
+    private static string DeviceKey(IdentityAdmissionServices services, string scope, string address) =>
+        ShiftSoftware.ShiftIdentity.Auth.Throttling.AuthThrottleKeys.For(services.Options.OperationKey, scope, address);
 
     /// <summary>A refusal on the device token route, with the OAuth error code that tells the screen what to do next.</summary>
     internal static AuthenticationRefused DeviceRefusal(AuthenticationFailure code) => new(code, Error: code switch

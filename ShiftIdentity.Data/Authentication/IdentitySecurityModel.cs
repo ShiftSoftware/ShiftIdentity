@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
 
 namespace ShiftSoftware.ShiftIdentity.Data.Authentication;
@@ -108,14 +109,9 @@ public static class IdentitySecurityModel
             e.Property(x => x.VerificationReference).HasMaxLength(200);
             e.HasIndex(x => x.CreatedAt);
         });
-        builder.Entity<AuthThrottleBucket>(e =>
-        {
-            e.ToTable("AuthThrottleBuckets", "ShiftIdentity", t => t.HasCheckConstraint("CK_AuthThrottleBucket", "[Count] >= 0"));
-            e.HasKey(x => x.Key);
-            e.Property(x => x.Key).HasMaxLength(64);
-            e.Property(x => x.RowVersion).IsRowVersion();
-            e.HasIndex(x => x.WindowStart);
-        });
+        // The package's throttle table, in the SQL Server form ShiftIdentity has always had; off SQL Server,
+        // OtherDatabases adapts it with the identity's own tables.
+        builder.ConfigureAuthThrottle("AuthThrottleBuckets", "ShiftIdentity");
         builder.Entity<DeviceAuthorization>(e =>
         {
             e.ToTable("DeviceAuthorizations", "ShiftIdentity", t =>

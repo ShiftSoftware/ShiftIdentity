@@ -19,6 +19,7 @@ using ShiftSoftware.ShiftIdentity.Core.Models;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Services;
 using ShiftSoftware.TypeAuth.Core;
+using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 
 namespace ShiftSoftware.ShiftIdentity.Data.Entities;
 
@@ -45,8 +46,12 @@ public class User : ShiftEntity<User>,
     IShiftEntityReplication,
     IShiftEntityProtectable,
     IUpsertsShiftRepository<User, UserListDTO, UserDTO>,
-    IDeletesShiftRepository<User, UserListDTO, UserDTO>
+    IDeletesShiftRepository<User, UserListDTO, UserDTO>,
+    IEmailAuthAccount
 {
+    // Explicit, so EF, the mappers and replication see no new member: an active user that is not deleted may sign in.
+    bool IAuthAccount.CanSignIn => IsActive && !IsDeleted;
+
     /// <inheritdoc />
     public DateTimeOffset? LastReplicationDate { get; set; }
 

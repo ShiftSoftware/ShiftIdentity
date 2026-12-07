@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using ShiftIdentity.Tests.Infrastructure;

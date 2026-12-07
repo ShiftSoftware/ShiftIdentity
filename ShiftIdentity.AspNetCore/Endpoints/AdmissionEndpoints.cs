@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Services;
+using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
@@ -64,8 +65,7 @@ internal static class AdmissionEndpoints
             {
                 var admission = context.HttpContext.RequestServices.GetRequiredService<IdentityAdmissionServices>();
                 var ip = context.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-                var key = Convert.ToHexString(System.Security.Cryptography.HMACSHA256.HashData(admission.Options.OperationKey,
-                    System.Text.Encoding.UTF8.GetBytes("link:" + ip)));
+                var key = AuthThrottleKeys.For(admission.Options.OperationKey, "link", ip);
                 try
                 {
                     if (!await admission.Store.ConsumeIngressAsync(key, admission.Clock.GetUtcNow(), admission.DeliveryLimits.LinkRequestsPerIpPer15Minutes,
