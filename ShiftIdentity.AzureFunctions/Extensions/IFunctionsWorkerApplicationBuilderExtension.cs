@@ -8,16 +8,33 @@ namespace Microsoft.Azure.Functions.Worker;
 
 public static class IFunctionsWorkerApplicationBuilderExtension
 {
-    public static IFunctionsWorkerApplicationBuilder AddShiftIdentity(this IFunctionsWorkerApplicationBuilder builder, string tokenIssuer, string tokenRSAPublicKeyBase64, bool validateTokenLifeTime = true)
+    public static IFunctionsWorkerApplicationBuilder AddShiftIdentity(this IFunctionsWorkerApplicationBuilder builder, string tokenIssuer, string tokenRSAPublicKeyBase64, bool validateTokenLifeTime = true) =>
+        builder.AddShiftIdentity(tokenIssuer, [tokenRSAPublicKeyBase64], validateTokenLifeTime);
+
+    /// <summary>
+    /// Accepts ShiftIdentity's access tokens signed with any of <paramref name="tokenRSAPublicKeysBase64"/> (Base64
+    /// PKCS#1): the issuer's current key, and while keys rotate the next or the previous one. A token is checked
+    /// against the key its <c>kid</c> names, or against every key when it has none or names another.
+    /// </summary>
+    public static IFunctionsWorkerApplicationBuilder AddShiftIdentity(this IFunctionsWorkerApplicationBuilder builder, string tokenIssuer, IEnumerable<string> tokenRSAPublicKeysBase64, bool validateTokenLifeTime = true)
     {
-        var rsa = RSA.Create();
-        rsa.ImportRSAPublicKey(Convert.FromBase64String(tokenRSAPublicKeyBase64), out _);
+        ArgumentNullException.ThrowIfNull(tokenRSAPublicKeysBase64);
+        var keys = new List<SecurityKey>();
+        foreach (var publicKey in tokenRSAPublicKeysBase64)
+        {
+            var rsa = RSA.Create();
+            rsa.ImportRSAPublicKey(Convert.FromBase64String(publicKey), out _);
+            keys.Add(new RsaSecurityKey(rsa));
+        }
+        if (keys.Count == 0)
+            throw new InvalidOperationException("AddShiftIdentity needs at least one public key of the token issuer.");
 
         var o = new TokenValidationParameters
         {
             ValidateIssuer = true,
             ValidIssuer = tokenIssuer,
-            IssuerSigningKey = new RsaSecurityKey(rsa),
+            IssuerSigningKeys = keys,
+            TryAllIssuerSigningKeys = true,
             ValidateIssuerSigningKey = true,
             ValidateAudience = false,
             ValidateLifetime = false,

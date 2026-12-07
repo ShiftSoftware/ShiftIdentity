@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
+using ShiftSoftware.ShiftIdentity.Auth.Tokens;
 using ShiftSoftware.ShiftIdentity.Core.DTOs;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 
@@ -57,16 +58,11 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
         if (proof.ProviderConfirmed) common.Add(new(Confirmed, "true"));
         if (proof.LegacyCompatibilityExpiresAt is { } legacyDeadline)
             common.Add(new(LegacyCompatibility, legacyDeadline.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)));
-        using var rsa = RSA.Create();
-        rsa.ImportRSAPrivateKey(options.AccessPrivateKey, out _);
         var accessClaims = common.Concat(decision.Claims).Append(new Claim(Purpose, "access"));
         var accessExpiresAt = Deadline(now, options.AccessLifetimeSeconds, proof.LegacyCompatibilityExpiresAt);
         var refreshExpiresAt = Deadline(now, options.RefreshLifetimeSeconds, proof.LegacyCompatibilityExpiresAt);
-        var access = Encode(accessClaims, proof.Audience, now, accessExpiresAt,
-            new SigningCredentials(new RsaSecurityKey(rsa)
-            {
-                CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
-            }, SecurityAlgorithms.RsaSha256));
+        // The access token is signed through the key ring, so its header names the key (kid); the payload is as before.
+        var access = AccessKeys.WriteToken(options.Issuer, proof.Audience, Stamped(accessClaims, now), now.UtcDateTime, accessExpiresAt.UtcDateTime);
         var refresh = Encode(common.Append(new Claim(Purpose, "refresh")), options.RefreshAudience, now, refreshExpiresAt,
             new SigningCredentials(new SymmetricSecurityKey(options.RefreshKey), SecurityAlgorithms.HmacSha512));
         return new TokenDTO
@@ -95,12 +91,9 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
         try
         {
             if (string.IsNullOrEmpty(token) || token.Length > 16384) return null;
-            using var rsa = RSA.Create();
-            if (access) rsa.ImportRSAPrivateKey(options.AccessPrivateKey, out _);
-            SecurityKey key = access ? new RsaSecurityKey(rsa)
-            {
-                CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
-            } : new SymmetricSecurityKey(options.RefreshKey);
+            // An access token is checked against the ring's keys: the signing key's and any key still accepted during
+            // a rotation. A token without kid (issued before key IDs) is tried against each of them.
+            IEnumerable<SecurityKey> keys = access ? AccessKeys.ValidationKeys : [new SymmetricSecurityKey(options.RefreshKey)];
             var handler = new JwtSecurityTokenHandler { MapInboundClaims = false, MaximumTokenSizeInBytes = 16384 };
             // JWT libraries may collapse duplicate JSON properties. Refuse them before relying on claims.
             var pieces = token.Split('.');
@@ -112,7 +105,7 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
             var principal = handler.ValidateToken(token, new TokenValidationParameters
             {
                 ValidIssuer = options.Issuer, ValidAudience = access ? client!.Audience : options.RefreshAudience,
-                IssuerSigningKey = key,
+                IssuerSigningKeys = keys, TryAllIssuerSigningKeys = true,
                 ValidateIssuer = true, ValidateAudience = true, ValidateIssuerSigningKey = true,
                 ValidateLifetime = true, RequireExpirationTime = true, RequireSignedTokens = true,
                 ValidAlgorithms = [access ? SecurityAlgorithms.RsaSha256 : SecurityAlgorithms.HmacSha512], ClockSkew = TimeSpan.Zero,
@@ -180,11 +173,14 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
         return value == "local" || provider is not null;
     }
 
+    private SigningKeyRing AccessKeys => AccessSigningKeys.For(options.AccessPrivateKey, options.AcceptedAccessPublicKeys);
+
+    private static IEnumerable<Claim> Stamped(IEnumerable<Claim> claims, DateTimeOffset now) =>
+        claims.Append(new("jti", Guid.NewGuid().ToString("N"))).Append(new("iat", now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64));
+
     private string Encode(IEnumerable<Claim> claims, string audience, DateTimeOffset now, DateTimeOffset expiresAt, SigningCredentials key)
     {
-        var jwt = new JwtSecurityToken(options.Issuer, audience,
-            claims.Append(new("jti", Guid.NewGuid().ToString("N"))).Append(new("iat", now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64)),
-            now.UtcDateTime, expiresAt.UtcDateTime, key);
+        var jwt = new JwtSecurityToken(options.Issuer, audience, Stamped(claims, now), now.UtcDateTime, expiresAt.UtcDateTime, key);
         return new JwtSecurityTokenHandler().WriteToken(jwt);
     }
 

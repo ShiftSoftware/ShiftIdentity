@@ -18,6 +18,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 
@@ -144,17 +145,11 @@ public class TokenService
         foreach (var tree in Data.UserCover.HeldTrees(user))
             claims.Add(new Claim(TypeAuthClaimTypes.AccessTree, tree));
 
-        var rsa = RSA.Create();
-        rsa.ImportRSAPrivateKey(Convert.FromBase64String(shiftIdentityConfiguration.Token.RSAPrivateKeyBase64), out _);
-        var signingCredentials = new SigningCredentials(new RsaSecurityKey(rsa), SecurityAlgorithms.RsaSha256);
-
-        var token = new JwtSecurityToken(
-            issuer: shiftIdentityConfiguration.Token.Issuer,
-            claims: claims,
-            expires: DateTime.UtcNow.AddSeconds(shiftIdentityConfiguration.Token.ExpireSeconds),
-            signingCredentials: signingCredentials);
-
-        string tokenString = new JwtSecurityTokenHandler().WriteToken(token);
+        // Signed through the key ring: the same payload as before, and the header names the key (kid).
+        var keys = AccessSigningKeys.For(
+            shiftIdentityConfiguration.Token.RSAPrivateKeyBase64, shiftIdentityConfiguration.Token.AcceptedRSAPublicKeysBase64);
+        string tokenString = keys.WriteToken(shiftIdentityConfiguration.Token.Issuer, null, claims, null,
+            DateTime.UtcNow.AddSeconds(shiftIdentityConfiguration.Token.ExpireSeconds));
 
         var result = new TokenDTO
         {

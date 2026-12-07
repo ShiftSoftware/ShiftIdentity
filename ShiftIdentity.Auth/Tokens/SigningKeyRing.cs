@@ -64,7 +64,14 @@ public sealed class SigningKeyRing
         }
 
         PublicKeysBase64 = publicKeys.AsReadOnly();
+        ValidationKeys = publicKeys.Select(k => (SecurityKey)AuthSigningKeys.FromPublicKey(k)).ToList().AsReadOnly();
     }
+
+    /// <summary>
+    /// The accepted public keys as security keys, each with its key ID, built once: for an issuer that checks its own
+    /// tokens without building validation parameters each time.
+    /// </summary>
+    public IReadOnlyList<SecurityKey> ValidationKeys { get; }
 
     /// <summary>The key ID new tokens carry.</summary>
     public string CurrentKeyId { get; }

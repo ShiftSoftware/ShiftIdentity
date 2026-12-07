@@ -24,16 +24,38 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class IMvcBuilderExtensions
 {
     public static IMvcBuilder AddShiftIdentity(this IMvcBuilder builder, string tokenIssuer, string tokenRSAPublicKeyBase64,
-        Type? localizationResource = null)
-    {
-        var rsa = RSA.Create();
-        rsa.ImportRSAPublicKey(Convert.FromBase64String(tokenRSAPublicKeyBase64), out _);
-
-        builder.Services.AddAuthentication(a =>
+        Type? localizationResource = null) =>
+        builder.AddShiftIdentity(tokenIssuer, o =>
         {
-            a.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
-            a.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
-        }).AddJwtBearer(o =>
+            o.PublicKeysBase64.Add(tokenRSAPublicKeyBase64);
+            o.LocalizationResource = localizationResource;
+        });
+
+    /// <summary>
+    /// Accepts ShiftIdentity's access tokens under the "Bearer" scheme (<see cref="JwtBearerDefaults.AuthenticationScheme"/>).
+    /// </summary>
+    /// <remarks>
+    /// A token is checked against the key its <c>kid</c> names; a token without <c>kid</c> against every listed key.
+    /// List the next or the previous key besides the current one while keys rotate.
+    /// </remarks>
+    public static IMvcBuilder AddShiftIdentity(this IMvcBuilder builder, string tokenIssuer, Action<ShiftIdentityBearerOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        var options = new ShiftIdentityBearerOptions();
+        configure(options);
+        if (options.PublicKeysBase64.Count == 0)
+            throw new InvalidOperationException("AddShiftIdentity needs at least one public key of the token issuer.");
+        var keys = options.PublicKeysBase64.Select(k => (SecurityKey)ShiftSoftware.ShiftIdentity.Auth.Validation.AuthSigningKeys.FromPublicKey(k)).ToList();
+
+        var authentication = options.UseAsDefaultScheme
+            ? builder.Services.AddAuthentication(a =>
+            {
+                a.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+                a.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+            })
+            : builder.Services.AddAuthentication();
+
+        authentication.AddJwtBearer(o =>
         {
             o.TokenValidationParameters = new TokenValidationParameters
             {
@@ -41,7 +63,8 @@ public static class IMvcBuilderExtensions
                 ValidateIssuer = true,
                 ValidIssuer = tokenIssuer,
                 RequireExpirationTime = true,
-                IssuerSigningKey = new RsaSecurityKey(rsa),
+                IssuerSigningKeys = keys,
+                TryAllIssuerSigningKeys = true,
                 ValidateIssuerSigningKey = true,
                 ValidateLifetime = true,
                 ClockSkew = TimeSpan.Zero,
@@ -82,10 +105,8 @@ public static class IMvcBuilderExtensions
         builder.AddMvcOptions(o => o.Filters.Add(new AuthorizeFilter()));
 
         // Register localizer
-        if (localizationResource is null)
-            builder.Services.AddTransient(x => new ShiftIdentityLocalizer(x, typeof(Resource)));
-        else
-            builder.Services.AddTransient(x => new ShiftIdentityLocalizer(x, localizationResource));
+        var localizationResource = options.LocalizationResource ?? typeof(Resource);
+        builder.Services.AddTransient(x => new ShiftIdentityLocalizer(x, localizationResource));
 
         return builder;
     }

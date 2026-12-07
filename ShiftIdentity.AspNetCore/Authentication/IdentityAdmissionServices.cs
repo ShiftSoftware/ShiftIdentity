@@ -61,7 +61,9 @@ internal sealed record IdentityAdmissionOptions(
     string Issuer, string RefreshAudience, byte[] AccessPrivateKey, byte[] RefreshKey,
     byte[] OperationKey, long PolicyRevision = 1, int AccessLifetimeSeconds = 900,
     int RefreshLifetimeSeconds = 2592000,
-    int AdministratorAuthenticationGraceSeconds = Core.Authentication.AdministratorAuthentication.DefaultGracePeriodSeconds);
+    int AdministratorAuthenticationGraceSeconds = Core.Authentication.AdministratorAuthentication.DefaultGracePeriodSeconds,
+    // Public keys (Base64 PKCS#1) whose access tokens stay accepted besides AccessPrivateKey's, during a key rotation.
+    IReadOnlyList<string>? AcceptedAccessPublicKeys = null);
 
 internal sealed record SessionProof(
     long UserID, long SecurityVersion, long PolicyRevision, long FactorGeneration,

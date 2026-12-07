@@ -106,6 +106,7 @@ public sealed class AuthorityRegistrationTests
     public static TheoryData<string, Action<ShiftIdentityConfiguration>> Invalid => new()
     {
         { "Authority.ClientId", c => c.Authority.ClientId = " " },
+        { "Token.AcceptedRSAPublicKeysBase64", c => c.Token.AcceptedRSAPublicKeysBase64 = ["bm90IGEga2V5"] },
         { "Authority.RefreshKey", c => c.Authority.RefreshKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(63)) },
         { "RefreshToken.Key", c => { c.Authority.RefreshKey = null; c.RefreshToken.Key = "short"; } },
         { "RefreshToken.Key", c => { c.Authority.RefreshKey = null; c.RefreshToken.Key = " "; } },

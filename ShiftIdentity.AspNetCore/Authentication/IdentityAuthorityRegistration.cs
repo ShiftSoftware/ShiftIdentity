@@ -75,6 +75,9 @@ internal sealed class IdentityAuthorityRegistration
         }
         catch (Exception e) when (e is FormatException or CryptographicException or ArgumentNullException)
         { throw Invalid("Token.RSAPrivateKeyBase64", "must be the Base64 PKCS#1 RSA private key the deployed issuer already uses."); }
+        var acceptedAccessKeys = (token.AcceptedRSAPublicKeysBase64 ?? []).Where(k => !string.IsNullOrWhiteSpace(k)).Select(k => k.Trim()).ToArray();
+        try { _ = AccessSigningKeys.For(accessKey, acceptedAccessKeys); }
+        catch (InvalidOperationException e) { throw Invalid("Token.AcceptedRSAPublicKeysBase64", $"must list Base64 PKCS#1 RSA public keys: {e.Message}"); }
         try { _ = new IdentityMaterialProtector(configuration.FactorProtection); }
         catch (InvalidOperationException e) { throw Invalid("FactorProtection", $"must hold the authority's factor keys: {e.Message}"); }
         // The deployed refresh issuer uses the exact UTF-8 text, even when that text looks like Base64.
@@ -102,7 +105,8 @@ internal sealed class IdentityAuthorityRegistration
         var refreshAudience = First(settings.RefreshAudience, configuration.RefreshToken?.Audience, issuer);
         var options = new IdentityAdmissionOptions(issuer, refreshAudience, accessKey, refreshKey, operationKey,
             AccessLifetimeSeconds: accessLifetime, RefreshLifetimeSeconds: refreshLifetime,
-            AdministratorAuthenticationGraceSeconds: settings.AdministratorAuthenticationGraceSeconds);
+            AdministratorAuthenticationGraceSeconds: settings.AdministratorAuthenticationGraceSeconds,
+            AcceptedAccessPublicKeys: acceptedAccessKeys);
         return new(options, new AuthenticationClient(clientID, audience), configuration)
         { MicrosoftProblem = microsoftProblem, GoogleProblem = googleProblem, Device = device, TrustedTenants = trustedTenants };
     }

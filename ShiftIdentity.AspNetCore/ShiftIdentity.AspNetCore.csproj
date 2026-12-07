@@ -47,6 +47,8 @@
 		     Blazor RCLs). AspNetCore's auth/token services use those entities + IUserRepository/IAppRepository,
 		     so it references the data layer directly. -->
 		<ProjectReference Include="..\ShiftIdentity.Data\ShiftIdentity.Data.csproj" />
+		<!-- Signs and checks access tokens: the key ring and the key IDs. -->
+		<ProjectReference Include="..\ShiftIdentity.Auth\ShiftIdentity.Auth.csproj" />
 		<ProjectReference Include="..\..\ShiftEntity\ShiftEntity.Web\ShiftEntity.Web.csproj" Condition="Exists('..\..\ShiftEntity\ShiftEntity.Web\ShiftEntity.Web.csproj')" />
 		<ProjectReference Include="..\..\TypeAuth\TypeAuth.Core\TypeAuth.Core.csproj" Condition="Exists('..\..\TypeAuth\TypeAuth.Core\TypeAuth.Core.csproj')" />
 		<!--<ProjectReference Include="..\..\AzureFunctionsAspNetCoreAuthorization\ShiftSoftware.Azure.Functions.AspNetCore.Authorization\ShiftSoftware.Azure.Functions.AspNetCore.Authorization.csproj" Condition="Exists('..\..\AzureFunctionsAspNetCoreAuthorization\ShiftSoftware.Azure.Functions.AspNetCore.Authorization\ShiftSoftware.Azure.Functions.AspNetCore.Authorization.csproj')" />-->
