@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import { server } from '../../playground/server.js';
+import { playground } from '../../playground/server.js';
 
-const IDENTITY_URL = process.env.LOGINJS_IDENTITY_URL ?? 'http://localhost:5105';
-const USERNAME = process.env.LOGINJS_USERNAME ?? 'SuperUser';
-const PASSWORD = process.env.LOGINJS_PASSWORD ?? '1';
-const PLAYGROUND = 'http://localhost:5300/?identity=' + encodeURIComponent(IDENTITY_URL);
+import { IDENTITY_URL, PASSWORD, PLAIN as USERNAME } from '../identity/helpers.js';
+const IDENTITY = encodeURIComponent('http://localhost:5300');
+const PLAYGROUND = 'http://localhost:5300/?identity=' + IDENTITY;
+const server = playground(IDENTITY_URL);
 
 let browser;
 test.before(async () => {
@@ -29,7 +29,7 @@ async function headlessSignIn(page) {
   await page.waitForFunction(() => document.getElementById('user').textContent !== 'null');
 }
 
-test('headless sign-in from another origin, then a token', async () => {
+test('headless sign-in, then a token', async () => {
   const page = await browser.newPage();
   await headlessSignIn(page);
   assert.equal((await result(page)).kind, 'signedIn');
@@ -65,7 +65,11 @@ test('signing out in one tab signs out the other', async () => {
 });
 
 test('sign-in through Identity\'s page comes back signed in', async () => {
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  // The DevHost's test-client app returns to https://client.invalid/callback; the playground stands in for that app.
+  await context.route('https://client.invalid/**', (route) =>
+    route.fulfill({ status: 302, headers: { location: 'http://localhost:5300/Auth/Token' + new URL(route.request().url()).search + '&identity=' + IDENTITY } }));
+  const page = await context.newPage();
   await page.goto(PLAYGROUND);
   await page.click('#page');
   await page.waitForURL(/\/Identity\/login/, { timeout: 30000 });
@@ -82,7 +86,7 @@ test('sign-in through Identity\'s page comes back signed in', async () => {
   assert.equal((await result(page)).kind, 'signedIn');
   assert.equal((await user(page)).username, USERNAME);
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('loginjs-playground.session')));
-  assert.equal(stored.source, 'app');
+  assert.equal(stored.source, 'v2');
   assert.equal(await page.evaluate(() => localStorage.getItem('loginjs-playground.session.redirect')), null);
-  await page.close();
+  await context.close();
 });

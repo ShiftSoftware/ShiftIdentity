@@ -168,7 +168,7 @@
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor"/></svg>
       Login JS
     </div>
-    <p class="ver">v0.1.0</p>
+    <p class="ver">v0.2.1</p>
     <div class="groups">
       <div>
         <h2>Guide</h2>
@@ -208,7 +208,7 @@
       <h1>Login JS</h1>
       <p class="lead">Sign-in for ShiftIdentity from any JavaScript app. It keeps the signed-in user, signs in with your
         own form or through Identity's login page, refreshes tokens, and tells your app when the user changes.</p>
-      <p class="status"><span><strong>v0.1.0, not published yet.</strong> Tested against a local Identity host.</span><span>Not yet on npm or a CDN.</span></p>
+      <p class="status"><span><strong>On npm as <code>@shift-software/login-js</code>.</strong> Tested against ShiftIdentity's DevHost.</span><span>jsDelivr serves every version; <code>@latest</code> is the newest.</span></p>
 
       <div class="arch" role="img" aria-label="Your app calls Login JS; Login JS talks to ShiftIdentity">
         <div class="node">
@@ -472,7 +472,7 @@ if (result.kind === 'mfaRequired') showCodeField();</code></pre>
         <h4>Resolves with</h4>
         <div class="outs">
           <span class="o ok">signedIn</span><span>With <code>user</code> and <code>returnUrl</code>.</span>
-          <span class="o stop">refused</span><span><code>noCode</code>, <code>noPendingSignIn</code>, or <code>invalidCode</code> when the code is used, expired or from another device, with the server's <code>serverMessage</code>.</span>
+          <span class="o stop">refused</span><span><code>noCode</code>, <code>noPendingSignIn</code>, or <code>invalidCode</code> when the code is used, expired or from another device, or when the account now owes a step, such as a password change: start the sign-in again, and Identity's page asks for the step.</span>
         </div>
 <pre><code>const result = await auth.handleRedirect();
 if (result.kind === 'signedIn') location.replace(result.returnUrl);</code></pre>
@@ -481,8 +481,7 @@ if (result.kind === 'signedIn') location.replace(result.returnUrl);</code></pre>
       <article class="fn" id="getToken">
         <div class="fn-head"><h3><b>getToken</b>()</h3><span class="kind">async</span></div>
         <p>Returns an access token to send to your API. Call it before each request; it refreshes when needed and never
-          throws for network problems. See <a href="#flow-token">Getting a token</a>. Sessions from the page renew
-          through <code>api/Auth/Refresh</code>, because ShiftIdentity's <code>v2/refresh</code> does not accept them yet.</p>
+          throws for network problems. See <a href="#flow-token">Getting a token</a>.</p>
         <h4>Resolves with</h4>
         <div class="outs">
           <span class="o ok">tokenAvailable</span><span><code>token</code> and <code>expiresAt</code> (ms since 1970).</span>

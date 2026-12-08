@@ -1,9 +1,14 @@
 import type { Context } from './context.ts';
-import { type Response, field, isUnavailable, postJson, unavailable } from './http.ts';
+import type { AuthOutcome, RenewSessionRequest } from './generated/identity.ts';
+import { IdentityV2Routes } from './generated/identity.ts';
+import type { Response } from './http.ts';
+import { isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { failureName, sessionFromToken, stepName } from './protocol.ts';
 import type { Session, TokenResult, Unavailable } from './types.ts';
 
-const REFRESH_ROUTES = { v2: '/api/identity/v2/refresh', app: '/api/Auth/Refresh' };
+// Every session renews here, also an app's session from the page flow. This address refuses a refresh token of the
+// old format, and then the user signs in once.
+const REFRESH = v2(IdentityV2Routes.refresh);
 
 const TRANSIENT = new Set(['unavailable', 'attemptsExhausted']);
 
@@ -39,17 +44,18 @@ export function getToken(context: Context): Promise<TokenResult> {
 
 async function refresh(context: Context, session: Session): Promise<TokenResult> {
   const generation = context.generation;
-  const response = await postJson(context, REFRESH_ROUTES[session.source] ?? REFRESH_ROUTES.v2, { refreshToken: session.refreshToken });
+  const body: RenewSessionRequest = { refreshToken: session.refreshToken };
+  const response = await postJson(context, REFRESH, body);
   const current = context.store.read();
   if (generation !== context.generation || current?.refreshToken !== session.refreshToken) {
     context.user.update(current);
     return current ? tokenAvailable(current) : signInRequired('signedOut');
   }
 
-  const answer = session.source === 'app' ? readLegacy(response) : readV2(response);
+  const answer = read(response);
   const now = context.now();
   if (answer.kind === 'session') {
-    const renewed = sessionFromToken(answer.token, now, session.source);
+    const renewed = sessionFromToken(answer.token, now);
     if (renewed) {
       context.failures = 0;
       context.retryAt = 0;
@@ -73,22 +79,15 @@ async function refresh(context: Context, session: Session): Promise<TokenResult>
   return left > 0 ? tokenAvailable(session) : temporarilyUnavailable(delay, context.lastFailure);
 }
 
-function readV2(response: Response): RefreshAnswer {
+function read(response: Response): RefreshAnswer {
   if (isUnavailable(response.status)) return { kind: 'unavailable' };
-  const kind = field(response.body, 'kind');
-  if (kind === 'session' && response.status === 200) return { kind: 'session', token: field(response.body, 'session') };
-  if (kind === 'refused') {
-    const reason = failureName(field(response.body, 'code'));
+  const body = response.body as AuthOutcome | null;
+  if (body?.kind === 'session' && response.status === 200) return { kind: 'session', token: body.session };
+  if (body?.kind === 'refused') {
+    const reason = failureName(body.code);
     return TRANSIENT.has(reason) ? { kind: 'unavailable' } : { kind: 'refused', reason };
   }
-  if (kind === 'challenge') return { kind: 'stepOwed', step: stepName(field(field(response.body, 'challenge'), 'step')) };
-  return { kind: 'unavailable' };
-}
-
-function readLegacy(response: Response): RefreshAnswer {
-  if (isUnavailable(response.status)) return { kind: 'unavailable' };
-  if (response.status === 200) return { kind: 'session', token: field(response.body, 'entity') };
-  if (response.status === 400 || response.status === 401) return { kind: 'refused', reason: 'invalidGrant' };
+  if (body?.kind === 'challenge') return { kind: 'stepOwed', step: stepName(body.challenge?.step) };
   return { kind: 'unavailable' };
 }
 

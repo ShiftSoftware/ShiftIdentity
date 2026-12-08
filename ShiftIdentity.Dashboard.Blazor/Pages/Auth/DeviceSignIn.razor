@@ -4,7 +4,6 @@
 @using Microsoft.Extensions.DependencyInjection
 @using ShiftSoftware.ShiftIdentity.Blazor.Services
 @using ShiftSoftware.ShiftIdentity.Core.Authentication
-@inject ShiftIdentityDashboardBlazorOptions DashboardOptions
 @inject IServiceProvider Services
 @inject NavigationManager Navigation
 @inject ShiftIdentityLocalizer Loc
@@ -137,7 +136,7 @@
         if (!started)
         {
             started = true;
-            flow = AdmissionContext?.Flow ?? (DashboardOptions.StagedAuthority ? Services.GetService<AuthenticationFlow>() : null);
+            flow = AdmissionContext?.Flow ?? Services.GetService<AuthenticationFlow>();
         }
         if (flow is null) { view = "unavailable"; return; }
         if (handled == (Code ?? "")) return;

@@ -25,13 +25,16 @@ public class ShiftIdentityDashboardBlazorOptions
     public Func<Task>? DynamicTypeAuthActionExpander { get; set; }
 
     /// <summary>
-    /// True when the identity API this dashboard talks to registers the staged authority. Sign-in and the
-    /// self-service security screens (password change, authenticator set-up and replacement) then use the staged
-    /// flows under <c>api/identity/v2</c>. Without it the login page cannot sign anyone in: password sign-in exists
-    /// only on those routes. Temporary: Phase 6 makes the staged authority the only one and removes this switch
-    /// with the legacy branches it selects between.
+    /// Always true. Sign-in, the code page for apps and the self-service security screens always use the flows
+    /// under <c>api/identity/v2</c>, so the identity API must register the authority. A host that still sets this
+    /// gets a compile error that tells it to delete the line.
     /// </summary>
-    public bool StagedAuthority { get; set; }
+    [Obsolete("v2 is always on. Delete this line and the `ShiftIdentityAuthority` setting.", error: true)]
+    public bool StagedAuthority
+    {
+        get => true;
+        set { }
+    }
 
     /// <summary>
     /// Serves the UI preview pages under <c>Identity/Preview</c>: the screens a user reaches from an email link,

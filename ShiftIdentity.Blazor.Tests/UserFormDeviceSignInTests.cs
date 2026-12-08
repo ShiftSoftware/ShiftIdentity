@@ -28,7 +28,7 @@ public sealed class UserFormDeviceSignInTests
     [InlineData(false)]
     public async Task Allowing_device_sign_in_unticks_and_disables_the_password_change_in_either_order(bool deviceFirst)
     {
-        await using var context = UserFormHarness.Create(out var transport, staged: true);
+        await using var context = UserFormHarness.Create(out var transport);
         var cut = context.Render<UserForm>();
         var form = NewUser(cut);
         if (deviceFirst)
@@ -55,7 +55,7 @@ public sealed class UserFormDeviceSignInTests
     [Fact]
     public async Task Turning_device_sign_in_off_enables_the_choice_and_leaves_it_unticked()
     {
-        await using var context = UserFormHarness.Create(out var transport, staged: true);
+        await using var context = UserFormHarness.Create(out var transport);
         var cut = context.Render<UserForm>();
         NewUser(cut);
         cut.Find(PasswordInput).Change(NewPassword);
@@ -79,7 +79,7 @@ public sealed class UserFormDeviceSignInTests
     [Fact]
     public async Task An_account_that_allows_device_sign_in_opens_with_the_choice_unticked_and_never_posts_both()
     {
-        await using var context = UserFormHarness.Create(out var transport, staged: true);
+        await using var context = UserFormHarness.Create(out var transport);
         // The server never sends the choice back, so the loaded account carries the DTO's default: ticked.
         transport.Existing = new UserDTO
         {

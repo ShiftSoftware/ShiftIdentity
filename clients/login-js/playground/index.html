@@ -28,7 +28,7 @@
   <section>
     <h2>Headless sign-in</h2>
     <form id="sign-in" class="row">
-      <div><label for="username">Username</label><input id="username" autocomplete="username" value="SuperUser"></div>
+      <div><label for="username">Username</label><input id="username" autocomplete="username" value="dev-plain"></div>
       <div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" value="1"></div>
       <button class="primary" type="submit">signIn</button>
     </form>
@@ -62,7 +62,7 @@
 
   const params = new URLSearchParams(location.search);
   const identityUrl = params.get('identity') ?? 'http://localhost:5105';
-  const appId = params.get('app') ?? 'loginjs-dev';
+  const appId = params.get('app') ?? 'test-client';
   const auth = create({ identityUrl, appId, storageKey: 'loginjs-playground.session' });
   window.auth = auth;
 

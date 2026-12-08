@@ -4,7 +4,6 @@ import { challenge, client, jwt, refused, session, tokenDto } from './helpers.js
 
 const LOGIN = '/api/identity/v2/login';
 const REFRESH = '/api/identity/v2/refresh';
-const LEGACY = '/api/Auth/Refresh';
 
 async function signedIn(routes) {
   const setup = client({ [LOGIN]: [session(tokenDto({ refresh: 'refresh-1' }))], ...routes });
@@ -98,15 +97,18 @@ test('signing out during a refresh drops its answer', async () => {
   assert.equal(storage.items.size, 0);
 });
 
-test('app sessions renew through api/Auth/Refresh', async () => {
-  const { auth, identity, time, storage } = client({ [LEGACY]: [{ status: 200, body: { Entity: tokenDto({ access: 'c.e30.s' }) } }, { status: 400, body: { Message: { Body: 'Invalid refresh token' } } }] });
+test('a session stored by an earlier version from the page flow renews at v2/refresh', async () => {
+  const renewedToken = jwt({ sub: '2' });
+  const { auth, identity, time, storage } = client({ [REFRESH]: [session(tokenDto({ access: renewedToken })), refused('InvalidGrant')] });
   const appSession = { accessToken: 'a.e30.s', accessExpiresAt: time.now() + 10_000, refreshToken: 'r', refreshExpiresAt: null, userData: null, source: 'app' };
   storage.setItem('loginjs.session', JSON.stringify(appSession));
 
-  assert.equal((await auth.getToken()).token, 'c.e30.s');
-  assert.equal(identity.calls[0].path, LEGACY);
+  assert.equal((await auth.getToken()).token, renewedToken);
+  assert.deepEqual(identity.calls.map((call) => call.path), [REFRESH]);
+  assert.equal(JSON.parse(storage.getItem('loginjs.session')).source, 'v2');
   time.advance(900_000);
   assert.deepEqual(await auth.getToken(), { kind: 'signInRequired', reason: 'invalidGrant' });
+  assert.equal(storage.getItem('loginjs.session'), null);
 });
 
 test('an expired refresh token signs out without a request', async () => {

@@ -149,7 +149,7 @@ public partial class AuthService
     public async Task<TokenDTO?> GenrerateExternalTokenWithAppIdOnly(GenerateExternalTokenWithAppIdOnlyDTO dto)
     {
         if (services?.GetService<IdentityAdmissionServices>() is { } admission)
-            return (await ExchangeAppCodeAsync(admission, dto, CancellationToken.None) as SessionIssued)?.Session;
+            return (await ExchangeAppCodeAsync(admission, DeployedExchangeRequest(dto), CancellationToken.None) as SessionIssued)?.Session;
         var authCode = await authCodeService.VerifyCodeByAppIdOnly(dto.AppId, dto.AuthCode, dto.CodeVerifier);
 
         if (authCode is null)

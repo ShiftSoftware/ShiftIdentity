@@ -1,53 +1,53 @@
-using System.Net;
-using System.Net.Http.Json;
-using Microsoft.AspNetCore.Components;
-using ShiftSoftware.ShiftEntity.Model;
-using ShiftSoftware.ShiftIdentity.Blazor.Handlers;
-using ShiftSoftware.ShiftIdentity.Core.DTOs.Auth;
-using ShiftSoftware.ShiftIdentity.Core.Models;
-using ShiftSoftware.ShiftIdentity.Dashboard.Blazor;
-using ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Services;
+using Bunit;
+using Bunit.TestDoubles;
+using Microsoft.Extensions.DependencyInjection;
+using ShiftSoftware.ShiftIdentity.Core.Authentication;
+using ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Pages.Auth;
 using Xunit;
 
 namespace ShiftIdentity.Blazor.Tests;
 
+/// <summary>
+/// The code page creates codes only from a current v2 session of Identity's own. A session saved in the older format
+/// is renewed through the v2 refresh address first. That address does not exchange the older format, so the session
+/// ends and the visitor signs in again, once.
+/// </summary>
+[Trait("Category", "Ui")]
 public sealed class AuthCodeUpgradeTests
 {
-    [Theory]
-    [InlineData("1", true, 1)]
-    [InlineData("2", true, 0)]
-    [InlineData("1", false, 0)]
-    public async Task Old_unexpired_dashboard_session_exchanges_before_the_app_code_request(string schema, bool staged, int exchanges)
+    private const string Address = "/Identity/Auth/AuthCode?AppId=old-consumer&CodeChallenge=challenge";
+
+    [Fact]
+    public async Task An_older_format_session_ends_at_its_renewal_and_creates_no_code()
     {
-        var renewed = IdentitySessionTests.Token("renewed");
-        using var refresh = new RenewalHttp(false, () => Task.FromResult(RenewalHttp.Success(false, renewed)));
-        using var host = new IdentitySessionTestHost(false, refresh);
-        var original = IdentitySessionTests.Token("original", schema: schema);
-        await host.Session.StoreTokenAsync(original);
-        using var outbound = new AppCodeHttp(() => Assert.Equal(exchanges == 1 ? renewed.Token : original.Token, host.Session.GetToken()));
-        using var client = new HttpClient(outbound) { BaseAddress = new("https://identity.invalid/api/") };
-        var service = new AuthService(new HttpService(client), host.Session, host.Auth, new TestNavigation(), client,
-            new ShiftIdentityDashboardBlazorOptions { StagedAuthority = staged });
-        await service.GenerateAuthCodeAsync(new GenerateAuthCodeDTO { AppId = "old-consumer", CodeChallenge = "challenge" });
-        Assert.Equal(exchanges, refresh.Calls);
+        await using var host = new AuthCodePageHost(
+            _ => throw new InvalidOperationException("Unexpected app code request"),
+            () => Task.FromResult(RenewalHttp.Refused(AuthenticationFailure.InvalidGrant)));
+        await host.Identity.Storage.WriteAsync(IdentitySessionTests.Token("original", schema: "1"));
+        var navigation = host.Context.Services.GetRequiredService<BunitNavigationManager>();
+        navigation.NavigateTo(Address);
+
+        var cut = host.Context.Render<AuthCode>();
+
+        cut.WaitForAssertion(() => Assert.True(navigation.History.First().Options.ForceLoad));
+        Assert.Equal(1, host.Renewals.Calls);
+        Assert.Empty(host.Codes.Requests);
+        Assert.Null(host.Identity.Storage.Read());
     }
 
-    private sealed class AppCodeHttp(Action check) : HttpMessageHandler
+    [Fact]
+    public async Task A_current_v2_session_creates_the_code_without_a_renewal()
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            check();
-            Assert.Equal("/api/auth/AuthCode", request.RequestUri!.AbsolutePath);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = JsonContent.Create(new ShiftEntityResponse<AuthCodeModel>(new()))
-            });
-        }
-    }
+        await using var host = new AuthCodePageHost(_ => AuthCodePageHost.Issued());
+        var original = IdentitySessionTests.Token("original");
+        await host.Identity.Session.StoreTokenAsync(original);
+        var navigation = host.Context.Services.GetRequiredService<BunitNavigationManager>();
+        navigation.NavigateTo(Address);
 
-    private sealed class TestNavigation : NavigationManager
-    {
-        public TestNavigation() => Initialize("https://identity.invalid/", "https://identity.invalid/Auth/AuthCode");
-        protected override void NavigateToCore(string uri, bool forceLoad) => throw new InvalidOperationException("Unexpected navigation");
+        var cut = host.Context.Render<AuthCode>();
+
+        cut.WaitForElement(".mud-card-actions button");
+        Assert.Equal(0, host.Renewals.Calls);
+        Assert.Equal(original.Token, Assert.Single(host.Codes.Requests).Credential);
     }
 }

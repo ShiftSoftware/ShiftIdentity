@@ -1,11 +1,12 @@
 import type { Context } from './context.ts';
-import { field, isUnavailable, postJson, unavailable } from './http.ts';
-import { createGuidVerifier, sha512HexChallenge } from './pkce.ts';
+import type { AuthOutcome, ExchangeAppCodeRequest } from './generated/identity.ts';
+import { IdentityV2Routes } from './generated/identity.ts';
+import { isUnavailable, postJson, unavailable, v2 } from './http.ts';
+import { createGuidVerifier, sha512HexChallenge } from './lib/pkce.ts';
 import { refused, sessionFromToken } from './protocol.ts';
 import type { RedirectResult } from './types.ts';
 
 const AUTH_CODE_PAGE = '/Identity/Auth/AuthCode';
-const EXCHANGE = '/api/Auth/TokenWithAppIdOnly';
 
 export async function signInWithPage(context: Context, options?: { returnUrl?: string }): Promise<void> {
   const returnUrl = options?.returnUrl ?? '/';
@@ -31,10 +32,14 @@ export async function handleRedirect(context: Context, url?: string): Promise<Re
   if (!code) return { kind: 'refused', reason: 'noCode' };
   if (!verifier) return { kind: 'refused', reason: 'noPendingSignIn' };
 
-  const response = await postJson(context, EXCHANGE, { AuthCode: code, AppId: appId, CodeVerifier: verifier });
+  const body: ExchangeAppCodeRequest = { appId, code, codeVerifier: verifier };
+  const response = await postJson(context, v2(IdentityV2Routes.appCodeToken), body);
   if (isUnavailable(response.status)) return unavailable(response);
   context.storage.removeItem(context.redirectKey);
-  const session = response.status === 200 ? sessionFromToken(field(response.body, 'entity'), context.now(), 'app') : null;
+  // Any other answer leaves the app without a session. That includes a step that the account now owes (kind
+  // "challenge"): signing in through the page again asks for the step.
+  const answer = response.body as AuthOutcome | null;
+  const session = answer?.kind === 'session' && response.status === 200 ? sessionFromToken(answer.session, context.now()) : null;
   if (!session) return refused('invalidCode', response.body);
 
   context.startSession(session);

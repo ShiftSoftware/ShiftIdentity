@@ -124,8 +124,9 @@ public partial class AuthService
                 : Issue(services, unit, Proof(unit, services, true, op.PasswordProvenAt ?? op.CreatedAt), now));
         }, ct);
     });
-    internal static Task<AuthOutcome> RenewSessionAsync(IdentityAdmissionServices services, RenewSessionRequest request, CancellationToken ct,
-        bool updateLastSeen = false) =>
+    // Renews a session of services.Client. RenewProvenSessionAsync sets that client from the signed token.
+    internal static Task<AuthOutcome> RenewSessionAsync(IdentityAdmissionServices services, RenewSessionRequest request,
+        CancellationToken ct) =>
         AtBoundary(async () =>
         {
             if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
@@ -154,12 +155,10 @@ public partial class AuthService
                 var now = services.Clock.GetUtcNow();
                 var next = ExistingSessionStep(services, unit, proof, now);
                 if (next is not null) return Task.FromResult<AuthOutcome>(Restricted(next.Value, now));
-                if (updateLastSeen)
-                {
-                    // The deployed refresh timer also maintains LastSeen through this route.
-                    unit.User.UserLog ??= new Data.Entities.UserLog();
-                    unit.User.UserLog.LastSeen = now;
-                }
+                // Every renewal records LastSeen. The apps' renewal timer keeps it current through both refresh addresses.
+                unit.User.UserLog ??= new Data.Entities.UserLog();
+                unit.User.UserLog.LastSeen = now;
+
                 return Task.FromResult(Issue(services, unit, proof, now, false));
             }, ct);
         });

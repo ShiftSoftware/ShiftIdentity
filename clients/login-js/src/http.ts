@@ -1,10 +1,16 @@
 import type { Context } from './context.ts';
+import { IdentityV2Routes } from './generated/identity.ts';
+import { camelKeys } from './lib/casing.ts';
 import type { Unavailable } from './types.ts';
 
 export interface Response {
   status: number;
-  body: Record<string, unknown> | null;
+  body: unknown;
   failure?: 'network' | 'timeout';
+}
+
+export function v2(route: string, values: Record<string, string> = {}): string {
+  return '/' + IdentityV2Routes.base + '/' + route.replace(/\{(\w+)[^}]*\}/g, (_, name: string) => encodeURIComponent(values[name] ?? ''));
 }
 
 export function postJson(context: Context, path: string, body: unknown, headers?: Record<string, string>): Promise<Response> {
@@ -33,22 +39,13 @@ async function send(context: Context, method: string, path: string, body: unknow
   }
 }
 
-function parseObject(text: string): Record<string, unknown> | null {
+function parseObject(text: string): unknown {
   try {
     const value: unknown = JSON.parse(text);
-    return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+    return value && typeof value === 'object' ? camelKeys(value) : null;
   } catch {
     return null;
   }
-}
-
-export function field(value: unknown, name: string): any {
-  if (!value || typeof value !== 'object') return undefined;
-  const record = value as Record<string, unknown>;
-  if (name in record) return record[name];
-  const lower = name.toLowerCase();
-  const key = Object.keys(record).find((candidate) => candidate.toLowerCase() === lower);
-  return key === undefined ? undefined : record[key];
 }
 
 export function unavailable(response: Response): Unavailable {

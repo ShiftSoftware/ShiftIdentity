@@ -40,14 +40,13 @@ builder.Services.AddShiftBlazor(config =>
     };
 });
 
-// The same registration as an identity host's own client: the dashboard login and account screens use the
-// authority's flows (StagedAuthority), and the session renews through the deployed refresh route.
+// The same registration as an identity host's own client: the dashboard login, the account screens and the code page
+// for apps use the v2 flows, and the session renews through the v2 refresh address.
 builder.Services.AddShiftIdentity("identity-devhost", api, origin.TrimEnd('/'));
 builder.Services.AddShiftIdentityDashboardBlazor(x =>
 {
     x.ShiftIdentityHostingType = ShiftIdentityHostingTypes.Internal;
     x.Title = "Identity DevHost";
-    x.StagedAuthority = true;
     x.DynamicTypeAuthActionExpander = () => Task.CompletedTask;
 });
 

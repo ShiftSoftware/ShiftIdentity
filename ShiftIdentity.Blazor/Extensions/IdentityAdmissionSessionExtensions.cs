@@ -10,7 +10,11 @@ namespace ShiftSoftware.ShiftIdentity.Blazor.Extensions;
 public static class IdentityAdmissionSessionExtensions
 {
     /// <summary>
-    /// Selects v2 renewal for a staged authority. Supply a dedicated HTTP client without a bearer handler.
+    /// Sets up the v2 session with an HTTP client and storage that the caller chooses. An app that calls
+    /// <c>AddShiftIdentity</c> does not need this: it renews through v2 already. Two kinds of host use it: a host
+    /// without <c>AddShiftIdentity</c>, such as a server-side circuit (it keeps the session in scoped memory), and a
+    /// development client that gives the session its own HTTP client and its own storage key.
+    /// Supply a dedicated HTTP client based at the identity API root, without a bearer handler.
     /// A storage key selects isolated browser persistence; otherwise register persistence before calling this,
     /// or use the default scoped in-memory storage for server circuits.
     /// </summary>

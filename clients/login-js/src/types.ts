@@ -1,9 +1,13 @@
+import type { AuthenticationOperationPurpose, AuthenticationStep, DeviceAuthorizationState } from './generated/identity.ts';
+
 export interface Session {
   accessToken: string;
   accessExpiresAt: number;
   refreshToken: string;
   refreshExpiresAt: number | null;
   userData: unknown;
+  // 'app': a page-flow session that an earlier version of Login JS stored, or a token of the old format that
+  // tokenDtoStore read. It renews at v2/refresh like any other session, and the renewal gives a 'v2' session.
   source: 'v2' | 'app';
 }
 
@@ -17,10 +21,9 @@ export interface User {
   accessTrees: string[];
 }
 
-export type Step = 'existingMfa' | 'passwordChange' | 'mfaRecovery' | 'mfaEnrollment' | 'emailVerification' | 'password' | 'providerConfirmation' | string;
+export type Step = Exclude<keyof typeof AuthenticationStep, 'newMfa'> | 'mfaEnrollment' | string;
 
-export type Purpose = 'login' | 'contactChange' | 'mfaEnrollment' | 'passwordChange' | 'mfaReplacement' | 'mfaRecovery' |
-  'passwordResetEmail' | 'passwordResetManual' | 'emailVerify' | 'appExchange' | string;
+export type Purpose = keyof typeof AuthenticationOperationPurpose | string;
 
 export interface AuthenticatorSetup {
   secret: string;
@@ -82,7 +85,7 @@ export type LinkResult =
   | Refused
   | Unavailable;
 
-export type DeviceState = 'pending' | 'approved' | 'denied' | 'consumed' | 'expired' | string;
+export type DeviceState = keyof typeof DeviceAuthorizationState | string;
 
 export type DeviceResult =
   | { kind: 'device'; userCode: string; clientName: string; accountName: string | null; state: DeviceState; expiresAt: string }

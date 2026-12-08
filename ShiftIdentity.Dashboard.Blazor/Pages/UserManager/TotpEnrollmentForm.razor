@@ -8,7 +8,6 @@
 @inject IdentitySession storageService
 @inject ShiftIdentityLocalizer Loc
 @inject AuthenticationStateProvider AuthenticationStateProvider
-@inject ShiftIdentityDashboardBlazorOptions DashboardOptions
 @inject IServiceProvider Services
 @inject IJSRuntime JS
 @using Microsoft.Extensions.DependencyInjection
@@ -320,7 +319,7 @@ else
             return;
         }
         if (AdmissionFlow is not null) return;
-        if (DashboardOptions.StagedAuthority && await BeginStagedAsync()) return;
+        if (await BeginStagedAsync()) return;
         await LoadAsync();
     }
 

@@ -1,11 +1,13 @@
 ﻿@attribute [Route($"{Constants.IdentityRoutePreifix}/Auth/AuthCode")]
 @attribute [Authorize]
 @inject Services.AuthService AuthService
+@inject IdentitySession Session
+@inject AuthenticationFlow Flow
 @inject NavigationManager NavManager
 @layout Shared.EmptyLayout
-@using ShiftSoftware.ShiftIdentity.Core.DTOs.Auth
-@using ShiftSoftware.ShiftIdentity.Core.Models
-@using System.Net;
+@using ShiftSoftware.ShiftIdentity.Blazor
+@using ShiftSoftware.ShiftIdentity.Blazor.Services
+@using ShiftSoftware.ShiftIdentity.Core.Authentication
 @inject ShiftIdentityLocalizer Loc
 
 
@@ -15,7 +17,27 @@
     }
 </style>
 
-@if (authCode is null)
+@if (errorMessage is not null)
+{
+    <MudGrid Justify="Justify.Center">
+        <MudItem xs="12" sm="10" md="8" lg="6" xl="6">
+            <MudCard>
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Shift Identity</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+
+                @* The code could not be created when the page opened. This is not a failed press, so the page shows
+                   the reason as text, like the problem view of the device page. Loading the page again tries again. *@
+                <MudCardContent>
+                    <MudText Color="Color.Error" role="alert" data-testid="auth-code-error">@errorMessage</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+}
+else if (authCode is null)
 {
     <MudGrid Justify="Justify.Center">
         <MudItem xs="12" sm="10" md="8" lg="6" xl="6">
@@ -97,31 +119,36 @@ else
     [SupplyParameterFromQuery]
     public bool? NoNeedAuthCode { get; set; }
 
-    private AuthCodeModel authCode;
+    private AppCodeIssued? authCode;
     private string? errorMessage;
+    private bool reloading;
 
     protected override async Task OnParametersSetAsync()
     {
-        var result = await AuthService.GenerateAuthCodeAsync(new GenerateAuthCodeDTO
-            {
-                AppId = AppId,
-                CodeChallenge = CodeChallenge,
-                ReturnUrl = ReturnUrl
-            });
+        // The page reloads at most once. The reload ends this page, so nothing here runs again while it starts.
+        if (reloading)
+        {
+            return;
+        }
+
+        errorMessage = null;
+
+        var outcome = await CreateCodeAsync();
 
         // The saved session has ended, although the page opened because a saved session exists. Forget it and load this
         // address again. The next load finds no session and goes to the login screen, and it keeps the return address.
-        if (result.StatusCode == HttpStatusCode.Unauthorized)
+        if (SessionEnded(outcome))
         {
+            reloading = true;
             await AuthService.LogOutAsync();
             NavManager.NavigateTo(NavManager.Uri, forceLoad: true);
             return;
         }
 
-        if (result.IsSuccess)
-            authCode = result?.Data?.Entity!;
+        if (outcome is AppCodeIssued issued)
+            authCode = issued;
         else
-            errorMessage = result?.Data?.Message?.Body;
+            errorMessage = Loc["Failed to genearate auth-code"];
 
         if (authCode is not null && NoNeedAuthCode.GetValueOrDefault())
         {
@@ -134,6 +161,39 @@ else
 
             NavManager.NavigateTo(url);
         }
+    }
+
+    // The code comes from Identity's own v2 session. Without a session there is nothing to create it from. When the
+    // Identity host gave no answer to the session's renewal, the session stays, and the page shows the error.
+    private async Task<AuthOutcome> CreateCodeAsync()
+    {
+        var read = await Session.ReadAsync();
+        var access = read.Token?.Token;
+
+        if (access is null)
+        {
+            var failure = read.Unavailable ? AuthenticationFailure.Unavailable : AuthenticationFailure.InvalidGrant;
+
+            return new AuthenticationRefused(failure);
+        }
+
+        var request = new CreateAppCodeRequest(AppId, CodeChallenge, ReturnUrl);
+
+        return await Flow.CreateAppCodeAsync(access, request);
+    }
+
+    // The answers that mean the user must sign in again: the session is not valid any more (the older address answered
+    // 401 here), the account is disabled or deleted, or the account owes a step that only the login screen can take.
+    // A conflict (StaleOperation) is not one of them: it also means that the app is unknown, and signing in again
+    // would only bring the user back to the same answer.
+    private static bool SessionEnded(AuthOutcome outcome)
+    {
+        if (outcome is ChallengeRequired)
+        {
+            return true;
+        }
+
+        return outcome is AuthenticationRefused { Code: AuthenticationFailure.InvalidGrant or AuthenticationFailure.AccountUnavailable };
     }
 
     private void Allow()
