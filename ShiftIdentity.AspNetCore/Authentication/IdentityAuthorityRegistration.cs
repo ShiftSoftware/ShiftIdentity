@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.Security.Cryptography;
 using System.Text;
 using ShiftSoftware.ShiftIdentity.Core;
@@ -48,7 +49,7 @@ internal sealed class IdentityAuthorityRegistration
     /// <summary>Device sign-in, when the host configured device clients; null otherwise.</summary>
     public DeviceGrantOptions? Device { get; private init; }
     /// <summary>The trusted Microsoft tenants; none unless the host configured them.</summary>
-    public TrustedTenants TrustedTenants { get; private init; } = TrustedTenants.None;
+    public TrustedMicrosoftTenants TrustedTenants { get; private init; } = TrustedMicrosoftTenants.None;
 
     internal static bool IsWebUrl(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && uri.Scheme is "http" or "https" && string.IsNullOrEmpty(uri.UserInfo);
@@ -99,7 +100,7 @@ internal sealed class IdentityAuthorityRegistration
             throw Invalid("Authority.AdministratorAuthenticationGraceSeconds", "must be at least 1 second.");
         var microsoftProblem = ValidateMicrosoft(settings.Microsoft);
         var googleProblem = ValidateGoogle(settings.Google);
-        var trustedTenants = TrustedTenants.Create(settings.Microsoft, Invalid);
+        var trustedTenants = CreateTrustedTenants(settings.Microsoft, Invalid);
         var device = ValidateDevice(settings, configuration.FrontEndUrl);
         var audience = First(settings.Audience, token.Audience, issuer);
         var refreshAudience = First(settings.RefreshAudience, configuration.RefreshToken?.Audience, issuer);
@@ -109,6 +110,21 @@ internal sealed class IdentityAuthorityRegistration
             AcceptedAccessPublicKeys: acceptedAccessKeys);
         return new(options, new AuthenticationClient(clientID, audience), configuration)
         { MicrosoftProblem = microsoftProblem, GoogleProblem = googleProblem, Device = device, TrustedTenants = trustedTenants };
+    }
+
+    /// <summary>
+    /// The host's trusted Microsoft tenants, validated by the package; a mistake fails at startup under the setting's
+    /// name, and so do trusted tenants while Microsoft sign-in is off (their accounts would have no way to sign in).
+    /// </summary>
+    internal static TrustedMicrosoftTenants CreateTrustedTenants(MicrosoftSignInSettings? microsoft, Func<string, string, Exception> invalid)
+    {
+        if (microsoft?.TrustedTenants is not { Count: > 0 } configured) return TrustedMicrosoftTenants.None;
+        if (!microsoft.Enabled)
+            throw invalid("Authority.Microsoft.TrustedTenants", "needs Microsoft sign-in: set Authority.Microsoft.Enabled, or remove the trusted tenants. Their accounts would have no way to sign in.");
+        return TrustedMicrosoftTenants.Create(configured.Select(x => x is null ? null : new TrustedMicrosoftTenantOptions
+        {
+            TenantId = x.TenantId, Domains = x.Domains ?? [], SkipMfa = x.SkipShiftMfa
+        }), requirement => invalid("Authority.Microsoft.TrustedTenants", requirement));
     }
 
     // Device sign-in is on when device clients are configured. A malformed client, phone page, lifetime or interval

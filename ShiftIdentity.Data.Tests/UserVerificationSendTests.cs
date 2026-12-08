@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using System.Reflection;
 using Microsoft.Data.Sqlite;
@@ -39,7 +40,7 @@ public class UserVerificationSendTests : IAsyncDisposable
             builder.Ignore<CompanyCalendar>();
             builder.Ignore<UserSecurityState>();
             builder.Ignore<AuthenticationOperation>();
-            builder.Ignore<UserProviderLink>();
+            builder.Ignore<AuthProviderLink>();
             builder.Ignore<AuthenticationPolicyState>();
             builder.Ignore<AuthenticationAuditEvent>();
             builder.Ignore<AuthThrottleBucket>();

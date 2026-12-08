@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using ShiftSoftware.ShiftIdentity.Auth.Data;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Throttling;
 
@@ -36,13 +36,10 @@ public static class AuthThrottleModel
             else
             {
                 e.Property(x => x.RowVersion).IsConcurrencyToken().ValueGeneratedNever();
-                e.Property(x => x.WindowStart).HasConversion(UtcTicks);
+                e.Property(x => x.WindowStart).HasConversion(AuthDatabase.UtcTicks);
             }
             e.HasIndex(x => x.WindowStart);
         });
         return builder;
     }
-
-    private static readonly ValueConverter<DateTimeOffset, long> UtcTicks =
-        new(v => v.UtcTicks, v => new DateTimeOffset(v, TimeSpan.Zero));
 }

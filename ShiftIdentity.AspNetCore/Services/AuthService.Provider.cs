@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
@@ -32,14 +33,12 @@ public partial class AuthService
     {
         if (services.Provider(provider) is not { } signIn) return Refuse(AuthenticationFailure.ClientDenied);
         if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge)) return Refuse(AuthenticationFailure.InvalidRequest);
-        var verifier = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var nonce = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var state = new ProviderState(request.CodeChallenge, nonce, verifier,
+        var secrets = ProviderAuthorization.Create();
+        var state = new ProviderState(request.CodeChallenge, secrets.Nonce, secrets.Verifier,
             services.Clock.GetUtcNow().AddMinutes(10).ToUnixTimeSeconds(), services.Client.ID, provider,
             Language: SecurityEmailTemplate.WellFormedLanguage(request.Language));
         var protectedState = services.FactorProtector.CreateProtector(ProviderStatePurpose).Protect(JsonSerializer.Serialize(state));
-        var challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(verifier)));
-        return new ProviderRedirect(signIn.AuthorizeUrl(protectedState, nonce, challenge, redirectUri));
+        return new ProviderRedirect(signIn.AuthorizeUrl(protectedState, secrets.Nonce, secrets.Challenge, redirectUri));
     }
 
     /// <summary>
@@ -49,13 +48,11 @@ public partial class AuthService
     internal static string ProviderConfirmationUrl(IdentityAdmissionServices services, ProviderSignIn signIn, Guid confirmation,
         string pageChallenge, DateTimeOffset deadline, string redirectUri, string? loginHint, string? domainHint)
     {
-        var verifier = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var nonce = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var state = new ProviderState(pageChallenge, nonce, verifier, deadline.ToUnixTimeSeconds(), services.Client.ID,
+        var secrets = ProviderAuthorization.Create();
+        var state = new ProviderState(pageChallenge, secrets.Nonce, secrets.Verifier, deadline.ToUnixTimeSeconds(), services.Client.ID,
             signIn.Provider, confirmation);
         var protectedState = services.FactorProtector.CreateProtector(ProviderStatePurpose).Protect(JsonSerializer.Serialize(state));
-        var challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(verifier)));
-        return signIn.ConfirmationUrl(protectedState, nonce, challenge, redirectUri, loginHint, domainHint);
+        return signIn.ConfirmationUrl(protectedState, secrets.Nonce, secrets.Challenge, redirectUri, loginHint, domainHint);
     }
 
     /// <summary>
@@ -102,7 +99,7 @@ public partial class AuthService
             }
             var link = await services.Store.ReadProviderLinkAsync(provider, identity.Directory, identity.Subject, ct);
             var admittedAt = services.Clock.GetUtcNow();
-            if (link is not null && link.UserID == unit.User.ID && link.EmailLookupKey == accountKey)
+            if (link is not null && link.HoldsFor(unit.User.ID, accountKey))
             {
                 link.LastUsedAt = admittedAt;
                 link.PersonalAccount = identity.PersonalAccount;
@@ -114,11 +111,11 @@ public partial class AuthService
                 if (accountKey != key) return Refuse(AuthenticationFailure.ProviderAccountNotFound);
                 if (link is null)
                 {
-                    link = new UserProviderLink { ID = Guid.NewGuid(), Provider = provider,
+                    link = new AuthProviderLink { ID = Guid.NewGuid(), Provider = (AuthProvider)provider,
                         TenantID = identity.Directory, ObjectID = identity.Subject };
                     services.Store.AddProviderLink(link);
                 }
-                link.UserID = unit.User.ID; link.EmailLookupKey = accountKey; link.Email = identity.Email;
+                link.AccountID = unit.User.ID; link.EmailLookupKey = accountKey; link.Email = identity.Email;
                 link.PersonalAccount = identity.PersonalAccount;
                 link.CreatedAt = admittedAt; link.LastUsedAt = admittedAt;
                 unit.Audit("ProviderLinked", admittedAt);
@@ -225,7 +222,7 @@ public partial class AuthService
         if (refusal is not null) return refusal;
         var links = await services.Store.ReadProviderLinksAsync(target, ct);
         return new ProviderLinksRead(links.Where(x => emailKey is not null && x.EmailLookupKey == emailKey)
-            .Select(x => new ProviderLinkView(x.Provider, x.Email, x.PersonalAccount, x.CreatedAt, x.LastUsedAt))
+            .Select(x => new ProviderLinkView((SignInProvider)x.Provider, x.Email, x.PersonalAccount, x.CreatedAt, x.LastUsedAt))
             .ToList());
     });
 

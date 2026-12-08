@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.Security.Claims;
 using Microsoft.AspNetCore.WebUtilities;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
@@ -18,8 +19,8 @@ public sealed class TrustedTenantTests
     private static MicrosoftSignInSettings Settings(params TrustedTenantSettings[] tenants) =>
         new() { Enabled = true, ClientId = Guid.NewGuid().ToString(), ClientSecret = "secret", TrustedTenants = [.. tenants] };
 
-    private static TrustedTenants Create(MicrosoftSignInSettings settings) =>
-        TrustedTenants.Create(settings, (name, requirement) => new InvalidOperationException(name + " " + requirement));
+    private static TrustedMicrosoftTenants Create(MicrosoftSignInSettings settings) =>
+        IdentityAuthorityRegistration.CreateTrustedTenants(settings, (name, requirement) => new InvalidOperationException(name + " " + requirement));
 
     [Fact]
     public void No_trusted_tenants_hold_no_email()
@@ -41,7 +42,7 @@ public sealed class TrustedTenantTests
         var tenants = Create(Settings(new TrustedTenantSettings { TenantId = Tenant.ToUpperInvariant(), Domains = ["Contoso.Example", "@fabrikam.example"] }));
         Assert.Equal(held, tenants.ForEmail(email) is { } tenant && tenant.ID == Tenant);
         Assert.Equal(["contoso.example", "fabrikam.example"], tenants.Domains);
-        Assert.True(tenants.Find(Tenant)!.SkipShiftMfa);
+        Assert.True(tenants.Find(Tenant)!.SkipMfa);
     }
 
     [Theory]
@@ -75,7 +76,7 @@ public sealed class TrustedTenantTests
     [Fact]
     public void The_registration_validates_them_with_the_rest_of_the_authority()
     {
-        Assert.Equal(TrustedTenants.None, Create(new MicrosoftSignInSettings { Enabled = false }));
+        Assert.Equal(TrustedMicrosoftTenants.None, Create(new MicrosoftSignInSettings { Enabled = false }));
     }
 
     [Theory]
@@ -107,10 +108,10 @@ public sealed class TrustedTenantTests
     public void A_Microsoft_token_reports_when_the_person_authenticated()
     {
         var at = DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeSeconds();
-        var identity = MicrosoftSignIn.Read(new ClaimsIdentity([new("tid", Tenant), new("oid", Guid.NewGuid().ToString()),
+        var identity = MicrosoftLogin.Read(new ClaimsIdentity([new("tid", Tenant), new("oid", Guid.NewGuid().ToString()),
             new("email", "person@contoso.example"), new("xms_edov", "true"), new("auth_time", at.ToString())]));
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(at), identity!.AuthenticatedAt);
-        Assert.Null(MicrosoftSignIn.Read(new ClaimsIdentity([new("tid", Tenant), new("oid", Guid.NewGuid().ToString())]))!.AuthenticatedAt);
+        Assert.Null(MicrosoftLogin.Read(new ClaimsIdentity([new("tid", Tenant), new("oid", Guid.NewGuid().ToString())]))!.AuthenticatedAt);
     }
 
     [Theory]
@@ -123,7 +124,7 @@ public sealed class TrustedTenantTests
     {
         Claim[] claims = [new("tid", Tenant), new("oid", Guid.NewGuid().ToString()), new("email", "person@contoso.example"), new("xms_edov", "true")];
         if (idp is not null) claims = [.. claims, new("idp", idp.Replace("{tenant}", Tenant))];
-        var identity = MicrosoftSignIn.Read(new ClaimsIdentity(claims))!;
+        var identity = MicrosoftLogin.Read(new ClaimsIdentity(claims))!;
         Assert.Equal(guest, identity.Guest);
         Assert.Equal(guest ? null : Tenant, identity.SessionTenant(SignInProvider.Microsoft));
         Assert.Null(identity.SessionTenant(SignInProvider.Google));

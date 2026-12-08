@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
@@ -48,7 +49,7 @@ internal static partial class AccountSecurityService
     private static SignInProvider? ConfirmingProvider(IdentityAdmissionServices services, IdentitySecurityTransaction unit, SignedInContext session) =>
         RequiredTenant(services, unit.User) is not null ? services.Microsoft is null ? null : SignInProvider.Microsoft
             : session.Proof.Provider is not { } provider || services.Provider(provider) is null ? null
-            : provider == SignInProvider.Microsoft && (session.Proof.Tenant is null || session.Proof.Tenant == MicrosoftSignIn.ConsumerTenant) ? null
+            : provider == SignInProvider.Microsoft && (session.Proof.Tenant is null || session.Proof.Tenant == MicrosoftLogin.ConsumerTenant) ? null
             : provider;
 
     /// <summary>
@@ -135,8 +136,8 @@ internal static partial class AccountSecurityService
             if (!RecoveryContact.LookupMatches(unit.User, unit.Security) || unit.Security.EmailLookupKey is not { } accountKey)
                 return Returned(AuthenticationFailure.ProviderAccountNotFound);
             var link = await services.Store.ReadProviderLinkAsync(provider, identity.Directory, identity.Subject, ct);
-            var linked = link is not null && link.UserID == unit.User.ID && link.EmailLookupKey == accountKey;
-            if ((link is not null && link.UserID != unit.User.ID) || (!linked && RecoveryContact.Key(identity.Email) != accountKey))
+            var linked = link is not null && link.HoldsFor(unit.User.ID, accountKey);
+            if ((link is not null && link.AccountID != unit.User.ID) || (!linked && RecoveryContact.Key(identity.Email) != accountKey))
                 return Returned(AuthenticationFailure.ProviderAccountNotFound);
             if (linked) link!.LastUsedAt = now;
             op.PasswordProvenAt = now;

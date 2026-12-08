@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
@@ -36,7 +37,7 @@ public sealed class TrustedTenantSqlTests(SqlIdentityFixture fixture) : IClassFi
         tokens.Identity = Identity(Email);
     }
 
-    public ValueTask DisposeAsync() { fixture.Microsoft = null; fixture.Google = null; fixture.TrustedTenants = TrustedTenants.None; return ValueTask.CompletedTask; }
+    public ValueTask DisposeAsync() { fixture.Microsoft = null; fixture.Google = null; fixture.TrustedTenants = TrustedMicrosoftTenants.None; return ValueTask.CompletedTask; }
 
     private void Trust(bool skipShiftMfa, bool requireShiftMfa = true)
     {
@@ -46,12 +47,12 @@ public sealed class TrustedTenantSqlTests(SqlIdentityFixture fixture) : IClassFi
             TrustedTenants = [new() { TenantId = Tenant, Domains = [Domain], SkipShiftMfa = skipShiftMfa }]
         };
         fixture.Microsoft = new MicrosoftSignIn(settings, "https://identity.example.invalid", tokens);
-        fixture.TrustedTenants = TrustedTenants.Create(settings, (name, requirement) => new InvalidOperationException(name + " " + requirement));
+        fixture.TrustedTenants = IdentityAuthorityRegistration.CreateTrustedTenants(settings, (name, requirement) => new InvalidOperationException(name + " " + requirement));
     }
 
     // Signed in just now, as a confirmation's token must say (auth_time); an ordinary sign-in ignores it.
     private static ProviderIdentity Identity(string email, string? tenant = null) =>
-        new(tenant ?? Tenant, Guid.NewGuid().ToString("D"), email, true, tenant == MicrosoftSignIn.ConsumerTenant) { AuthenticatedAt = DateTimeOffset.UtcNow };
+        new(tenant ?? Tenant, Guid.NewGuid().ToString("D"), email, true, tenant == MicrosoftLogin.ConsumerTenant) { AuthenticatedAt = DateTimeOffset.UtcNow };
 
     [Fact]
     public async Task A_guest_of_the_trusted_tenant_is_not_its_user()
@@ -108,11 +109,11 @@ public sealed class TrustedTenantSqlTests(SqlIdentityFixture fixture) : IClassFi
     [InlineData("personal")]
     public async Task Another_tenant_or_a_personal_account_with_the_same_email_is_refused_and_nothing_is_linked(string source)
     {
-        tokens.Identity = Identity(Email, source == "personal" ? MicrosoftSignIn.ConsumerTenant : OtherTenant);
+        tokens.Identity = Identity(Email, source == "personal" ? MicrosoftLogin.ConsumerTenant : OtherTenant);
         using var host = new IdentityHttpHost(fixture);
         Assert.EndsWith("#microsoft-error=ProviderNotAllowedForAccount", await CallbackLocationAsync(host, IdentityHttpHost.Pkce().Challenge));
         await using var db = fixture.CreateContext();
-        Assert.Empty(await db.Set<UserProviderLink>().ToListAsync());
+        Assert.Empty(await db.Set<AuthProviderLink>().ToListAsync());
         Assert.False((await db.Users.SingleAsync(x => x.ID == fixture.UserID)).EmailVerified);
     }
 
@@ -281,7 +282,7 @@ public sealed class TrustedTenantSqlTests(SqlIdentityFixture fixture) : IClassFi
         fixture.Google = new GoogleSignIn(new GoogleSignInSettings
         { Enabled = true, ClientId = "test.apps.googleusercontent.com", ClientSecret = "test" }, "https://identity.example.invalid", tokens);
         var email = "operator-" + Guid.NewGuid().ToString("N") + "@elsewhere.example.invalid";
-        var (host, access) = await ProviderAdministratorAsync("google", new(GoogleSignIn.Issuer, Guid.NewGuid().ToString("N"), email, true, true) { AuthenticatedAt = DateTimeOffset.UtcNow });
+        var (host, access) = await ProviderAdministratorAsync("google", new(GoogleLogin.Issuer, Guid.NewGuid().ToString("N"), email, true, true) { AuthenticatedAt = DateTimeOffset.UtcNow });
         using var _ = host;
         var pkce = IdentityHttpHost.Pkce();
         var begun = Assert.IsType<ChallengeRequired>(await Post(host, "admin-confirmation", new StartPasswordChangeRequest(pkce.Challenge), access)).Challenge;
@@ -309,7 +310,7 @@ public sealed class TrustedTenantSqlTests(SqlIdentityFixture fixture) : IClassFi
     {
         // Neither can prove a fresh Microsoft sign-in: personal accounts never send auth_time, and a guest's session has no tenant.
         var identity = account == "personal"
-            ? Identity("operator-" + Guid.NewGuid().ToString("N") + "@elsewhere.example.invalid", MicrosoftSignIn.ConsumerTenant)
+            ? Identity("operator-" + Guid.NewGuid().ToString("N") + "@elsewhere.example.invalid", MicrosoftLogin.ConsumerTenant)
             : Identity("operator-" + Guid.NewGuid().ToString("N") + "@elsewhere.example.invalid", OtherTenant) with { Guest = true };
         var (host, access) = await ProviderAdministratorAsync("microsoft", identity);
         using var _ = host;

@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
@@ -28,10 +29,10 @@ public sealed class GoogleSignInTests
     {
         var configuration = new OpenIdConnectConfiguration();
         configuration.SigningKeys.Add(key);
-        return new(settings, new HttpClient(), new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration));
+        return new(new(ClientId, "secret"), new HttpClient(), new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration));
     }
 
-    private string Token(Dictionary<string, object> claims, string issuer = GoogleSignIn.Issuer, string audience = ClientId,
+    private string Token(Dictionary<string, object> claims, string issuer = GoogleLogin.Issuer, string audience = ClientId,
         DateTime? expires = null, SecurityKey? signedWith = null, string algorithm = SecurityAlgorithms.RsaSha256) =>
         new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
@@ -53,14 +54,14 @@ public sealed class GoogleSignInTests
     public async Task A_valid_Gmail_token_is_read_as_a_verified_personal_account_bound_to_issuer_and_subject()
     {
         var identity = await Client().ValidateAsync(Token(Claims()), "nonce", default);
-        Assert.Equal(new ProviderIdentity(GoogleSignIn.Issuer, Subject, "person@gmail.com", true, true), identity);
+        Assert.Equal(new ProviderIdentity(GoogleLogin.Issuer, Subject, "person@gmail.com", true, true), identity);
     }
 
     [Fact]
     public async Task Both_Google_issuer_forms_are_accepted_and_recorded_as_one_directory()
     {
-        var identity = await Client().ValidateAsync(Token(Claims(), issuer: GoogleSignIn.ShortIssuer), "nonce", default);
-        Assert.Equal(GoogleSignIn.Issuer, identity!.Directory);
+        var identity = await Client().ValidateAsync(Token(Claims(), issuer: GoogleLogin.ShortIssuer), "nonce", default);
+        Assert.Equal(GoogleLogin.Issuer, identity!.Directory);
     }
 
     [Fact]
@@ -104,12 +105,12 @@ public sealed class GoogleSignInTests
     public void Identity_without_a_usable_subject_or_from_another_issuer_is_unreadable()
     {
         ClaimsIdentity With(params Claim[] claims) => new(claims);
-        Assert.Null(GoogleSignIn.Read(With(new Claim("iss", GoogleSignIn.Issuer))));
-        Assert.Null(GoogleSignIn.Read(With(new Claim("iss", GoogleSignIn.Issuer), new Claim("sub", new string('1', 256)))));
-        Assert.Null(GoogleSignIn.Read(With(new Claim("iss", GoogleSignIn.Issuer), new Claim("sub", "has space"))));
-        Assert.Null(GoogleSignIn.Read(With(new Claim("iss", GoogleSignIn.Issuer), new Claim("sub", Subject), new Claim("sub", Subject))));
-        Assert.Null(GoogleSignIn.Read(With(new Claim("iss", "https://login.microsoftonline.com/x/v2.0"), new Claim("sub", Subject))));
-        Assert.Equal(255, GoogleSignIn.Read(With(new Claim("iss", GoogleSignIn.Issuer), new Claim("sub", new string('1', 255))))!.Subject.Length);
+        Assert.Null(GoogleLogin.Read(With(new Claim("iss", GoogleLogin.Issuer))));
+        Assert.Null(GoogleLogin.Read(With(new Claim("iss", GoogleLogin.Issuer), new Claim("sub", new string('1', 256)))));
+        Assert.Null(GoogleLogin.Read(With(new Claim("iss", GoogleLogin.Issuer), new Claim("sub", "has space"))));
+        Assert.Null(GoogleLogin.Read(With(new Claim("iss", GoogleLogin.Issuer), new Claim("sub", Subject), new Claim("sub", Subject))));
+        Assert.Null(GoogleLogin.Read(With(new Claim("iss", "https://login.microsoftonline.com/x/v2.0"), new Claim("sub", Subject))));
+        Assert.Equal(255, GoogleLogin.Read(With(new Claim("iss", GoogleLogin.Issuer), new Claim("sub", new string('1', 255))))!.Subject.Length);
     }
 
     [Fact]
