@@ -18,13 +18,31 @@ auth.onUserChange((user) => render(user));
 await auth.signIn({ username, password });
 ```
 
-Without a bundler, import it from jsDelivr, pinned to a version:
+Without a bundler, import it from jsDelivr. `@latest` always serves the newest release, so pages need no bump:
 
 ```html
 <script type="module">
-  import LoginJS from 'https://cdn.jsdelivr.net/npm/shift-login-js@0.1.0/dist/index.js';
+  import LoginJS from 'https://cdn.jsdelivr.net/npm/shift-login-js@latest/dist/index.js';
 </script>
 ```
+
+## Auth pages
+
+`shift-login-js/auth-pages` runs ShiftIdentity's auth pages (sign-in with every step it can ask for, app consent,
+device sign-in, password reset and email verification) on plain HTML. ShiftIdentity ships the default page; a host can
+restyle it with CSS or use its own markup. The script finds the page's parts by `data-screen`, `data-form`,
+`data-part` and `data-action`, switches screens by class, and leaves all motion to the CSS.
+
+```html
+<script type="module">
+  import { mountAuthPages } from 'https://cdn.jsdelivr.net/npm/shift-login-js@latest/dist/auth-pages/index.js';
+  mountAuthPages();
+</script>
+```
+
+It reads the host's `identity-auth.json` (title, logo, colour, fonts, languages) and takes the Identity API from the
+host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin. Arabic, Kurdish and Russian texts are in
+`src/auth-pages/i18n/`, built from ShiftFrameworkLocalization with `node automation/auth-pages-strings.mjs`.
 
 ## Source
 
@@ -33,7 +51,12 @@ One file per job:
 | File | Does |
 |---|---|
 | `src/index.ts` | `create()`: builds a client and wires the parts below. |
-| `src/login.ts` | `signIn` and `completeMfa` (headless, `v2/login` and `v2/login/mfa`). |
+| `src/login.ts` | `signIn`, `completeMfa` and the steps a sign-in can ask for: password change, authenticator setup and recovery (`v2/login`, `v2/login/mfa`, `v2/password-change/*`, `v2/mfa/*`). |
+| `src/providers.ts` | `getProviders`, `signInWithProvider` and `handleProviderReturn` (Microsoft and Google). |
+| `src/account.ts` | Password reset and email verification: the emails, and the pages their links open. |
+| `src/device.ts` | `readDevice`, `approveDevice`, `denyDevice` (signing in a TV or kiosk with a code). |
+| `src/app-code.ts` | `createAppCode`: the code Identity's sign-in page hands back to an app. |
+| `src/token-dto-store.ts` | `tokenDtoStore`: keeps the session where ShiftIdentity's Blazor apps read it. |
 | `src/redirect.ts` | `signInWithPage` and `handleRedirect` (Identity's AuthCode page and the code exchange). |
 | `src/refresh.ts` | `getToken`: one refresh at a time, back-off, sign-out on refusal. |
 | `src/logout.ts` | `signOut`. |
@@ -43,6 +66,7 @@ One file per job:
 | `src/protocol.ts` | ShiftIdentity's enums and its token shape. |
 | `src/http.ts` | `fetch` with a timeout; failures become status 0. |
 | `src/types.ts`, `src/context.ts` | The public types, and the state a client's parts share. |
+| `src/auth-pages/` | `mountAuthPages`: the flows (`index.ts`), screens, notices and fields (`ui.ts`), config, languages and fonts (`settings.ts`), and the translations. |
 
 ## Tests
 

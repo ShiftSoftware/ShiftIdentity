@@ -10,15 +10,22 @@ const FAILURES = [
 ];
 const PASSWORD_FAILURES = ['tooShort', 'tooLong', 'invalidText', 'blocked', 'sameAsCurrent'];
 const STEPS = ['existingMfa', 'passwordChange', 'mfaRecovery', 'mfaEnrollment', 'emailVerification', 'password', 'providerConfirmation'];
+const PURPOSES = ['', 'login', 'contactChange', 'mfaEnrollment', 'passwordChange', 'mfaReplacement', 'mfaRecovery',
+  'passwordResetEmail', 'passwordResetManual', 'emailVerify', 'appExchange', 'legacyRefreshExchange', 'legacyMfaExchange',
+  'administratorConfirmation', 'providerLogin'];
+const DEVICE_STATES = ['', 'pending', 'approved', 'denied', 'consumed', 'expired'];
 
 function enumName(names: string[], value: unknown): string {
-  if (typeof value === 'number') return names[value] ?? String(value);
+  if (typeof value === 'number') return names[value] || String(value);
   if (typeof value === 'string') return names.find((name) => name.toLowerCase() === value.toLowerCase()) ?? value;
   return 'unknown';
 }
 
 export const failureName = (code: unknown): string => enumName(FAILURES, code);
 export const stepName = (step: unknown): string => enumName(STEPS, step);
+export const purposeName = (purpose: unknown): string => enumName(PURPOSES, purpose ?? 1);
+export const purposeNumber = (purpose: string): number => PURPOSES.indexOf(purpose);
+export const deviceStateName = (state: unknown): string => enumName(DEVICE_STATES, state);
 
 export function refused(reason: string, body: unknown): Refused {
   const result: Refused = { kind: 'refused', reason };

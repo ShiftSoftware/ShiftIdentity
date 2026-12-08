@@ -57,10 +57,11 @@ test('a locked MFA operation ends the pending sign-in', async () => {
   assert.deepEqual(await auth.completeMfa('2'), { kind: 'refused', reason: 'noPendingSignIn' });
 });
 
-test('steps only the page can do answer stepRequired', async () => {
-  for (const [step, name] of [[1, 'passwordChange'], [3, 'mfaEnrollment'], [2, 'mfaRecovery'], [4, 'emailVerification']]) {
-    const { auth } = client({ [LOGIN]: [challenge(step, step < 2 || step === 3 ? 'h' : null)] });
-    assert.deepEqual(await auth.signIn({ username: 'jane', password: 'secret' }), { kind: 'stepRequired', step: name });
+test('other steps answer stepRequired, with whether they can continue', async () => {
+  for (const [step, name, handle] of [[1, 'passwordChange', 'h'], [3, 'mfaEnrollment', 'h'], [2, 'mfaRecovery', null], [4, 'emailVerification', null]]) {
+    const { auth } = client({ [LOGIN]: [challenge(step, handle)] });
+    assert.deepEqual(await auth.signIn({ username: 'jane', password: 'secret' }),
+      { kind: 'stepRequired', step: name, purpose: 'login', canContinue: handle !== null });
   }
 });
 

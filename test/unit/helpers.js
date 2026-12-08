@@ -33,7 +33,7 @@ export function fakeIdentity(routes) {
   const calls = [];
   const fetch = async (url, init) => {
     const path = url.slice(IDENTITY.length);
-    const request = { path, headers: init.headers, body: JSON.parse(init.body) };
+    const request = { path, method: init.method, headers: init.headers, body: init.body === undefined ? undefined : JSON.parse(init.body) };
     calls.push(request);
     const queue = routes[path];
     if (!queue || queue.length === 0) throw new Error('No answer queued for ' + path);

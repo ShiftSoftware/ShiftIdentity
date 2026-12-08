@@ -1,6 +1,6 @@
 {
   "name": "shift-login-js",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Sign-in for ShiftIdentity from any JavaScript app.",
   "license": "Apache-2.0",
   "repository": {
@@ -30,6 +30,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./auth-pages": {
+      "types": "./dist/auth-pages/index.d.ts",
+      "default": "./dist/auth-pages/index.js"
     }
   },
   "files": [

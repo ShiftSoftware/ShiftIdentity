@@ -40,7 +40,10 @@ test('a forced password change answers stepRequired', { skip: !SQL_DATABASE && '
   sql('UPDATE ShiftIdentity.Users SET RequireChangePassword = 1 ' + where);
   try {
     const { auth } = liveClient();
-    assert.deepEqual(await auth.signIn({ username: USERNAME, password: PASSWORD }), { kind: 'stepRequired', step: 'passwordChange' });
+    const result = await auth.signIn({ username: USERNAME, password: PASSWORD });
+    assert.equal(result.kind, 'stepRequired');
+    assert.equal(result.step, 'passwordChange');
+    assert.equal(result.purpose, 'passwordChange');
     assert.equal(auth.getUser(), null);
   } finally {
     sql('UPDATE ShiftIdentity.Users SET RequireChangePassword = 0 ' + where);

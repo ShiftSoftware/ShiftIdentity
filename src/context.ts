@@ -1,14 +1,23 @@
-import type { createSessionStore } from './session-store.ts';
-import type { KeyValueStorage, Session, TokenResult, Unavailable } from './types.ts';
+import type { KeyValueStorage, Purpose, Session, SessionStore, Step, TokenResult, Unavailable } from './types.ts';
 import type { createUserState } from './user.ts';
+
+export interface Pending {
+  handle: string;
+  verifier: string;
+  step: Step;
+  purpose: Purpose;
+  expiresAt: number;
+}
 
 export interface Context {
   identityUrl: string;
   pageUrl: string;
   appId: string | undefined;
+  language: string | undefined;
   storage: KeyValueStorage;
   redirectKey: string;
-  store: ReturnType<typeof createSessionStore>;
+  providerKey: string;
+  store: SessionStore;
   user: ReturnType<typeof createUserState>;
   fetch: typeof fetch;
   now: () => number;
@@ -17,7 +26,7 @@ export interface Context {
   skewMs: number;
   backoffInitialMs: number;
   backoffMaxMs: number;
-  pendingMfa: { handle: string; verifier: string } | null;
+  pending: Pending | null;
   refreshing: Promise<TokenResult> | null;
   failures: number;
   retryAt: number;

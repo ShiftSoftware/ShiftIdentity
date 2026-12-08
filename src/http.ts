@@ -7,14 +7,22 @@ export interface Response {
   failure?: 'network' | 'timeout';
 }
 
-export async function postJson(context: Context, path: string, body: unknown, headers?: Record<string, string>): Promise<Response> {
+export function postJson(context: Context, path: string, body: unknown, headers?: Record<string, string>): Promise<Response> {
+  return send(context, 'POST', path, body, headers);
+}
+
+export function getJson(context: Context, path: string, headers?: Record<string, string>): Promise<Response> {
+  return send(context, 'GET', path, undefined, headers);
+}
+
+async function send(context: Context, method: string, path: string, body: unknown, headers?: Record<string, string>): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), context.timeoutMs);
   try {
     const response = await context.fetch(context.identityUrl + path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers },
-      body: JSON.stringify(body),
+      method,
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), Accept: 'application/json', ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal
     });
     return { status: response.status, body: parseObject(await response.text()) };
