@@ -41,9 +41,9 @@ Put `identity-auth.json` in the host's `wwwroot`. Every field is optional:
 
 ```json
 {
-  "title": "Toyota Iraq Identity",
-  "logo": "/img/toyota-logo.png",
-  "primaryColor": "#eb0a1e",
+  "title": "Example Identity",
+  "logo": "/img/logo.png",
+  "primaryColor": "#1565c0",
   "footnote": "Shown under the card.",
   "cookieDomain": true,
   "fonts": [
