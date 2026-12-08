@@ -1,6 +1,7 @@
+import type { AuthenticationRefused, ShiftEntityResponse, TokenDTO } from './generated/identity.ts';
 import {
-  type AuthenticationRefused, AuthenticationFailure, AuthenticationOperationPurpose, AuthenticationStep, DeviceAuthorizationState,
-  PasswordPolicyFailure, type ShiftEntityResponse, type TokenDTO
+  AuthenticationFailure, AuthenticationOperationPurpose, AuthenticationStep, DeviceAuthorizationState,
+  PasswordPolicyFailure
 } from './generated/identity.ts';
 import { tokenPayload } from './lib/jwt.ts';
 import type { Refused, Session } from './types.ts';

@@ -1,5 +1,6 @@
 import type { Context } from './context.ts';
-import { type AuthCodeModel, type GenerateAuthCodeDTO, IdentityAuthRoutes, type ShiftEntityResponse } from './generated/identity.ts';
+import type { AuthCodeModel, GenerateAuthCodeDTO, ShiftEntityResponse } from './generated/identity.ts';
+import { IdentityAuthRoutes } from './generated/identity.ts';
 import { isUnavailable, postJson, unavailable } from './http.ts';
 import { pascalKeys } from './lib/casing.ts';
 import { refused } from './protocol.ts';

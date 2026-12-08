@@ -1,9 +1,11 @@
 import type { Context, Pending } from './context.ts';
-import {
-  type AuthOutcome, type CancelOperationRequest, type CompleteMfaRequest, type CompletePasswordChangeRequest, IdentityV2Routes,
-  type NewAuthenticatorSetup, type PasswordChangeProofRequest, type PasswordLoginRequest, type RecoverMfaRequest
+import type {
+  AuthOutcome, CancelOperationRequest, CompleteMfaRequest, CompletePasswordChangeRequest, NewAuthenticatorSetup,
+  PasswordChangeProofRequest, PasswordLoginRequest, RecoverMfaRequest
 } from './generated/identity.ts';
-import { type Response, isUnavailable, postJson, unavailable, v2 } from './http.ts';
+import { IdentityV2Routes } from './generated/identity.ts';
+import type { Response } from './http.ts';
+import { isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { createVerifier, sha256Challenge } from './lib/pkce.ts';
 import { failureName, purposeName, refused, sessionFromToken, stepName } from './protocol.ts';
 import type { AuthenticatorSetup, Changes, SignInResult } from './types.ts';

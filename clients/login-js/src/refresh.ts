@@ -1,8 +1,10 @@
 import type { Context } from './context.ts';
-import {
-  type AuthOutcome, IdentityAuthRoutes, IdentityV2Routes, type RefreshDTO, type RenewSessionRequest, type ShiftEntityResponse, type TokenDTO
+import type {
+  AuthOutcome, RefreshDTO, RenewSessionRequest, ShiftEntityResponse, TokenDTO
 } from './generated/identity.ts';
-import { type Response, isUnavailable, postJson, unavailable, v2 } from './http.ts';
+import { IdentityAuthRoutes, IdentityV2Routes } from './generated/identity.ts';
+import type { Response } from './http.ts';
+import { isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { failureName, sessionFromToken, stepName } from './protocol.ts';
 import type { Session, TokenResult, Unavailable } from './types.ts';
 

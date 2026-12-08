@@ -1,7 +1,8 @@
 import type { Context } from './context.ts';
-import {
-  type AuthOutcome, type CompleteProviderSignInRequest, IdentityV2Routes, type SignInProviders, type StartProviderSignInRequest
+import type {
+  AuthOutcome, CompleteProviderSignInRequest, SignInProviders, StartProviderSignInRequest
 } from './generated/identity.ts';
+import { IdentityV2Routes } from './generated/identity.ts';
 import { getJson, isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { continueWith } from './login.ts';
 import { createVerifier, sha256Challenge } from './lib/pkce.ts';

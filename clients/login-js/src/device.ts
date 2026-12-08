@@ -1,7 +1,9 @@
 import { failed } from './account.ts';
 import type { Context } from './context.ts';
-import { type ApproveDeviceRequest, type AuthOutcome, type DeviceUserCodeRequest, IdentityV2Routes } from './generated/identity.ts';
-import { type Response, getJson, postJson, v2 } from './http.ts';
+import type { ApproveDeviceRequest, AuthOutcome, DeviceUserCodeRequest } from './generated/identity.ts';
+import { IdentityV2Routes } from './generated/identity.ts';
+import type { Response } from './http.ts';
+import { getJson, postJson, v2 } from './http.ts';
 import { deviceStateName, purposeName, refused, stepName } from './protocol.ts';
 import type { DeviceResult } from './types.ts';
 

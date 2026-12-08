@@ -1,5 +1,6 @@
 import type { Context } from './context.ts';
-import { type GenerateExternalTokenWithAppIdOnlyDTO, IdentityAuthRoutes, type ShiftEntityResponse, type TokenDTO } from './generated/identity.ts';
+import type { GenerateExternalTokenWithAppIdOnlyDTO, ShiftEntityResponse, TokenDTO } from './generated/identity.ts';
+import { IdentityAuthRoutes } from './generated/identity.ts';
 import { isUnavailable, postJson, unavailable } from './http.ts';
 import { pascalKeys } from './lib/casing.ts';
 import { createGuidVerifier, sha512HexChallenge } from './lib/pkce.ts';

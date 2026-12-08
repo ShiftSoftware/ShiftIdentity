@@ -1,9 +1,11 @@
 import type { Context } from './context.ts';
-import {
-  type AuthOutcome, type CompleteEmailVerificationRequest, type CompletePasswordResetRequest, IdentityV2Routes, type OpenSecurityLinkRequest,
-  type RequestSecurityEmail
+import type {
+  AuthOutcome, CompleteEmailVerificationRequest, CompletePasswordResetRequest, OpenSecurityLinkRequest,
+  RequestSecurityEmail
 } from './generated/identity.ts';
-import { type Response, isUnavailable, postJson, unavailable, v2 } from './http.ts';
+import { IdentityV2Routes } from './generated/identity.ts';
+import type { Response } from './http.ts';
+import { isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { failureName, purposeName, purposeNumber, refused } from './protocol.ts';
 import type { EmailResult, LinkPurpose, LinkResult, Refused, Unavailable } from './types.ts';
 
