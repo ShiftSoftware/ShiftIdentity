@@ -276,7 +276,7 @@ public sealed class PhoneCodes
         };
 
         // The address first: a caller spraying many numbers is stopped before it costs any number its budget.
-        if (request.Address is { Length: > 0 } address)
+        if (request.Address is { } address)
         {
             var addressKey = AuthThrottleKeys.For(options.Secret, AddressSendScope, address);
 

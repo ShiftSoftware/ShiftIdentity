@@ -13,8 +13,8 @@ public sealed class AuthSessionOptions<TAccount> where TAccount : class, IAuthAc
     /// <summary>The access token's issuer (<c>iss</c>).</summary>
     public string Issuer { get; set; } = "";
 
-    /// <summary>The access token's audience (<c>aud</c>), or null for none.</summary>
-    public string? Audience { get; set; }
+    /// <summary>The access token's audience (<c>aud</c>), or null for none; a blank value (an empty setting) counts as none.</summary>
+    public string? Audience { get; set => field = string.IsNullOrWhiteSpace(value) ? null : value; }
 
     /// <summary>How long an access token lasts.</summary>
     public TimeSpan AccessTokenLifetime { get; set; } = TimeSpan.FromMinutes(15);
@@ -29,6 +29,13 @@ public sealed class AuthSessionOptions<TAccount> where TAccount : class, IAuthAc
     /// How long the refresh token a rotation replaced still refreshes, for a client that sent two refreshes at once.
     /// </summary>
     public TimeSpan ReuseGraceWindow { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How long the refresh token a re-key replaced still refreshes, whatever <see cref="RotateRefreshTokens"/> says: a
+    /// device that signed out the others and lost the response keeps its session. A copy of the device (an app restored
+    /// from a backup) still holding the old token after the window is signed out.
+    /// </summary>
+    public TimeSpan ReissueGraceWindow { get; set; } = TimeSpan.FromMinutes(2);
 
     /// <summary>How long a refresh token lasts from its issue; null: it does not expire.</summary>
     public TimeSpan? RefreshTokenLifetime { get; set; } = TimeSpan.FromDays(30);
@@ -66,8 +73,8 @@ public sealed class AuthSessionOptions<TAccount> where TAccount : class, IAuthAc
         if (AccessTokenLifetime <= TimeSpan.Zero)
             throw new InvalidOperationException("The access token lifetime must be longer than zero.");
 
-        if (ReuseGraceWindow < TimeSpan.Zero)
-            throw new InvalidOperationException("The reuse grace window cannot be negative.");
+        if (ReuseGraceWindow < TimeSpan.Zero || ReissueGraceWindow < TimeSpan.Zero)
+            throw new InvalidOperationException("A grace window cannot be negative.");
 
         if (RefreshTokenLifetime <= TimeSpan.Zero || IdleTimeout <= TimeSpan.Zero || AbsoluteLifetime <= TimeSpan.Zero)
             throw new InvalidOperationException("A session lifetime is either null (off) or longer than zero.");

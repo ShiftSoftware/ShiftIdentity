@@ -105,7 +105,8 @@ public sealed class SigningKeyRing
             CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
         };
 
-        var token = new JwtSecurityToken(issuer, audience, claims, notBefore, expires,
+        // A blank audience is none, as it is when the token is checked.
+        var token = new JwtSecurityToken(issuer, string.IsNullOrWhiteSpace(audience) ? null : audience, claims, notBefore, expires,
             new SigningCredentials(key, SecurityAlgorithms.RsaSha256));
         return new JwtSecurityTokenHandler().WriteToken(token);
     }

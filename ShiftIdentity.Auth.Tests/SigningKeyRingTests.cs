@@ -120,6 +120,20 @@ public sealed class SigningKeyRingTests
         Assert.False(await Accepts(withAudience, ring.WriteToken(Issuer, null, Claims(), null, Expires)));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task A_blank_audience_is_no_audience_when_a_token_is_written_and_when_it_is_checked(string blank)
+    {
+        var ring = Ring(TestKeys.First);
+        var options = ring.CreateValidationOptions(Issuer, blank);
+        var token = ring.WriteToken(Issuer, blank, Claims(), null, Expires);
+
+        Assert.Null(options.Audience);
+        Assert.Empty(new JwtSecurityTokenHandler().ReadJwtToken(token).Audiences);
+        Assert.True(await Accepts(AuthTokenValidation.CreateParameters(options), token));
+    }
+
     [Fact]
     public void An_accepted_key_given_twice_or_equal_to_the_signing_key_is_kept_once()
     {

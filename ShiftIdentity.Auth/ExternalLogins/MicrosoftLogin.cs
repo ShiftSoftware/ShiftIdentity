@@ -140,14 +140,17 @@ public sealed class MicrosoftTokenClient(ProviderClient client, HttpClient http,
         return await ValidateAsync(idToken, nonce, cancellationToken);
     }
 
-    /// <summary>Validates an ID token (signature, audience, issuer for its own tenant, lifetime, nonce) and reads it.</summary>
+    /// <summary>
+    /// Validates an ID token (signature, audience, issuer for its own tenant, lifetime, nonce) and reads it: one this client
+    /// redeemed, or one a native app of the host got from Microsoft itself (<see cref="ProviderClient.AppClientIds"/>).
+    /// </summary>
     public async Task<ProviderIdentity?> ValidateAsync(string idToken, string nonce, CancellationToken cancellationToken)
     {
         var configuration = await metadata.GetConfigurationAsync(cancellationToken);
 
         var parameters = new TokenValidationParameters
         {
-            ValidAudience = client.ClientId,
+            ValidAudiences = client.AcceptedClientIds,
             ValidateAudience = true,
             IssuerSigningKeys = configuration.SigningKeys,
             ValidateIssuerSigningKey = true,

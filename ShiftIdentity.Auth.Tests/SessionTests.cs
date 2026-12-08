@@ -325,6 +325,28 @@ public sealed class SessionTests : IAsyncLifetime
         Assert.Equal(1, await db.Devices.CountAsync(Ct));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task A_blank_device_ID_is_no_device_ID_and_ends_no_other_session(string blank)
+    {
+        var first = await SignIn(device: blank);
+        var second = await SignIn(device: blank);
+
+        Assert.Null((await Row(first.Session!.ID)).DeviceID);
+        Assert.Null((await Row(second.Session!.ID)).DeviceID);
+        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(first.Tokens!.RefreshToken)).Status);
+        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(second.Tokens!.RefreshToken)).Status);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void A_blank_audience_setting_is_no_audience(string blank)
+    {
+        Assert.Null(new AuthSessionOptions<Account> { Audience = blank }.Audience);
+    }
+
     [Fact]
     public async Task A_raised_security_version_ends_every_session_of_the_account()
     {
@@ -557,6 +579,7 @@ public sealed class SessionTests : IAsyncLifetime
         Assert.Throws<InvalidOperationException>(() => Sessions(db, Options(o => o.Issuer = "")));
         Assert.Throws<InvalidOperationException>(() => Sessions(db, Options(o => o.AccessTokenLifetime = TimeSpan.Zero)));
         Assert.Throws<InvalidOperationException>(() => Sessions(db, Options(o => o.ReuseGraceWindow = TimeSpan.FromSeconds(-1))));
+        Assert.Throws<InvalidOperationException>(() => Sessions(db, Options(o => o.ReissueGraceWindow = TimeSpan.FromSeconds(-1))));
         Assert.Throws<InvalidOperationException>(() => Sessions(db, Options(o => o.IdleTimeout = TimeSpan.Zero)));
 
         await using (var other = new NoSessionsDb(new DbContextOptionsBuilder<NoSessionsDb>().UseSqlite(connection).Options))
@@ -588,6 +611,246 @@ public sealed class SessionTests : IAsyncLifetime
         await sessions.RevokeAllAsync(1, SessionRevokeReason.SignedOutEverywhere, Ct);
 
         Assert.Empty(db.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task Signing_out_the_others_ends_them_and_gives_this_session_new_tokens()
+    {
+        var phone = await SignIn();
+        var tablet = (await SignIn(device: Tablet)).Session!;
+        var otherAccount = (await SignIn(accountID: 2)).Session!;
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        var result = await SignOutOthers(1, phone.Session!.ID);
+
+        Assert.Equal(AuthSignOutOthersStatus.SignedOutOthers, result.Status);
+        Assert.Equal(1, result.SignedOut);
+        Assert.NotEqual(phone.Tokens!.RefreshToken, result.Tokens!.RefreshToken);
+        Assert.Equal(Now.AddMinutes(20), result.Tokens.AccessTokenExpiresAt);
+
+        var row = await Row(phone.Session!.ID);
+
+        Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(result.Tokens.RefreshToken)), row.RefreshTokenHash);
+        Assert.Equal(Now.AddMinutes(5), row.RotatedAt);
+        Assert.Equal(Now.AddMinutes(7), row.PreviousRefreshTokenValidUntil);
+        Assert.Equal(Now.AddMinutes(5), row.LastSeenAt);
+        Assert.Null(row.RevokedAt);
+        Assert.Equal(SessionRevokeReason.SignedOutOthers, (await Row(tablet.ID)).RevokeReason);
+        Assert.Null((await Row(otherAccount.ID)).RevokedAt);
+
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(result.Tokens.AccessToken);
+
+        Assert.Equal(phone.Session!.ID.ToString(), jwt.Claims.Single(x => x.Type == "sid").Value);
+        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(result.Tokens.RefreshToken)).Status);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task After_a_re_key_the_old_token_refreshes_inside_the_window_and_a_copy_holding_it_later_is_refused(bool rotate)
+    {
+        var options = Options(o => o.RotateRefreshTokens = rotate);
+        var old = (await SignIn(options: options)).Tokens!.RefreshToken;
+        var session = (await ListLive(1)).Single();
+
+        // The device lost the response: it still holds the old token, inside the window.
+        var rekeyed = await SignOutOthers(1, session.ID, options);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        var recovered = await Refresh(old, options);
+
+        Assert.Equal(AuthRefreshStatus.Refreshed, recovered.Status);
+        Assert.NotEqual(old, recovered.Tokens!.RefreshToken);
+        Assert.NotEqual(rekeyed.Tokens!.RefreshToken, recovered.Tokens.RefreshToken);
+
+        // Without rotation the recovered token keeps working, the same one coming back.
+        var next = await Refresh(recovered.Tokens.RefreshToken, options);
+
+        Assert.Equal(AuthRefreshStatus.Refreshed, next.Status);
+        Assert.Equal(rotate, next.Tokens!.RefreshToken != recovered.Tokens.RefreshToken);
+
+        // A copy restored from a backup sends the old token later: two replacements old, it is no token of the session's.
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        Assert.Equal(AuthRefreshStatus.UnknownToken, (await Refresh(old, options)).Status);
+    }
+
+    [Fact]
+    public async Task Without_rotation_a_copy_of_the_device_holding_the_signed_in_token_is_signed_out_by_the_re_key()
+    {
+        var options = Options(o => o.RotateRefreshTokens = false);
+        var signedIn = await SignIn(options: options);
+
+        var rekeyed = await SignOutOthers(1, signedIn.Session!.ID, options);
+
+        clock.Advance(TimeSpan.FromMinutes(3));
+
+        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(rekeyed.Tokens!.RefreshToken, options)).Status);
+
+        var copy = await Refresh(signedIn.Tokens!.RefreshToken, options);
+
+        Assert.Equal(AuthRefreshStatus.Ended, copy.Status);
+        Assert.Equal(SessionRevokeReason.RefreshTokenReused, copy.Reason);
+    }
+
+    [Fact]
+    public async Task A_re_key_replaces_an_old_format_token_without_rotation_too()
+    {
+        var options = Options(o =>
+        {
+            o.RotateRefreshTokens = false;
+            o.LegacyRefreshTokens = legacy;
+        });
+
+        var session = await ExistingSession();
+
+        legacy.Tokens["old-token"] = session.ID;
+
+        var rekeyed = await SignOutOthers(1, session.ID, options);
+
+        Assert.Equal(AuthSignOutOthersStatus.SignedOutOthers, rekeyed.Status);
+        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh("old-token", options)).Status);
+
+        clock.Advance(TimeSpan.FromMinutes(3));
+
+        var copy = await Refresh("old-token", options);
+
+        Assert.Equal(AuthRefreshStatus.Ended, copy.Status);
+        Assert.Equal(SessionRevokeReason.RefreshTokenReused, copy.Reason);
+    }
+
+    [Fact]
+    public async Task Signing_out_the_others_from_a_session_that_is_unknown_ended_or_ending_changes_nothing_else()
+    {
+        var phone = (await SignIn()).Session!;
+        var tablet = (await SignIn(device: Tablet)).Session!;
+        var otherAccount = (await SignIn(accountID: 2)).Session!;
+
+        Assert.Equal(AuthSignOutOthersStatus.UnknownSession, (await SignOutOthers(1, otherAccount.ID)).Status);
+        Assert.Equal(AuthSignOutOthersStatus.UnknownSession, (await SignOutOthers(1, 999)).Status);
+
+        await using (var db = NewDb())
+            await Sessions(db).RevokeAsync(1, tablet.ID, SessionRevokeReason.SignedOut, Ct);
+
+        var ended = await SignOutOthers(1, tablet.ID);
+
+        Assert.Equal((AuthSignOutOthersStatus.Ended, SessionRevokeReason.SignedOut), (ended.Status, ended.Reason));
+
+        await Change(db => db.Accounts.Single(x => x.ID == 1).Blocked = true);
+
+        var blocked = await SignOutOthers(1, phone.ID);
+
+        Assert.Equal((AuthSignOutOthersStatus.Ended, SessionRevokeReason.AccountUnavailable), (blocked.Status, blocked.Reason));
+        Assert.Null(blocked.Tokens);
+        Assert.Equal(SessionRevokeReason.AccountUnavailable, (await Row(phone.ID)).RevokeReason);
+        Assert.Null((await Row(otherAccount.ID)).RevokedAt);
+    }
+
+    [Fact]
+    public async Task One_session_is_found_only_through_its_account_and_is_live_until_it_ends()
+    {
+        var phone = (await SignIn()).Session!;
+
+        await using var db = NewDb();
+
+        var sessions = Sessions(db);
+
+        Assert.Equal(phone.ID, (await sessions.FindAsync(1, phone.ID, Ct))!.ID);
+        Assert.Null(await sessions.FindAsync(2, phone.ID, Ct));
+        Assert.True(await sessions.IsLiveAsync(1, phone.ID, Ct));
+        Assert.False(await sessions.IsLiveAsync(2, phone.ID, Ct));
+
+        await sessions.RevokeAsync(1, phone.ID, SessionRevokeReason.Administrator, Ct);
+
+        Assert.Equal(SessionRevokeReason.Administrator, (await sessions.FindAsync(1, phone.ID, Ct))!.RevokeReason);
+        Assert.False(await sessions.IsLiveAsync(1, phone.ID, Ct));
+        Assert.Empty(db.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task The_list_shows_the_live_sessions_then_those_ended_since_a_time_with_their_reason()
+    {
+        var phone = (await SignIn()).Session!;
+        var tablet = (await SignIn(device: Tablet)).Session!;
+        var laptop = (await SignIn(device: "laptop-1")).Session!;
+        var watch = (await SignIn(device: "watch-1")).Session!;
+
+        await using var db = NewDb();
+
+        var sessions = Sessions(db);
+
+        await sessions.RevokeAsync(1, phone.ID, SessionRevokeReason.SignedOut, Ct);
+
+        clock.Advance(TimeSpan.FromDays(10));
+
+        await sessions.RevokeAsync(1, tablet.ID, SessionRevokeReason.Administrator, Ct);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        await sessions.RevokeAsync(1, laptop.ID, (SessionRevokeReason)101, Ct);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        await SignIn(device: "watch-1");
+
+        var listed = await sessions.ListAsync(1, Ct, endedSince: Now.AddDays(1));
+
+        Assert.Equal(
+            [
+                (await ListLive(1)).Single().ID,
+                watch.ID,
+                laptop.ID,
+                tablet.ID,
+            ],
+            listed.Select(x => x.ID));
+
+        Assert.Equal(
+            [
+                null,
+                SessionRevokeReason.SignedInAgain,
+                (SessionRevokeReason)101,
+                SessionRevokeReason.Administrator,
+            ],
+            listed.Select(x => x.RevokeReason));
+
+        Assert.Single(await sessions.ListAsync(1, Ct));
+    }
+
+    [Fact]
+    public async Task A_session_type_that_navigates_to_its_account_gets_one_foreign_key_through_its_navigations()
+    {
+        await using var db = new NavigationDb(new DbContextOptionsBuilder<NavigationDb>().UseSqlite(connection).Options);
+
+        var entity = db.Model.FindEntityType(typeof(Login))!;
+        var foreignKey = Assert.Single(entity.GetForeignKeys());
+
+        Assert.Equal(nameof(Login.AccountID), Assert.Single(foreignKey.Properties).Name);
+        Assert.Equal(nameof(Login.Owner), foreignKey.DependentToPrincipal!.Name);
+        Assert.Equal(nameof(Owner.Logins), foreignKey.PrincipalToDependent!.Name);
+        Assert.Equal("OwnerID", entity.FindProperty(nameof(Login.AccountID))!.GetColumnName());
+        Assert.Null(entity.FindProperty("OwnerID"));
+
+        var twoWays = new ModelBuilder();
+
+        var refused = Assert.Throws<InvalidOperationException>(() => twoWays.ConfigureAuthSessions<TwoWayLogin, Owner>());
+
+        Assert.Contains("more than one way", refused.Message);
+    }
+
+    private async Task<AuthSignOutOthersResult<Device>> SignOutOthers(long accountID, long sessionID, AuthSessionOptions<Account>? options = null)
+    {
+        await using var db = NewDb();
+
+        return await Sessions(db, options).SignOutOthersAsync(accountID, sessionID, Ct);
+    }
+
+    private async Task<IReadOnlyList<Device>> ListLive(long accountID)
+    {
+        await using var db = NewDb();
+
+        return await Sessions(db).ListAsync(accountID, Ct);
     }
 
     [Fact]
@@ -688,6 +951,42 @@ public sealed class SessionTests : IAsyncLifetime
             modelBuilder.ConfigureAuthSessions<Device, Account>(table);
             modelBuilder.ConfigureAuthSessions<Device, Account>(table); // a second call changes nothing
         }
+    }
+
+    // A host's account and session types that already navigate to each other.
+    public sealed class Owner : IAuthAccount
+    {
+        public long ID { get; set; }
+
+        public bool CanSignIn => true;
+
+        public List<Login> Logins { get; set; } = [];
+    }
+
+    public sealed class Login : AuthSession<Login>
+    {
+        public Owner? Owner { get; set; }
+    }
+
+    public sealed class TwoWayLogin : AuthSession<TwoWayLogin>
+    {
+        public Owner? Owner { get; set; }
+
+        public Owner? PreviousOwner { get; set; }
+    }
+
+    private sealed class NavigationDb(DbContextOptions<NavigationDb> options) : DbContext(options)
+    {
+        public DbSet<Owner> Owners => Set<Owner>();
+
+        public DbSet<Login> Logins => Set<Login>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.ConfigureAuthSessions<Login, Owner>(new()
+            {
+                AccountColumn = "OwnerID",
+                ForSqlServer = false,
+            });
     }
 
     private sealed class NoSessionsDb(DbContextOptions<NoSessionsDb> options) : DbContext(options)

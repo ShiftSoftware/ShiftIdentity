@@ -20,13 +20,19 @@ public abstract class AuthSession<T> : ShiftEntity<T> where T : AuthSession<T>
     /// <summary>The hash of the current refresh token. Null on a host's existing row until its first refresh.</summary>
     public byte[]? RefreshTokenHash { get; set; }
 
-    /// <summary>The hash of the token the last rotation replaced, accepted for a short grace window.</summary>
+    /// <summary>The hash of the token the last rotation or re-key replaced, accepted until <see cref="PreviousRefreshTokenValidUntil"/>.</summary>
     public byte[]? PreviousRefreshTokenHash { get; set; }
+
+    /// <summary>
+    /// Until when the replaced token still refreshes: a short grace window after a rotation, a longer one after a re-key
+    /// (signing out the other devices), so a response the device lost does not sign it out.
+    /// </summary>
+    public DateTimeOffset? PreviousRefreshTokenValidUntil { get; set; }
 
     /// <summary>When the session signed in.</summary>
     public DateTimeOffset SignedInAt { get; set; }
 
-    /// <summary>When the refresh token was last replaced; null before the first rotation.</summary>
+    /// <summary>When the refresh token was last replaced; null before the first rotation or re-key.</summary>
     public DateTimeOffset? RotatedAt { get; set; }
 
     /// <summary>When the session last signed in or refreshed.</summary>

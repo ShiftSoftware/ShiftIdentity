@@ -43,10 +43,29 @@ public interface IProviderTokenClient
 }
 
 /// <summary>The host's OAuth client at a provider.</summary>
-/// <param name="ClientId">The client (application) ID. Surrounding spaces are ignored.</param>
+/// <param name="ClientId">The client (application) ID. Surrounding spaces are ignored; a blank ID is refused.</param>
 /// <param name="ClientSecret">The client secret.</param>
 public sealed record ProviderClient(string ClientId, string ClientSecret)
 {
     /// <summary>The client ID as the provider knows it.</summary>
-    public string ClientId { get; } = (ClientId ?? throw new ArgumentNullException(nameof(ClientId))).Trim();
+    public string ClientId { get; } = Required(ClientId);
+
+    /// <summary>
+    /// The client IDs of the host's native apps at the same provider (an Android and an iOS client at Google), whose ID
+    /// tokens the host also accepts. A native app's token names the app as its authorized party (<c>azp</c>) and, when the
+    /// app asks for a token for the server, the server's <see cref="ClientId"/> as its audience. Surrounding spaces are
+    /// ignored.
+    /// </summary>
+    public IReadOnlyList<string> AppClientIds { get; init; } = [];
+
+    /// <summary>Every client ID whose tokens are accepted: the server's, then the apps'.</summary>
+    internal IReadOnlyList<string> AcceptedClientIds => [ClientId, .. AppClientIds.Select(x => x.Trim()).Where(x => x.Length > 0)];
+
+    // No token names a blank client as its audience, so a blank ID would refuse every sign-in without saying why.
+    private static string Required(string clientId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(clientId, nameof(ClientId));
+
+        return clientId.Trim();
+    }
 }

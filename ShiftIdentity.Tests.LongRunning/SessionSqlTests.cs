@@ -166,6 +166,36 @@ public sealed class SessionSqlTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_re_key_racing_a_refresh_of_the_old_token_leaves_both_answered_and_the_session_live()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var signedIn = await SignIn();
+            var token = signedIn.Tokens!.RefreshToken;
+
+            var refresh = Task.Run(() => Refresh(token));
+            var rekey = Task.Run(() => SignOutOthers(signedIn.Session!.ID));
+
+            await Task.WhenAll(refresh, rekey);
+
+            // Whichever came first, the other found the token current or inside its window.
+            Assert.Equal(AuthRefreshStatus.Refreshed, refresh.Result.Status);
+            Assert.Equal(AuthSignOutOthersStatus.SignedOutOthers, rekey.Result.Status);
+
+            var row = (await Rows()).Single(x => x.ID == signedIn.Session!.ID);
+
+            Assert.Null(row.RevokedAt);
+        }
+    }
+
+    private async Task<AuthSignOutOthersResult<DeviceSession>> SignOutOthers(long sessionID)
+    {
+        await using var db = NewDb();
+
+        return await Sessions(db).SignOutOthersAsync(1, sessionID, Ct);
+    }
+
+    [Fact]
     public async Task Of_many_sign_ins_of_one_device_at_once_one_session_stays_live()
     {
         var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(SignIn)));

@@ -206,6 +206,18 @@ public sealed class PhoneCodeTests : IAsyncLifetime
         Assert.Equal(4, await Buckets());
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task A_blank_address_counts_no_address(string blank)
+    {
+        var options = Options(o => o.SendsPerAddress = 1);
+
+        Assert.Equal(PhoneCodeSendStatus.Sent, (await Send(Now, phone: Phone, address: blank, options: options)).Status);
+        Assert.Equal(PhoneCodeSendStatus.Sent, (await Send(Now, phone: OtherPhone, address: blank, options: options)).Status);
+        Assert.Equal(2, await Buckets());
+    }
+
     [Fact]
     public async Task A_failed_send_lifts_the_wait_and_keeps_the_code()
     {

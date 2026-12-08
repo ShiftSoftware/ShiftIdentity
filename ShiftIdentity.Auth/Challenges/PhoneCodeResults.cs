@@ -7,8 +7,8 @@ namespace ShiftSoftware.ShiftIdentity.Auth.Challenges;
 /// number that are not normalised to one string count as two numbers.</param>
 public sealed record PhoneCodeRequest(string Purpose, string Phone)
 {
-    /// <summary>The caller's address (an IP address), to count sends per address; null counts none.</summary>
-    public string? Address { get; init; }
+    /// <summary>The caller's address (an IP address), to count sends per address; null or blank counts none.</summary>
+    public string? Address { get; init => field = string.IsNullOrWhiteSpace(value) ? null : value; }
 
     /// <summary>Passed to the provider untouched (<see cref="PhoneCodeMessage.Context"/>): a language, a channel.</summary>
     public object? Context { get; init; }

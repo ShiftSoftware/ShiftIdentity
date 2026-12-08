@@ -133,6 +133,37 @@ public sealed class ExternalLoginTests : IAsyncLifetime
     }
 
     [Fact]
+    public void A_link_not_tied_to_an_email_holds_for_its_account_alone()
+    {
+        var link = Link(1, GoogleLogin.Issuer, "subject", Now, AuthProvider.Google);
+
+        link.EmailLookupKey = null;
+        link.Email = null;
+
+        Assert.True(link.HoldsFor(1));
+        Assert.False(link.HoldsFor(2));
+        Assert.False(link.HoldsFor(1, ""));
+        Assert.False(link.HoldsFor(1, null));
+    }
+
+    [Fact]
+    public void A_host_without_the_email_rule_gets_a_check_that_allows_links_without_an_email()
+    {
+        using var db = new SqlServerLinkDb(new()
+        {
+            Name = "CustomerProviderLinks",
+            CheckConstraint = "CK_CustomerProviderLink",
+            RequireEmail = false,
+        });
+
+        var script = db.Database.GenerateCreateScript();
+
+        Assert.Contains("[EmailLookupKey] nvarchar(255) COLLATE Latin1_General_100_BIN2 NULL", script);
+        Assert.Contains("[Email] nvarchar(255) NULL", script);
+        Assert.Contains("CONSTRAINT [CK_CustomerProviderLink] CHECK ([Provider] IN (1, 2) AND DATALENGTH([TenantID]) > 0 AND DATALENGTH([ObjectID]) > 0 AND ([EmailLookupKey] IS NULL OR DATALENGTH([EmailLookupKey]) > 0))", script);
+    }
+
+    [Fact]
     public void A_host_that_names_nothing_gets_the_packages_own_names()
     {
         using var db = new SqlServerLinkDb(null);
@@ -161,6 +192,15 @@ public sealed class ExternalLoginTests : IAsyncLifetime
     {
         var client = new ProviderClient("  client-id ", " secret ");
         Assert.Equal(("client-id", " secret "), (client.ClientId, client.ClientSecret));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void A_blank_client_ID_is_refused(string blank)
+    {
+        Assert.Throws<ArgumentException>(() => new ProviderClient(blank, "secret"));
+        Assert.Throws<ArgumentNullException>(() => new ProviderClient(null!, "secret"));
     }
 
     [Fact]

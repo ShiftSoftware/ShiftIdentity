@@ -1,4 +1,6 @@
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.Data;
 
@@ -66,10 +68,7 @@ public static class AuthSessionModel
         entity.Property(x => x.RefreshTokenHash).HasMaxLength(32);
         entity.Property(x => x.PreviousRefreshTokenHash).HasMaxLength(32);
 
-        entity.HasOne<TAccount>()
-            .WithMany()
-            .HasForeignKey(x => x.AccountID)
-            .OnDelete(DeleteBehavior.Restrict);
+        ConfigureAccount<TSession, TAccount>(entity);
 
         // A refresh finds its session by the token's hash; the previous hash answers a refresh inside the grace window.
         entity.HasIndex(x => x.RefreshTokenHash).IsUnique();
@@ -92,6 +91,7 @@ public static class AuthSessionModel
 
             entity.Property(x => x.RowVersion).IsConcurrencyToken().ValueGeneratedNever();
             entity.Property(x => x.SignedInAt).HasConversion(AuthDatabase.UtcTicks);
+            entity.Property(x => x.PreviousRefreshTokenValidUntil).HasConversion(AuthDatabase.UtcTicks);
             entity.Property(x => x.RotatedAt).HasConversion(AuthDatabase.UtcTicks);
             entity.Property(x => x.LastSeenAt).HasConversion(AuthDatabase.UtcTicks);
             entity.Property(x => x.ExpiresAt).HasConversion(AuthDatabase.UtcTicks);
@@ -101,5 +101,43 @@ public static class AuthSessionModel
         }
 
         return builder;
+    }
+
+    /// <summary>
+    /// The session belongs to its account through <see cref="AuthSession{T}.AccountID"/>. When the host's types already
+    /// navigate between the two (a reference to the account on the session, a collection of sessions on the account), the
+    /// relationship goes through those navigations, so there is one foreign key, not a second one beside the host's.
+    /// </summary>
+    private static void ConfigureAccount<TSession, TAccount>(EntityTypeBuilder<TSession> entity)
+        where TSession : AuthSession<TSession>
+        where TAccount : class, IAuthAccount
+    {
+        var toAccount = typeof(TSession)
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(x => x.PropertyType == typeof(TAccount))
+            .ToArray();
+
+        var toSessions = typeof(TAccount)
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(x => x.PropertyType != typeof(string) && typeof(IEnumerable<TSession>).IsAssignableFrom(x.PropertyType))
+            .ToArray();
+
+        if (toAccount.Length > 1 || toSessions.Length > 1)
+        {
+            throw new InvalidOperationException(
+                $"{typeof(TSession).Name} and {typeof(TAccount).Name} navigate to each other in more than one way: keep one navigation each way.");
+        }
+
+        var reference = toAccount is [var account]
+            ? entity.HasOne<TAccount>(account.Name)
+            : entity.HasOne<TAccount>();
+
+        var collection = toSessions is [var sessions]
+            ? reference.WithMany(sessions.Name)
+            : reference.WithMany();
+
+        collection
+            .HasForeignKey(x => x.AccountID)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -41,5 +41,32 @@ public sealed record AuthRefreshResult<TSession>(
     SessionRevokeReason? Reason = null)
     where TSession : AuthSession<TSession>;
 
+/// <summary>What signing out the other devices did.</summary>
+public enum AuthSignOutOthersStatus
+{
+    /// <summary>The other sessions ended and this one got new tokens.</summary>
+    SignedOutOthers = 1,
+
+    /// <summary>The account has no session of that ID.</summary>
+    UnknownSession = 2,
+
+    /// <summary>This session has ended, before or by this call, for the result's reason; nothing else changed.</summary>
+    Ended = 3,
+}
+
+/// <summary>The result of signing out the other devices.</summary>
+/// <param name="Status">What the call did.</param>
+/// <param name="Session">This session, when it exists.</param>
+/// <param name="Tokens">This session's new tokens, which replace the ones the device holds.</param>
+/// <param name="SignedOut">How many other sessions ended.</param>
+/// <param name="Reason">Why this session ended, when it did.</param>
+public sealed record AuthSignOutOthersResult<TSession>(
+    AuthSignOutOthersStatus Status,
+    TSession? Session = null,
+    AuthTokens? Tokens = null,
+    int SignedOut = 0,
+    SessionRevokeReason? Reason = null)
+    where TSession : AuthSession<TSession>;
+
 /// <summary>The session table could not be read or written; nothing was changed.</summary>
 public sealed class AuthSessionUnavailableException(string message, Exception innerException) : Exception(message, innerException);
