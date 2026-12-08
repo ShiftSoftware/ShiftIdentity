@@ -82,13 +82,12 @@ One file per job:
 `LOGINJS_SQL_DATABASE`, the host's local SQL Express database, because they set and reset flags on the user there.
 They are skipped without it. Run them only against a local test database.
 
-### Against TIQ Identity
+### Against a local Identity host
 
-TIQ Identity's Development settings register the app `loginjs-dev` with the address `http://localhost:5300`.
+The host's Development settings must register the app `loginjs-dev` with the address `http://localhost:5300`.
 
-1. Bring the local `Identity` database up to date:
-   `dotnet ef database update --context DB --project ToyotaIdentity.Data --startup-project ToyotaIdentity.API`
-2. Run the API: `dotnet run --launch-profile http` in `ToyotaIdentity.API`.
+1. Bring the host's local `Identity` database up to date with `dotnet ef database update`.
+2. Run the host's API with `dotnet run`.
 3. Here: `npm install`, then `LOGINJS_SQL_DATABASE=Identity npm run test:identity` and `npm run test:browser`.
 
 The MFA, lockout and forced-password-change cases change SuperUser in that database and put it back afterwards.

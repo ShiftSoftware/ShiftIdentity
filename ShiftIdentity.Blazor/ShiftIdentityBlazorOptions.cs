@@ -14,7 +14,7 @@ public class ShiftIdentityBlazorOptions
     public RefreshTokenStorage RefreshTokenStorage { get; set; } = RefreshTokenStorage.LocalStorage;
 
     /// <summary>
-    /// Domain the refresh token cookie is written to, e.g. "toyota.iq" to share it with sibling apps.
+    /// Domain the refresh token cookie is written to, e.g. "example.com" to share it with sibling apps.
     /// Only used when <see cref="RefreshTokenStorage"/> is <see cref="RefreshTokenStorage.Cookie"/>.
     /// </summary>
     public string? CookieDomain { get; set; }

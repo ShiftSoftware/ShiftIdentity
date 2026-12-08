@@ -75,7 +75,7 @@ public sealed class GoogleSignInTests
     public async Task Any_email_Google_marks_verified_counts_and_an_unverified_or_malformed_one_does_not()
     {
         // A Google account on an address Google does not host (owner decision, 7 October 2026).
-        Assert.True((await Client().ValidateAsync(Token(Claims("a.asim@toyota.example.invalid")), "nonce", default))!.EmailVerified);
+        Assert.True((await Client().ValidateAsync(Token(Claims("someone@company.example.invalid")), "nonce", default))!.EmailVerified);
         Assert.True((await Client().ValidateAsync(Token(Claims(verified: "true")), "nonce", default))!.EmailVerified);
         Assert.False((await Client().ValidateAsync(Token(Claims(verified: false)), "nonce", default))!.EmailVerified);
         Assert.False((await Client().ValidateAsync(Token(Claims(verified: "false")), "nonce", default))!.EmailVerified);
@@ -131,9 +131,9 @@ public sealed class GoogleSignInTests
     {
         var context = new DefaultHttpContext();
         context.Request.Scheme = "http";
-        context.Request.Host = new HostString("tca-identity.azurewebsites.net");
+        context.Request.Host = new HostString("identity-host.azurewebsites.net");
         var signIn = new GoogleSignIn(settings, "https://identity.example.invalid/", Client());
-        Assert.Equal("https://tca-identity.azurewebsites.net/api/identity/v2/providers/google/callback", signIn.CallbackUri(context.Request));
+        Assert.Equal("https://identity-host.azurewebsites.net/api/identity/v2/providers/google/callback", signIn.CallbackUri(context.Request));
         Assert.Equal("https://identity.example.invalid/Identity/login#google=a.b", signIn.ReturnUrl("a.b", null));
         Assert.Equal("https://identity.example.invalid/Identity/login#google-error=ProviderEmailUnverified",
             signIn.ReturnUrl(null, AuthenticationFailure.ProviderEmailUnverified));
