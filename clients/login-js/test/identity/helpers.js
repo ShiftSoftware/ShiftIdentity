@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { create } from '../../src/index.ts';
 import { IdentityV2Routes } from '../../src/generated/identity.ts';
-import { camelKeys, v2 } from '../../src/http.ts';
+import { v2 } from '../../src/http.ts';
+import { camelKeys } from '../../src/lib/casing.ts';
 
 export const IDENTITY_URL = process.env.LOGINJS_IDENTITY_URL;
 if (!IDENTITY_URL) throw new Error('Run these tests with npm run test:identity, which starts ShiftIdentity.DevHost.');

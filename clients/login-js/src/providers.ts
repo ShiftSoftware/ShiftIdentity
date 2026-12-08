@@ -4,7 +4,7 @@ import {
 } from './generated/identity.ts';
 import { getJson, isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { continueWith } from './login.ts';
-import { createVerifier, sha256Challenge } from './pkce.ts';
+import { createVerifier, sha256Challenge } from './lib/pkce.ts';
 import { failureName, refused } from './protocol.ts';
 import type { Provider, ProviderReturn, Providers, Refused, Unavailable } from './types.ts';
 

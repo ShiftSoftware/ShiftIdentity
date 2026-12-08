@@ -1,6 +1,7 @@
 import type { TokenDTO } from './generated/identity.ts';
-import { camelKeys, pascalKeys } from './http.ts';
-import { tokenPayload } from './protocol.ts';
+import { camelKeys, pascalKeys } from './lib/casing.ts';
+import { readCookie } from './lib/cookie.ts';
+import { tokenPayload } from './lib/jwt.ts';
 import type { KeyValueStorage, Session, SessionStore } from './types.ts';
 
 const REFRESH_COOKIE = 'refresh-token';
@@ -70,11 +71,4 @@ export function tokenDtoStore(options: TokenDtoStoreOptions = {}): SessionStore 
       return () => window.removeEventListener('storage', handle);
     }
   };
-}
-
-function readCookie(name: string): string | null {
-  if (typeof document === 'undefined') return null;
-  const prefix = name + '=';
-  const item = document.cookie.split(';').map((part) => part.trim()).find((part) => part.startsWith(prefix));
-  return item ? item.slice(prefix.length) : null;
 }

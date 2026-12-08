@@ -1,7 +1,8 @@
 import type { Context } from './context.ts';
 import { type GenerateExternalTokenWithAppIdOnlyDTO, IdentityAuthRoutes, type ShiftEntityResponse, type TokenDTO } from './generated/identity.ts';
-import { isUnavailable, pascalKeys, postJson, unavailable } from './http.ts';
-import { createGuidVerifier, sha512HexChallenge } from './pkce.ts';
+import { isUnavailable, postJson, unavailable } from './http.ts';
+import { pascalKeys } from './lib/casing.ts';
+import { createGuidVerifier, sha512HexChallenge } from './lib/pkce.ts';
 import { refused, sessionFromToken } from './protocol.ts';
 import type { RedirectResult } from './types.ts';
 

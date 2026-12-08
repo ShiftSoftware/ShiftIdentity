@@ -86,9 +86,9 @@ One file per job:
 | `src/logout.ts` | `signOut`. |
 | `src/user.ts` | The user from the session, and `onUserChange`. |
 | `src/session-store.ts` | The session in `localStorage`, and changes from other tabs. |
-| `src/pkce.ts` | Verifiers and challenges. |
 | `src/protocol.ts` | Enum names from their numbers, refusals and the token shape. |
 | `src/http.ts` | `fetch` with a timeout; failures become status 0. Answers are read in camelCase whatever casing the host sends. |
+| `src/lib/` | General helpers: key casing by System.Text.Json's rule (`casing.ts`), PKCE verifiers and challenges (`pkce.ts`), a JWT's payload (`jwt.ts`) and reading a cookie (`cookie.ts`). |
 | `src/generated/` | The server's types, enums and routes (see above). |
 | `src/types.ts`, `src/context.ts` | The public types, and the state a client's parts share. |
 | `src/auth-pages/` | `mountAuthPages`: the flows (`index.ts`), screens, notices and fields (`ui.ts`), config, languages and fonts (`settings.ts`), and the translations. |

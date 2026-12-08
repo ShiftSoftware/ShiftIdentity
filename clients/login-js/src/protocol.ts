@@ -2,6 +2,7 @@ import {
   type AuthenticationRefused, AuthenticationFailure, AuthenticationOperationPurpose, AuthenticationStep, DeviceAuthorizationState,
   PasswordPolicyFailure, type ShiftEntityResponse, type TokenDTO
 } from './generated/identity.ts';
+import { tokenPayload } from './lib/jwt.ts';
 import type { Refused, Session } from './types.ts';
 
 function enumName(names: Record<string, number>, value: unknown): string {
@@ -28,16 +29,6 @@ export function refused(reason: string, body: unknown): Refused {
   const passwordFailure = answer?.passwordFailure;
   if (passwordFailure !== undefined && passwordFailure !== null) result.passwordFailure = enumName(PasswordPolicyFailure, passwordFailure);
   return result;
-}
-
-export function tokenPayload(token: string): Record<string, any> | null {
-  try {
-    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    const bytes = Uint8Array.from(atob(part), (char) => char.charCodeAt(0));
-    return JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    return null;
-  }
 }
 
 function isV2AccessToken(token: string, lifetime: number): boolean {

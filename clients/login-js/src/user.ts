@@ -1,6 +1,6 @@
 import type { EmailDTO, PhoneDTO, TokenUserDataDTO } from './generated/identity.ts';
-import { camelKeys } from './http.ts';
-import { tokenPayload } from './protocol.ts';
+import { camelKeys } from './lib/casing.ts';
+import { tokenPayload } from './lib/jwt.ts';
 import type { Session, User } from './types.ts';
 
 const ACCESS_TREE_CLAIM = 'ShiftSoftware/TypeAuth/Claims/AccessTree';
