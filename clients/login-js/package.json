@@ -1,6 +1,6 @@
 {
-  "name": "shift-login-js",
-  "version": "0.2.0",
+  "name": "@shift-software/login-js",
+  "version": "0.2.1",
   "description": "Sign-in for ShiftIdentity from any JavaScript app.",
   "license": "Apache-2.0",
   "repository": {
@@ -42,6 +42,9 @@
     "fonts",
     "NOTICE"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=22.18"
   },
