@@ -6,9 +6,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ShiftSoftware/ShiftIdentity.git",
-    "directory": "ShiftIdentity.LoginJs/login-js"
+    "directory": "ShiftIdentity.Clients/login-js"
   },
-  "homepage": "https://github.com/ShiftSoftware/ShiftIdentity/tree/master/ShiftIdentity.LoginJs/login-js#readme",
+  "homepage": "https://github.com/ShiftSoftware/ShiftIdentity/tree/master/ShiftIdentity.Clients/login-js#readme",
   "bugs": {
     "url": "https://github.com/ShiftSoftware/ShiftIdentity/issues"
   },
