@@ -25,11 +25,10 @@ using Xunit;
 namespace ShiftIdentity.Blazor.Tests;
 
 /// <summary>
-/// Lost-device recovery and turning MFA off on the production user screens under the identity authority. Before
+/// Lost-device recovery and turning MFA off on the production user screens. Before
 /// this, the recovery code could be issued only from the development app's account panel: a host's administrator
 /// could reset an authenticator from the user list, but had no screen to issue the code that ends the reset, and
-/// the user form showed the reset account as "Not set up". The bulk reset is gone under the authority: where MFA is
-/// optional, the user form turns it off per user, with the guard of a recovery code. The real components render
+/// the user form showed the reset account as "Not set up". The bulk reset is gone: where MFA is optional, the user form turns it off per user, with the guard of a recovery code. The real components render
 /// against a scripted transport.
 /// </summary>
 [Trait("Category", "Ui"), Collection("User form")]
@@ -45,7 +44,7 @@ public sealed class UserFormRecoveryTests
     public async Task The_authenticator_status_names_recovery_as_its_own_state(bool recovery, bool enabled, string status)
     {
         var transport = new RecoveryTransport { Target = Target(recovery, enabled) };
-        await using var context = await Context(transport, staged: true, RecoveryOperator);
+        await using var context = await Context(transport, RecoveryOperator);
         var cut = context.Render<UserForm>(p => p.Add(x => x.Key, "42"));
         cut.WaitForAssertion(() => Assert.Contains(status, cut.Find("[data-testid=user-authenticator-status]").TextContent));
         Assert.Equal(recovery, cut.FindAll("[data-testid=user-authenticator-recovery-help]").Count == 1);
@@ -55,11 +54,10 @@ public sealed class UserFormRecoveryTests
     [InlineData("recovery operator", true)]
     [InlineData("users write only", false)]
     [InlineData("own account", false)]
-    [InlineData("without the authority", false)]
-    public async Task Recover_authenticator_is_offered_to_a_recovery_operator_for_another_account_under_the_authority(string scenario, bool offered)
+    public async Task Recover_authenticator_is_offered_to_a_recovery_operator_for_another_account(string scenario, bool offered)
     {
         var transport = new RecoveryTransport { Target = Target(recovery: true, enabled: false) };
-        await using var context = await Context(transport, staged: scenario != "without the authority",
+        await using var context = await Context(transport,
             scenario == "users write only" ? UsersOnly : RecoveryOperator, subject: scenario == "own account" ? "42" : "operator");
         var cut = context.Render<UserForm>(p => p.Add(x => x.Key, "42"));
         cut.WaitForAssertion(() => Assert.Contains("Recovery required", cut.Find("[data-testid=user-authenticator-status]").TextContent));
@@ -70,7 +68,7 @@ public sealed class UserFormRecoveryTests
     public async Task A_recovery_operator_issues_the_code_by_the_saved_key_and_the_form_then_shows_recovery_required()
     {
         var transport = new RecoveryTransport { Target = Target(recovery: false, enabled: true) };
-        await using var context = await Context(transport, staged: true, RecoveryOperator);
+        await using var context = await Context(transport, RecoveryOperator);
         var dialogs = context.Render<MudDialogProvider>();
         var cut = context.Render<UserForm>(p => p.Add(x => x.Key, "42"));
         cut.WaitForElement("[data-testid=user-recover-authenticator]").Click();
@@ -104,7 +102,7 @@ public sealed class UserFormRecoveryTests
     public async Task A_refused_issue_explains_the_permission_and_shows_no_code()
     {
         var transport = new RecoveryTransport { Target = Target(recovery: true, enabled: false), Refusal = AuthenticationFailure.ClientDenied };
-        await using var context = await Context(transport, staged: true, RecoveryOperator);
+        await using var context = await Context(transport, RecoveryOperator);
         var dialogs = context.Render<MudDialogProvider>();
         var cut = context.Render<UserForm>(p => p.Add(x => x.Key, "42"));
         cut.WaitForElement("[data-testid=user-recover-authenticator]").Click();
@@ -121,7 +119,7 @@ public sealed class UserFormRecoveryTests
     public async Task A_second_refused_issue_closes_the_error_before_it_is_sent_again()
     {
         var transport = new RecoveryTransport { Target = Target(recovery: false, enabled: true), Refusal = AuthenticationFailure.StaleOperation };
-        await using var context = await Context(transport, staged: true, RecoveryOperator);
+        await using var context = await Context(transport, RecoveryOperator);
         var exit = context.JSInterop.SetupModule("./_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth-feedback.js")
             .SetupVoid("waitForClose", _ => true);
         var dialogs = context.Render<MudDialogProvider>();
@@ -144,19 +142,16 @@ public sealed class UserFormRecoveryTests
     }
 
     // The bulk reset locked every selected user out of password sign-in until a recovery code, with neither the
-    // recovery permission nor a note behind it. Under the authority the list no longer offers it; without the
-    // authority it keeps its deployed behaviour, which leaves the user with the password only.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task The_user_list_offers_the_bulk_authenticator_reset_only_without_the_authority(bool staged)
+    // recovery permission nor a note behind it. The list no longer offers it.
+    [Fact]
+    public async Task The_user_list_offers_no_bulk_authenticator_reset()
     {
         var transport = new RecoveryTransport { Target = Target(false, true) };
-        await using var context = await Context(transport, staged, RecoveryOperator);
+        await using var context = await Context(transport, RecoveryOperator);
         var cut = context.Render<UserList>();
         cut.WaitForAssertion(() => Assert.Contains(cut.FindComponents<ActionButton<UserListDTO>>(), x => x.Instance.Endpoint!.EndsWith("VerifyPhones")));
-        Assert.Equal(!staged, cut.FindComponents<ActionButton<UserListDTO>>().Any(x => x.Instance.Endpoint!.EndsWith("ResetTotp")));
-        Assert.Equal(!staged, cut.Markup.Contains("Reset TOTP"));
+        Assert.DoesNotContain(cut.FindComponents<ActionButton<UserListDTO>>(), x => x.Instance.Endpoint!.EndsWith("ResetTotp"));
+        Assert.DoesNotContain("Reset TOTP", cut.Markup);
     }
 
     [Theory]
@@ -167,7 +162,6 @@ public sealed class UserFormRecoveryTests
     [InlineData("policy unknown", false)]
     [InlineData("users write only", false)]
     [InlineData("own account", false)]
-    [InlineData("without the authority", false)]
     public async Task Turn_off_MFA_is_offered_where_MFA_is_optional_for_another_account_that_has_it(string scenario, bool offered)
     {
         var transport = new RecoveryTransport
@@ -180,12 +174,12 @@ public sealed class UserFormRecoveryTests
                 _ => new AuthenticatorStatus(true, false)
             }
         };
-        await using var context = await Context(transport, staged: scenario != "without the authority",
+        await using var context = await Context(transport,
             scenario == "users write only" ? UsersOnly : RecoveryOperator, subject: scenario == "own account" ? "42" : "operator");
         var cut = context.Render<UserForm>(p => p.Add(x => x.Key, "42"));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid=user-authenticator-status]")));
         // The policy is read once, with the operator's own session, and only for an operator who could act on it.
-        var read = scenario is not ("users write only" or "without the authority");
+        var read = scenario != "users write only";
         cut.WaitForAssertion(() => Assert.Equal(read ? 1 : 0, transport.PolicyReads.Count));
         if (read) Assert.Equal(("Bearer", ConfirmationSession.Token), Assert.Single(transport.PolicyReads));
         cut.Render();
@@ -196,7 +190,7 @@ public sealed class UserFormRecoveryTests
     public async Task An_operator_turns_off_MFA_by_the_saved_key_with_a_note_and_the_form_then_shows_no_authenticator()
     {
         var transport = new RecoveryTransport { Target = Target(recovery: true, enabled: false) };
-        await using var context = await Context(transport, staged: true, RecoveryOperator);
+        await using var context = await Context(transport, RecoveryOperator);
         var dialogs = context.Render<MudDialogProvider>();
         var cut = context.Render<UserForm>(p => p.Add(x => x.Key, "42"));
         cut.WaitForElement("[data-testid=user-turn-off-mfa]").Click();
@@ -233,7 +227,7 @@ public sealed class UserFormRecoveryTests
     public async Task A_refused_turn_off_explains_why_and_leaves_the_form_as_it_was()
     {
         var transport = new RecoveryTransport { Target = Target(recovery: false, enabled: true), Refusal = AuthenticationFailure.ClientDenied };
-        await using var context = await Context(transport, staged: true, RecoveryOperator);
+        await using var context = await Context(transport, RecoveryOperator);
         var dialogs = context.Render<MudDialogProvider>();
         var cut = context.Render<UserForm>(p => p.Add(x => x.Key, "42"));
         cut.WaitForElement("[data-testid=user-turn-off-mfa]").Click();
@@ -253,7 +247,7 @@ public sealed class UserFormRecoveryTests
     public async Task A_second_refused_turn_off_closes_the_error_before_it_is_sent_again()
     {
         var transport = new RecoveryTransport { Target = Target(recovery: false, enabled: true), Refusal = AuthenticationFailure.StaleOperation };
-        await using var context = await Context(transport, staged: true, RecoveryOperator);
+        await using var context = await Context(transport, RecoveryOperator);
         var exit = context.JSInterop.SetupModule("./_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth-feedback.js")
             .SetupVoid("waitForClose", _ => true);
         var dialogs = context.Render<MudDialogProvider>();
@@ -281,7 +275,7 @@ public sealed class UserFormRecoveryTests
     public async Task A_note_the_dialog_refuses_closes_the_error_and_sends_nothing(string dialog)
     {
         var transport = new RecoveryTransport { Target = Target(recovery: false, enabled: true), Refusal = AuthenticationFailure.StaleOperation };
-        await using var context = await Context(transport, staged: true, RecoveryOperator);
+        await using var context = await Context(transport, RecoveryOperator);
         var module = context.JSInterop.SetupModule("./_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth-feedback.js");
         var close = module.SetupVoid("waitForClose", _ => true); close.SetVoidResult();
         var focus = module.SetupVoid("focusInvalid", _ => true); focus.SetVoidResult();
@@ -335,7 +329,7 @@ public sealed class UserFormRecoveryTests
     public async Task The_user_list_marks_an_account_that_waits_for_recovery()
     {
         var transport = new RecoveryTransport { Target = Target(false, false), ListRecovery = true };
-        await using var context = await Context(transport, staged: true, RecoveryOperator);
+        await using var context = await Context(transport, RecoveryOperator);
         var cut = context.Render<UserList>();
         cut.WaitForAssertion(() => Assert.Contains("Recovery required: this user cannot sign in until they recover their authenticator app", cut.Markup));
     }
@@ -357,7 +351,7 @@ public sealed class UserFormRecoveryTests
         public Task<string?> ConfirmAsync(string currentAccess, CancellationToken cancellationToken) { Calls++; return confirm(); }
     }
 
-    private static async Task<BunitContext> Context(RecoveryTransport transport, bool staged, string tree, string subject = "operator")
+    private static async Task<BunitContext> Context(RecoveryTransport transport, string tree, string subject = "operator")
     {
         var storage = new RecordingStore(); await storage.Session.StoreTokenAsync(ConfirmationSession);
         var context = new BunitContext();
@@ -365,7 +359,7 @@ public sealed class UserFormRecoveryTests
         context.Services.AddSingleton(new HttpClient(transport) { BaseAddress = new Uri("https://identity.invalid/api/") });
         context.Services.AddSingleton(new StagedAuthorityHttpClient(transport) { BaseAddress = new Uri("https://identity.invalid/") });
         context.Services.AddShiftBlazor(o => o.ShiftConfiguration = c => c.BaseAddress = "https://identity.invalid/api/");
-        context.Services.AddShiftIdentityDashboardBlazor(o => o.StagedAuthority = staged);
+        context.Services.AddShiftIdentityDashboardBlazor(_ => { });
         context.Services.AddTransient(sp => new ShiftIdentityLocalizer(sp, typeof(ShiftSoftwareLocalization.Identity.Resource)));
         var auth = context.AddAuthorization(); auth.SetAuthorized("synthetic");
         auth.SetClaims(new Claim("sub", subject), new Claim(TypeAuthClaimTypes.AccessTree, tree));

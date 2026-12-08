@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import wire from '../fixtures/wire.json' with { type: 'json' };
-import { IdentityAuthRoutes, IdentityV2Routes } from '../../src/generated/identity.ts';
+import { IdentityV2Routes } from '../../src/generated/identity.ts';
 import { v2 } from '../../src/http.ts';
 import { client, memoryStorage } from './helpers.js';
 
@@ -82,18 +82,18 @@ for (const [casing, answers] of Object.entries(wire).filter(([name]) => name !==
     assert.deepEqual(await auth.signInWithProvider('microsoft'), { kind: 'redirecting' });
   });
 
-  test(`${casing}: the app-code handoff on the legacy routes`, async () => {
+  test(`${casing}: the app-code handoff`, async () => {
     const storage = memoryStorage();
     const { auth } = client({
-      ['/' + IdentityAuthRoutes.tokenWithAppIdOnly]: [answer('legacyRefused'), answer('legacyToken')],
-      ['/' + IdentityAuthRoutes.authCode]: [answer('appCode')]
+      [v2(IdentityV2Routes.appCodeToken)]: [answer('refused'), answer('session')],
+      [v2(IdentityV2Routes.appCode)]: [answer('appCode')]
     }, { storage });
     storage.setItem('loginjs.session.redirect', 'verifier');
-    assert.deepEqual(await auth.handleRedirect('http://app.test/Auth/Token?AuthCode=abc'),
-      { kind: 'refused', reason: 'invalidCode', serverMessage: 'Failed to generate the token' });
+    assert.deepEqual(await auth.handleRedirect('http://app.test/Auth/Token?AuthCode=abc'), { kind: 'refused', reason: 'invalidCode' });
     storage.setItem('loginjs.session.redirect', 'verifier');
     assert.equal((await auth.handleRedirect('http://app.test/Auth/Token?AuthCode=abc')).kind, 'signedIn');
     const code = await auth.createAppCode({ appId: 'demo-app', codeChallenge: 'C', returnUrl: 'orders' });
+    assert.equal(code.appName, 'Demo App');
     assert.equal(code.callbackUrl, 'https://app.example.test/Auth/Token?AuthCode=6f9619ff-8b86-d011-b42d-00c04fc964ff&ReturnUrl=orders');
   });
 }

@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
-using ShiftSoftware.ShiftEntity.Model;
 using ShiftSoftware.ShiftIdentity.Blazor;
 using ShiftSoftware.ShiftIdentity.Blazor.Extensions;
 using ShiftSoftware.ShiftIdentity.Blazor.Services;
@@ -22,51 +21,96 @@ internal sealed class IdentitySessionTestHost : IDisposable
     public AuthenticationStateProvider Auth => services.GetRequiredService<AuthenticationStateProvider>();
     public BrowserStorageRuntime Browser { get; } = new();
 
-    public IdentitySessionTestHost(bool admission, HttpMessageHandler handler, IIdentityTokenStorage? storage = null,
+    // Both registrations renew through v2. ownClient false: the one every app gets from AddShiftIdentity, through
+    // ShiftIdentityHttpClient. ownClient true: AddIdentityAdmissionSession with an HTTP client of the caller's own.
+    public IdentitySessionTestHost(bool ownClient, HttpMessageHandler handler, IIdentityTokenStorage? storage = null,
         bool browser = false, bool cookie = false)
     {
         var registrations = new ServiceCollection();
         registrations.AddLogging();
         registrations.AddSingleton<IJSRuntime>(Browser);
         if (!browser) registrations.AddSingleton<IIdentityTokenStorage>(storage ?? new InMemoryIdentityTokenStorage());
-        registrations.AddShiftIdentity("synthetic-app", "https://identity.invalid/", "https://client.invalid/", configure: options =>
+        registrations.AddShiftIdentity("synthetic-app", "https://identity.invalid/api/", "https://client.invalid/", configure: options =>
         {
             options.RefreshTokenStorage = cookie ? RefreshTokenStorage.Cookie : RefreshTokenStorage.LocalStorage;
             options.CookieDomain = ".example.invalid";
         });
         registrations.AddScoped(_ => new ShiftIdentityHttpClient(handler) { BaseAddress = new("https://identity.invalid/") });
-        if (admission) registrations.AddIdentityAdmissionSession(_ => new HttpClient(handler) { BaseAddress = new("https://identity.invalid/") });
+        if (ownClient) registrations.AddIdentityAdmissionSession(_ => new HttpClient(handler) { BaseAddress = new("https://identity.invalid/") });
         services = registrations.BuildServiceProvider();
     }
+
+    public T Get<T>() where T : notnull => services.GetRequiredService<T>();
 
     public void Dispose() => services.Dispose();
 }
 
-internal sealed class RenewalHttp(bool admission, Func<Task<HttpResponseMessage>> respond) : HttpMessageHandler
+internal sealed class RenewalHttp(Func<Task<HttpResponseMessage>> respond) : HttpMessageHandler
 {
+    private const string ReleaseCheckAddress = "https://identity.invalid/api/identity/v2/app-code/token";
     private int calls;
+    private int releaseChecks;
     public int Calls => calls;
+
+    // After a definite refusal the package asks whether the host runs this release: an empty code exchange. A host on
+    // this release refuses it as an invalid request (400), the default here. An older host answers 404.
+    public int ReleaseChecks => releaseChecks;
+    public Func<HttpResponseMessage> ReleaseCheck { get; set; } = () => Refused(AuthenticationFailure.InvalidRequest);
+
     public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // The refresh token of each renewal, in order.
+    public List<string> RefreshTokens { get; } = [];
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        Assert.Equal(admission ? "/api/identity/v2/refresh" : "/auth/Refresh", request.RequestUri!.AbsolutePath);
         Assert.Equal(HttpMethod.Post, request.Method);
         Assert.Null(request.Headers.Authorization);
         using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
-        Assert.False(string.IsNullOrWhiteSpace(body.RootElement.GetProperty("refreshToken").GetString()));
+        if (request.RequestUri!.AbsoluteUri == ReleaseCheckAddress)
+        {
+            // Nothing in the empty exchange can match a code.
+            Assert.Equal(Guid.Empty, body.RootElement.GetProperty("code").GetGuid());
+            Assert.Equal("", body.RootElement.GetProperty("appId").GetString());
+            Interlocked.Increment(ref releaseChecks);
+            return ReleaseCheck();
+        }
+        Assert.Equal("https://identity.invalid/api/identity/v2/refresh", request.RequestUri!.AbsoluteUri);
+        var refreshToken = body.RootElement.GetProperty("refreshToken").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(refreshToken));
+        lock (RefreshTokens)
+        {
+            RefreshTokens.Add(refreshToken!);
+        }
         Interlocked.Increment(ref calls);
         Started.TrySetResult();
         return await respond();
     }
 
-    public static HttpResponseMessage Success(bool admission, TokenDTO token) => new(HttpStatusCode.OK)
+    public static HttpResponseMessage Success(TokenDTO token) => new(HttpStatusCode.OK)
     {
-        Content = admission ? JsonContent.Create<AuthOutcome>(new SessionIssued(token)) :
-            JsonContent.Create(new ShiftEntityResponse<TokenDTO> { Entity = token })
+        Content = JsonContent.Create<AuthOutcome>(new SessionIssued(token))
     };
-    public static HttpResponseMessage Refused(bool admission, AuthenticationFailure failure = AuthenticationFailure.InvalidGrant) => new(HttpStatusCode.Unauthorized)
+
+    // The status codes of the v2 addresses: 503 for Unavailable, 409 for StaleOperation, 400 for the other refusals.
+    public static HttpResponseMessage Refused(AuthenticationFailure failure = AuthenticationFailure.InvalidGrant) => new(failure switch
     {
-        Content = admission ? JsonContent.Create<AuthOutcome>(new AuthenticationRefused(failure)) : JsonContent.Create(new { })
+        AuthenticationFailure.Unavailable => HttpStatusCode.ServiceUnavailable,
+        AuthenticationFailure.StaleOperation => HttpStatusCode.Conflict,
+        _ => HttpStatusCode.BadRequest,
+    })
+    {
+        Content = JsonContent.Create<AuthOutcome>(new AuthenticationRefused(failure))
+    };
+
+    // What an Identity host answers when it has no such address: an older release, or the authority is off.
+    public static HttpResponseMessage Missing() => new(HttpStatusCode.NotFound);
+
+    // The renewal's answer when the account now owes a step, for example an authenticator code: 200 with a challenge.
+    public static HttpResponseMessage Challenge() => new(HttpStatusCode.OK)
+    {
+        Content = JsonContent.Create<AuthOutcome>(new ChallengeRequired(
+            new AuthenticationChallenge(AuthenticationStep.ExistingMfa, null, DateTimeOffset.UtcNow.AddMinutes(5))))
     };
 }
 

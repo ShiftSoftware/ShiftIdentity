@@ -282,7 +282,7 @@ public sealed class AdministratorConfirmationUiTests
         context.Services.AddShiftBlazor(o => o.ShiftConfiguration = c => c.BaseAddress = "https://identity.invalid/api/");
         context.Services.AddShiftIdentity("synthetic", "https://identity.invalid/api/", "https://identity.invalid/");
         context.Services.AddSingleton(new StagedAuthorityHttpClient(transport) { BaseAddress = new("https://identity.invalid/") });
-        context.Services.AddShiftIdentityDashboardBlazor(o => o.StagedAuthority = true);
+        context.Services.AddShiftIdentityDashboardBlazor(_ => { });
         context.Services.AddScoped(sp => new HttpClient(new TokenMessageHandlerWithAutoRefresh(session, sp.GetRequiredService<MessageService>(),
             sp.GetRequiredService<AdministratorActionContinuation>()) { InnerHandler = transport }) { BaseAddress = new("https://identity.invalid/api/") });
         var auth = context.AddAuthorization(); auth.SetAuthorized("synthetic");

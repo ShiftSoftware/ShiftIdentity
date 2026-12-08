@@ -60,8 +60,12 @@ public static class ShiftIdentityAuthEndpoints
                 if (AdmissionRules.ReadSignedIn(admission, httpContext.Request.Headers.Authorization) is null)
                     return Results.Unauthorized();
                 var outcome = await AuthService.CreateAppCodeAsync(admission, httpContext.Request.Headers.Authorization,
-                    generateAuthCodeDto, httpContext.RequestAborted);
-                if (outcome is AppCodeIssued issued) return Results.Ok(new ShiftEntityResponse<AuthCodeModel>(issued.Code));
+                    AuthService.DeployedAppCodeRequest(generateAuthCodeDto), httpContext.RequestAborted);
+                if (outcome is AppCodeIssued issued)
+                {
+                    return Results.Ok(new ShiftEntityResponse<AuthCodeModel>(AuthService.DeployedAppCode(issued)));
+                }
+
                 return Results.Json(new ShiftEntityResponse<AuthCodeModel>
                     { Message = new Message { Body = Loc["Failed to genearate auth-code"] } },
                     statusCode: outcome is AuthenticationRefused { Code: AuthenticationFailure.Unavailable } ? 503 : 400);
@@ -94,7 +98,8 @@ public static class ShiftIdentityAuthEndpoints
             if (httpContext.RequestServices.GetService<IdentityAdmissionServices>() is { } admission)
             {
                 httpContext.Response.Headers["Cache-Control"] = "no-store";
-                return CompatibleTokenResult(await AuthService.ExchangeAppCodeAsync(admission, dto, httpContext.RequestAborted),
+                return CompatibleTokenResult(await AuthService.ExchangeAppCodeAsync(admission, AuthService.DeployedExchangeRequest(dto),
+                    httpContext.RequestAborted),
                     Loc["Failed to genearate token"]);
             }
             var token = await authService.GenrerateExternalTokenWithAppIdOnly(dto);

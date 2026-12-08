@@ -1,5 +1,4 @@
 ﻿using ShiftSoftware.ShiftEntity.Model;
-using ShiftSoftware.ShiftIdentity.Core.DTOs;
 using ShiftSoftware.ShiftIdentity.Core.DTOs.User;
 using System.Net.Http.Json;
 
@@ -12,30 +11,6 @@ internal class ShiftIdentityProvider : IShiftIdentityProvider
     public ShiftIdentityProvider(HttpClient http)
     {
         this.http = http;
-    }
-
-    public async Task<HttpResponse<ShiftEntityResponse<TokenDTO?>?>> GetTokenWithAppIdOnlyAsync(string baseUrl, GenerateExternalTokenWithAppIdOnlyDTO dto)
-    {
-        var url = $"{(baseUrl.EndsWith('/') ? baseUrl : baseUrl + "/")}Auth/TokenWithAppIdOnly";
-        using var response = await http.PostAsJsonAsync(url, dto);
-
-        return new HttpResponse<ShiftEntityResponse<TokenDTO?>?>
-            ((await response.Content.ReadFromJsonAsync<ShiftEntityResponse<TokenDTO>>())!, response.StatusCode);
-    }
-
-    /// <summary>
-    /// Refresh the token by sending refresh token
-    /// </summary>
-    /// <param name="baseUrl"></param>
-    /// <param name="dto"></param>
-    /// <returns></returns>
-    public async Task<HttpResponse<ShiftEntityResponse<TokenDTO?>?>> RefreshTokenAsync(string baseUrl, RefreshDTO dto)
-    {
-        var url = $"{(baseUrl.EndsWith('/') ? baseUrl : baseUrl + "/")}Auth/Refresh";
-        using var response = await http.PostAsJsonAsync(url, dto);
-
-        return new HttpResponse<ShiftEntityResponse<TokenDTO?>?>
-            ((await response.Content.ReadFromJsonAsync<ShiftEntityResponse<TokenDTO>>())!, response.StatusCode);
     }
 
     public async Task<HttpResponse<ShiftEntityResponse<UserDataDTO?>?>> GetUserDataAsync(string baseUrl)

@@ -33,9 +33,7 @@ public class ShiftIdentityAuthStateProvider : AuthenticationStateProvider, IDisp
         var user = new ClaimsPrincipal(identity);
         var state = new AuthenticationState(user);
 
-        if (tokenStore.NotifyOnAuthStateRead)
-            NotifyAuthenticationStateChanged(Task.FromResult(state));
-
+        // The session tells this provider about every change (Changed), so a read never notifies.
         return Task.FromResult(state);
     }
 }

@@ -134,10 +134,18 @@ public sealed class AppCodeSqlTests(SqlIdentityFixture fixture)
         var renewedClaims = new JwtSecurityTokenHandler().ReadJwtToken(renewed.RefreshToken).Claims.ToList();
         Assert.Contains(renewedClaims, x => x.Type == "shift_client" && x.Value == Target);
         Assert.Contains(renewedClaims, x => x.Type == "shift_app" && x.Value == stored.AppBinding);
-        // Refresh is still reusable; it cannot become an internal session via the v2 route.
+        // Refresh is still reusable. The v2 route renews it into a session of the same app, never into an internal session.
         Assert.Equal(HttpStatusCode.OK, (await exchanger.Client.PostAsJsonAsync("/api/Auth/Refresh", new { exchanged.RefreshToken })).StatusCode);
-        using var internalHost = new IdentityHttpHost(fixture);
-        Assert.IsType<AuthenticationRefused>(await internalHost.RefreshAsync(exchanged.RefreshToken));
+        using var v2Host = new IdentityHttpHost(fixture);
+
+        var viaV2 = Assert.IsType<SessionIssued>(await v2Host.RefreshAsync(exchanged.RefreshToken)).Session;
+
+        Assert.Equal(Target, Assert.Single(new JwtSecurityTokenHandler().ReadJwtToken(viaV2.Token).Audiences));
+
+        var viaV2Claims = new JwtSecurityTokenHandler().ReadJwtToken(viaV2.RefreshToken).Claims.ToList();
+
+        Assert.Contains(viaV2Claims, x => x.Type == "shift_client" && x.Value == Target);
+        Assert.Contains(viaV2Claims, x => x.Type == "shift_app" && x.Value == stored.AppBinding);
         Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(exchanger.Client, code.Code, verifier)).StatusCode);
         var completed = await ReadAsync(code.Code);
         Assert.Equal(AuthenticationOperationState.Completed, completed.State);

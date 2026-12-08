@@ -17,18 +17,20 @@ export interface AdminAccountChanged {
   delivery: AuthOutcome | null;
 }
 
+export interface AppCodeIssued {
+  kind: "appCode";
+  code: string;
+  expiresAt: string;
+  appId: string;
+  appDisplayName: string;
+  redirectUri: string;
+  returnUrl: string | null;
+}
+
 export interface ApproveDeviceRequest {
   userCode: string;
   username: string;
   password: string;
-}
-
-export interface AuthCodeModel {
-  code: string;
-  appDisplayName: string;
-  appId: string;
-  redirectUri: string;
-  returnUrl: string;
 }
 
 export type AuthOutcome =
@@ -49,7 +51,8 @@ export type AuthOutcome =
   | ProviderRedirect
   | ProviderLinksRead
   | DeviceAuthorizationStarted
-  | DeviceAuthorizationView;
+  | DeviceAuthorizationView
+  | AppCodeIssued;
 
 export const AuthPurpose = {
   none: 0,
@@ -183,6 +186,12 @@ export interface CompleteProviderSignInRequest {
   codeVerifier: string;
 }
 
+export interface CreateAppCodeRequest {
+  appId: string;
+  codeChallenge: string;
+  returnUrl: string | null;
+}
+
 export interface DeviceAuthorizationStarted {
   kind: "deviceAuthorizationStarted";
   deviceCode: string;
@@ -226,15 +235,9 @@ export interface EmailVerificationCompleted {
   redirectUrl: string | null;
 }
 
-export interface GenerateAuthCodeDTO {
+export interface ExchangeAppCodeRequest {
   appId: string;
-  codeChallenge: string;
-  returnUrl: string | null;
-}
-
-export interface GenerateExternalTokenWithAppIdOnlyDTO {
-  authCode: string;
-  appId: string;
+  code: string;
   codeVerifier: string;
 }
 
@@ -243,13 +246,6 @@ export interface ManualPasswordResetIssued {
   grant: string;
   maskedTarget: string;
   expiresAt: string;
-}
-
-export interface Message {
-  title: string;
-  body: string | null;
-  for: string | null;
-  subMessages: Message[] | null;
 }
 
 export interface MfaChanged {
@@ -334,10 +330,6 @@ export interface RecoverMfaRequest {
   codeChallenge: string;
 }
 
-export interface RefreshDTO {
-  refreshToken: string;
-}
-
 export interface RenewSessionRequest {
   refreshToken: string;
 }
@@ -366,12 +358,6 @@ export interface SecurityLinkOpened {
 export interface SessionIssued {
   kind: "session";
   session: TokenDTO;
-}
-
-export interface ShiftEntityResponse<T> {
-  entity: T | null;
-  message: Message | null;
-  additional: Record<string, unknown> | null;
 }
 
 export interface ShiftFileDTO {
@@ -432,6 +418,8 @@ export const IdentityV2Routes = {
   login: "login",
   loginMfa: "login/mfa",
   refresh: "refresh",
+  appCode: "app-code",
+  appCodeToken: "app-code/token",
   adminConfirmation: "admin-confirmation",
   adminConfirmationPassword: "admin-confirmation/password",
   adminConfirmationMfa: "admin-confirmation/mfa",

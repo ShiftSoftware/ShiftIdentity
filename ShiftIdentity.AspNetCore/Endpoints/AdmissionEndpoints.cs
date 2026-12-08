@@ -83,7 +83,21 @@ internal static class AdmissionEndpoints
             Result(await AuthService.CompleteLoginMfaAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
             .RequireAuthorization("IdentityLoginContinuation");
         group.MapPost("/refresh", async (RenewSessionRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AuthService.RenewSessionAsync(services, request, ct)));
+            Result(await AuthService.RenewSignedSessionAsync(services, request, ct)));
+        // The redirect sign-in. Identity's page creates a one-time code for an app with Identity's own access token,
+        // and the app exchanges the code for a session of its own. v2/refresh renews that session.
+        group.MapPost("/app-code", async (
+            CreateAppCodeRequest request,
+            HttpContext context,
+            IdentityAdmissionServices services,
+            CancellationToken ct) =>
+            Result(await AuthService.CreateAppCodeAsync(
+                services,
+                context.Request.Headers.Authorization.ToString(),
+                request,
+                ct)));
+        group.MapPost("/app-code/token", async (ExchangeAppCodeRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
+            Result(await AuthService.ExchangeAppCodeAsync(services, request, ct)));
         group.MapPost("/admin-confirmation", async (StartPasswordChangeRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.BeginAdministratorConfirmationAsync(services, context.Request.Headers.Authorization.ToString(), request, ct)));
         group.MapPost("/admin-confirmation/password", async (AdministratorPasswordProofRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>

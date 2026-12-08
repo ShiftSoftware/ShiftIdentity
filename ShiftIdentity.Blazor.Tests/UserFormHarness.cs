@@ -19,31 +19,28 @@ namespace ShiftIdentity.Blazor.Tests;
 
 /// <summary>
 /// Renders the production User form against a scripted HTTP transport: an operator with Users read/write, the real
-/// ShiftEntityForm save path, and empty OData pages for the action tree and the autocompletes. With
-/// <c>staged</c> the form runs under the identity authority, which shows the device sign-in group. A test can give the
-/// operator another <c>accessTree</c> and register more <c>actionTrees</c>.
+/// ShiftEntityForm save path, and empty OData pages for the action tree and the autocompletes. The form runs under the
+/// identity authority, which shows the device sign-in group. A test can give the operator another <c>accessTree</c>
+/// and register more <c>actionTrees</c>.
 /// </summary>
 internal static class UserFormHarness
 {
     private const string OperatorAccessTree = "{\"ShiftIdentityActions\":{\"Users\":[\"r\",\"w\"]}}";
 
-    public static BunitContext Create(out UserFormTransport transport, bool staged = false, string accessTree = OperatorAccessTree, params Type[] actionTrees) =>
-        Create(out transport, out _, staged, accessTree, actionTrees);
+    public static BunitContext Create(out UserFormTransport transport, string accessTree = OperatorAccessTree, params Type[] actionTrees) =>
+        Create(out transport, out _, accessTree, actionTrees);
 
     /// <summary>As above, and hands back the authorization, so a test can change the operator's claims after rendering.</summary>
-    public static BunitContext Create(out UserFormTransport transport, out BunitAuthorizationContext authorization, bool staged = false, string accessTree = OperatorAccessTree, params Type[] actionTrees)
+    public static BunitContext Create(out UserFormTransport transport, out BunitAuthorizationContext authorization, string accessTree = OperatorAccessTree, params Type[] actionTrees)
     {
         var context = new BunitContext();
         transport = new();
         context.Services.AddSingleton(new HttpClient(transport) { BaseAddress = new Uri("https://identity.invalid/") });
         context.Services.AddShiftBlazor(o => o.ShiftConfiguration = c => c.BaseAddress = "https://identity.invalid/");
-        if (staged)
-        {
-            // The view-mode security panels read through the staged client. The session holds no token, so they send nothing.
-            context.Services.AddSingleton(new RecordingStore().Session);
-            context.Services.AddSingleton(new StagedAuthorityHttpClient(transport) { BaseAddress = new Uri("https://identity.invalid/") });
-        }
-        context.Services.AddShiftIdentityDashboardBlazor(o => o.StagedAuthority = staged);
+        // The view-mode security panels read through the v2 client. The session holds no token, so they send nothing.
+        context.Services.AddSingleton(new RecordingStore().Session);
+        context.Services.AddSingleton(new StagedAuthorityHttpClient(transport) { BaseAddress = new Uri("https://identity.invalid/") });
+        context.Services.AddShiftIdentityDashboardBlazor(_ => { });
         context.Services.AddTransient(sp => new ShiftIdentityLocalizer(sp, typeof(ShiftSoftwareLocalization.Identity.Resource)));
         var auth = authorization = context.AddAuthorization(); auth.SetAuthorized("synthetic");
         auth.SetClaims(new Claim(TypeAuthClaimTypes.AccessTree, accessTree));

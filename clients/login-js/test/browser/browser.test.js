@@ -86,7 +86,7 @@ test('sign-in through Identity\'s page comes back signed in', async () => {
   assert.equal((await result(page)).kind, 'signedIn');
   assert.equal((await user(page)).username, USERNAME);
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('loginjs-playground.session')));
-  assert.equal(stored.source, 'app');
+  assert.equal(stored.source, 'v2');
   assert.equal(await page.evaluate(() => localStorage.getItem('loginjs-playground.session.redirect')), null);
   await context.close();
 });

@@ -129,7 +129,8 @@ jsDelivr needs no setup: every npm version is at `https://cdn.jsdelivr.net/npm/@
 
 ## Limits of the current server
 
-- Sessions from the page flow renew through the legacy `api/Auth/Refresh`, because `v2/refresh` refuses them.
+- The page flow needs a ShiftIdentity host with the v2 app-code addresses (`v2/app-code` and `v2/app-code/token`).
+  An older host answers `404`, and the page flow is refused.
 - There is no sign-out route, so `signOut()` clears this device only.
 - Microsoft and Google sign-in work through the page flow only.
 

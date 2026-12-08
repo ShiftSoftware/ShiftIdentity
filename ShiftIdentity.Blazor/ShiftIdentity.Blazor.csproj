@@ -43,5 +43,6 @@
 	<ItemGroup>
 		<ProjectReference Include="..\ShiftIdentity.Core\ShiftIdentity.Core.csproj" />
 		<InternalsVisibleTo Include="ShiftSoftware.ShiftIdentity.Dashboard.Blazor" />
+		<InternalsVisibleTo Include="ShiftIdentity.Blazor.Tests" />
 	</ItemGroup>
 </Project>

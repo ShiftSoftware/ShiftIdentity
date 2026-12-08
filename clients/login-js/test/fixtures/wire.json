@@ -292,6 +292,18 @@
         "expiresAt": "2026-10-08T10:05:00+00:00"
       }
     },
+    "appCode": {
+      "status": 200,
+      "body": {
+        "kind": "appCode",
+        "code": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "expiresAt": "2026-10-08T10:05:00+00:00",
+        "appId": "demo-app",
+        "appDisplayName": "Demo App",
+        "redirectUri": "https://app.example.test",
+        "returnUrl": "orders"
+      }
+    },
     "providers": {
       "status": 200,
       "body": {
@@ -300,66 +312,6 @@
         "microsoftDomains": [
           "example.test"
         ]
-      }
-    },
-    "legacyToken": {
-      "status": 200,
-      "body": {
-        "entity": {
-          "token": "eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIiwiZXhwIjo0MDAwMDAwMDAwfQ.signature",
-          "tokenLifeTimeInSeconds": 900,
-          "refreshToken": "refresh-app",
-          "refreshTokenLifeTimeInSeconds": 2592000,
-          "flow": 0,
-          "userData": {
-            "id": "x8Kq2",
-            "username": "jane",
-            "fullName": "Jane Doe",
-            "emails": [
-              {
-                "email": "jane@example.test",
-                "isVerified": true
-              }
-            ],
-            "phones": [
-              {
-                "phone": "+9647700000000",
-                "isVerified": false
-              }
-            ],
-            "userSignature": null,
-            "companyType": null
-          }
-        },
-        "message": null,
-        "additional": null
-      }
-    },
-    "legacyRefused": {
-      "status": 400,
-      "body": {
-        "entity": null,
-        "message": {
-          "title": null,
-          "body": "Failed to generate the token",
-          "for": null,
-          "subMessages": null
-        },
-        "additional": null
-      }
-    },
-    "appCode": {
-      "status": 200,
-      "body": {
-        "entity": {
-          "code": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
-          "appDisplayName": "Demo App",
-          "appId": "demo-app",
-          "redirectUri": "https://app.example.test",
-          "returnUrl": "orders"
-        },
-        "message": null,
-        "additional": null
       }
     }
   },
@@ -655,6 +607,18 @@
         "ExpiresAt": "2026-10-08T10:05:00+00:00"
       }
     },
+    "appCode": {
+      "status": 200,
+      "body": {
+        "kind": "appCode",
+        "Code": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+        "ExpiresAt": "2026-10-08T10:05:00+00:00",
+        "AppId": "demo-app",
+        "AppDisplayName": "Demo App",
+        "RedirectUri": "https://app.example.test",
+        "ReturnUrl": "orders"
+      }
+    },
     "providers": {
       "status": 200,
       "body": {
@@ -663,66 +627,6 @@
         "MicrosoftDomains": [
           "example.test"
         ]
-      }
-    },
-    "legacyToken": {
-      "status": 200,
-      "body": {
-        "Entity": {
-          "Token": "eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIiwiZXhwIjo0MDAwMDAwMDAwfQ.signature",
-          "TokenLifeTimeInSeconds": 900,
-          "RefreshToken": "refresh-app",
-          "RefreshTokenLifeTimeInSeconds": 2592000,
-          "Flow": 0,
-          "UserData": {
-            "ID": "x8Kq2",
-            "Username": "jane",
-            "FullName": "Jane Doe",
-            "Emails": [
-              {
-                "Email": "jane@example.test",
-                "IsVerified": true
-              }
-            ],
-            "Phones": [
-              {
-                "Phone": "+9647700000000",
-                "IsVerified": false
-              }
-            ],
-            "UserSignature": null,
-            "CompanyType": null
-          }
-        },
-        "Message": null,
-        "Additional": null
-      }
-    },
-    "legacyRefused": {
-      "status": 400,
-      "body": {
-        "Entity": null,
-        "Message": {
-          "Title": null,
-          "Body": "Failed to generate the token",
-          "For": null,
-          "SubMessages": null
-        },
-        "Additional": null
-      }
-    },
-    "appCode": {
-      "status": 200,
-      "body": {
-        "Entity": {
-          "Code": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
-          "AppDisplayName": "Demo App",
-          "AppId": "demo-app",
-          "RedirectUri": "https://app.example.test",
-          "ReturnUrl": "orders"
-        },
-        "Message": null,
-        "Additional": null
       }
     }
   }

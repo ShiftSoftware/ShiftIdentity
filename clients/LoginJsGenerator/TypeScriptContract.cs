@@ -3,11 +3,8 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using ShiftSoftware.ShiftEntity.Model;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.DTOs;
-using ShiftSoftware.ShiftIdentity.Core.DTOs.Auth;
-using ShiftSoftware.ShiftIdentity.Core.Models;
 
 static class TypeScriptContract
 {
@@ -18,8 +15,7 @@ static class TypeScriptContract
         typeof(PasswordChangeProofRequest), typeof(CompletePasswordChangeRequest), typeof(CancelOperationRequest), typeof(RecoverMfaRequest),
         typeof(RequestSecurityEmail), typeof(OpenSecurityLinkRequest), typeof(CompletePasswordResetRequest), typeof(CompleteEmailVerificationRequest),
         typeof(StartProviderSignInRequest), typeof(CompleteProviderSignInRequest), typeof(ApproveDeviceRequest), typeof(DeviceUserCodeRequest),
-        typeof(TokenDTO), typeof(RefreshDTO), typeof(GenerateAuthCodeDTO), typeof(AuthCodeModel), typeof(GenerateExternalTokenWithAppIdOnlyDTO),
-        typeof(ShiftEntityResponse<>)
+        typeof(CreateAppCodeRequest), typeof(ExchangeAppCodeRequest), typeof(TokenDTO)
     ];
 
     public static string Generate(EndpointSource endpoints)

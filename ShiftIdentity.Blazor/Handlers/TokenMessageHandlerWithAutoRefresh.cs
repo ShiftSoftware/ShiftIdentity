@@ -11,14 +11,13 @@ public class TokenMessageHandlerWithAutoRefresh : DelegatingHandler
     private readonly MessageService msg;
     private readonly AdministratorActionContinuation? administratorActions;
 
-    // On a dead-session 401 (the refresh token was rejected upstream, so an empty bearer went out) we remove
-    // the stored token and show this banner. Removing it is essential, not optional: while the dead token
-    // lingers, the sync GetToken() used for auth state does no expiry check, so the app still believes the
-    // user is signed in — every request 401s AND the login page bounces them back to "/" as already-authed,
-    // a deadlock where they can neither use the app nor sign in. Removal does NOT redirect this tab (auth
-    // state isn't re-notified, so an in-progress form / filtered list survives); it only lets a fresh load —
-    // the banner's "another tab" link — reach login. The success branch clears the banner once a session
-    // returns (e.g. after they sign in on the other tab).
+    // On a dead-session 401 (the session could not be renewed, so an empty bearer went out) we remove the stored
+    // token and show this banner. Removing it is essential, not optional: while a dead token lingers, the app
+    // believes the user is signed in, every request 401s, and the login page sends them back to "/" as signed in,
+    // so they can neither use the app nor sign in. Removal tells the app's authentication state, so an app that
+    // guards its pages shows its sign-in page. The success branch clears the banner once a session returns (for
+    // example after they sign in on another tab). A renewal that got no answer from the Identity host is different: the
+    // session is still good, so the request fails before it is sent (see BearerOf) and nothing is removed.
     private const string SessionExpiredMessage = "Your session has expired. Please login again (in another tab). ";
     private const string SessionExpiredLinkText = "Login another tab";
 
@@ -34,7 +33,7 @@ public class TokenMessageHandlerWithAutoRefresh : DelegatingHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var token = (await tokenStore.GetTokenAsync())?.Token ?? "";
+        var token = BearerOf(await tokenStore.ReadAsync());
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         var result = administratorActions is null
@@ -54,7 +53,7 @@ public class TokenMessageHandlerWithAutoRefresh : DelegatingHandler
 
     protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var token = tokenStore.GetTokenAsync().Result?.Token ?? "";
+        var token = BearerOf(tokenStore.ReadAsync().GetAwaiter().GetResult());
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         var result = base.Send(CloneRequestIfNeededAsync(request).GetAwaiter().GetResult(), cancellationToken);
@@ -68,6 +67,20 @@ public class TokenMessageHandlerWithAutoRefresh : DelegatingHandler
         }
 
         return result;
+    }
+
+    // The session could not be renewed now (the Identity host gave no answer, or other apps saved a new session during
+    // both renewals), and the access token has run out. The session stays, and a later request renews it. This request
+    // fails the way a network failure does: without a token it would only get a 401, and that 401 would remove a
+    // session that is still good.
+    private static string BearerOf(IdentitySession.SessionRead read)
+    {
+        if (read.Token is null && read.Unavailable)
+        {
+            throw new HttpRequestException("The session could not be renewed now. The session is kept. Try again.");
+        }
+
+        return read.Token?.Token ?? "";
     }
 
     private async Task<HttpRequestMessage> CloneRequestIfNeededAsync(HttpRequestMessage request)
