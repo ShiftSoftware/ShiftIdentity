@@ -1,17 +1,18 @@
 # Login JS
 
 Sign-in for ShiftIdentity from any JavaScript app: read the signed-in user, sign in (headless or through Identity's
-login page), sign out, listen for user changes, and get a fresh access token. It ships on npm as `shift-login-js`, and
-jsDelivr serves it from there. The API is documented in `docs/index.html`; open it in a browser.
+login page), sign out, listen for user changes, and get a fresh access token. It ships on npm as
+`@shift-software/login-js` (0.2.0 and earlier as `shift-login-js`), and jsDelivr serves it from there. The API is
+documented in `docs/index.html`; open it in a browser.
 
 TypeScript, built to ES modules with type declarations (`npm run build` writes `dist/`). No runtime dependencies.
 
 ```sh
-npm install shift-login-js
+npm install @shift-software/login-js
 ```
 
 ```js
-import LoginJS from 'shift-login-js';
+import LoginJS from '@shift-software/login-js';
 
 const auth = LoginJS.create({ identityUrl: 'https://identity.example.com', appId: 'my-app' });
 auth.onUserChange((user) => render(user));
@@ -22,20 +23,20 @@ Without a bundler, import it from jsDelivr. `@latest` always serves the newest r
 
 ```html
 <script type="module">
-  import LoginJS from 'https://cdn.jsdelivr.net/npm/shift-login-js@latest/dist/index.js';
+  import LoginJS from 'https://cdn.jsdelivr.net/npm/@shift-software/login-js@latest/dist/index.js';
 </script>
 ```
 
 ## Auth pages
 
-`shift-login-js/auth-pages` runs ShiftIdentity's auth pages (sign-in with every step it can ask for, app consent,
+`@shift-software/login-js/auth-pages` runs ShiftIdentity's auth pages (sign-in with every step it can ask for, app consent,
 device sign-in, password reset and email verification) on plain HTML. ShiftIdentity ships the default page; a host can
 restyle it with CSS or use its own markup. The script finds the page's parts by `data-screen`, `data-form`,
 `data-part` and `data-action`, switches screens by class, and leaves all motion to the CSS.
 
 ```html
 <script type="module">
-  import { mountAuthPages } from 'https://cdn.jsdelivr.net/npm/shift-login-js@latest/dist/auth-pages/index.js';
+  import { mountAuthPages } from 'https://cdn.jsdelivr.net/npm/@shift-software/login-js@latest/dist/auth-pages/index.js';
   mountAuthPages();
 </script>
 ```
@@ -102,11 +103,11 @@ The MFA, lockout and forced-password-change cases change SuperUser in that datab
 2. Tag that commit `login-js-release-<version>` (for example `login-js-release-0.2.0`) and push the tag.
 3. The pipeline checks the tag matches the version, runs `npm test`, builds, and publishes with the `NPM` service
    connection. npm stages the publish: nothing is released yet.
-4. On npmjs.com, a maintainer of `shift-login-js` approves the staged release. Only then is the version installable.
+4. On npmjs.com, a maintainer of `@shift-software/login-js` approves the staged release. Only then is the version installable.
 5. Run `npm run purge` so jsDelivr drops its cached `@latest` files. The pipeline also purges, but that runs before
    the approval.
 
-jsDelivr needs no setup: every npm version is at `https://cdn.jsdelivr.net/npm/shift-login-js@<version>/`.
+jsDelivr needs no setup: every npm version is at `https://cdn.jsdelivr.net/npm/@shift-software/login-js@<version>/`.
 
 ## Limits of the current server
 
