@@ -7,9 +7,9 @@ namespace ShiftIdentity.Data.Tests;
 
 /// <summary>
 /// Review F16's cover: an admin covers a user when they cover each of the user's trees, as each one's assignment is
-/// checked. One tree can't hold what several grant together, so the trees aren't reduced as one: reduced as one, TCA's
-/// "System: Basic" and "Data by Branch: Self" made 194 of 277 users on the 23 October backup unchangeable by any admin,
-/// full access included.
+/// checked. One tree can't hold what several grant together, so the trees aren't reduced as one: reduced as one, the trees
+/// "System: Basic" and "Data by Branch: Self" made most of a client's users unchangeable by any admin, full access
+/// included.
 /// </summary>
 public class UserCoverTests
 {

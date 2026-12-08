@@ -97,7 +97,7 @@ public sealed class MicrosoftSignInTests
     }
 
     [Theory]
-    [InlineData("http", "tca-identity.azurewebsites.net", null, "https://tca-identity.azurewebsites.net/api/identity/v2/providers/microsoft/callback")]
+    [InlineData("http", "identity-host.azurewebsites.net", null, "https://identity-host.azurewebsites.net/api/identity/v2/providers/microsoft/callback")]
     [InlineData("http", "localhost", 5223, "http://localhost:5223/api/identity/v2/providers/microsoft/callback")]
     [InlineData("https", "identity.example.invalid", 443, "https://identity.example.invalid/api/identity/v2/providers/microsoft/callback")]
     public void Callback_is_https_except_on_loopback(string scheme, string host, int? port, string expected)

@@ -608,7 +608,7 @@ public sealed class SelfServiceSecuritySqlTests(SqlIdentityFixture fixture) : IC
         new ShiftSoftware.ShiftEntity.Core.HashIdService(Microsoft.Extensions.Options.Options.Create(new ShiftSoftware.ShiftEntity.Core.ShiftEntityOptions()))
             .Encode<UserDTO>(id);
 
-    // The TIQ mobile contract: the opt-in password-only issuer refuses an account with an authenticator or recovery.
+    // A mobile app's contract: the opt-in password-only issuer refuses an account with an authenticator or recovery.
     private async Task<LoginResultEnum> MobileLoginAsync()
     {
         using var mobile = new ConfiguredIdentityHttpHost<IdentityTestDbContext>(fixture, c => c.Security.PasswordOnly = true, enabled: false);

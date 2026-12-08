@@ -9,7 +9,7 @@ namespace ShiftIdentity.Blazor.Tests;
 /// <summary>
 /// Effective Permissions shows a user's trees together, read-only, as TypeAuth decides with them. They aren't merged
 /// into one tree first: one tree can't hold a wildcard on a dynamic action and rows beyond it, and the merged tree showed
-/// TCA's users without the self row's Delete that "Data by Branch: Self" gives them next to "System: Basic".
+/// a client's users without the self row's Delete that "Data by Branch: Self" gives them next to "System: Basic".
 /// </summary>
 [Trait("Category", "Ui"), Collection("User form")]
 public sealed class ActionTreeEffectivePermissionsTests
