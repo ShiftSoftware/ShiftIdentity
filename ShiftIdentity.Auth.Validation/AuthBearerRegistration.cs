@@ -40,6 +40,7 @@ public static class AuthBearerRegistration
 
         var options = new AuthTokenValidationOptions();
         configure(options);
+
         // Built now, so a missing issuer or a malformed key stops the host at startup, not at the first request.
         var parameters = AuthTokenValidation.CreateParameters(options);
 

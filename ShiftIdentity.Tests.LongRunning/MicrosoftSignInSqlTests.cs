@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftIdentity.Tests.Infrastructure;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;

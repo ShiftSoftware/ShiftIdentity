@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
@@ -33,7 +34,7 @@ internal sealed record IdentityAdmissionServices(
     /// <summary>Device sign-in, when the host configured device clients; null otherwise.</summary>
     internal DeviceGrantOptions? Device { get; init; }
     /// <summary>The trusted Microsoft tenants and the email domains held to them; none unless configured.</summary>
-    internal TrustedTenants TrustedTenants { get; init; } = TrustedTenants.None;
+    internal TrustedMicrosoftTenants TrustedTenants { get; init; } = TrustedMicrosoftTenants.None;
     /// <summary>The provider's sign-in when the host turned it on; null otherwise.</summary>
     internal ProviderSignIn? Provider(Core.Authentication.SignInProvider provider) => provider switch
     {

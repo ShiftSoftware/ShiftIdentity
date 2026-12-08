@@ -16,14 +16,22 @@ internal static class AccessSigningKeys
     /// <exception cref="InvalidOperationException">A key is missing or malformed.</exception>
     internal static SigningKeyRing For(string privateKeyBase64, IEnumerable<string>? acceptedPublicKeysBase64)
     {
-        var accepted = acceptedPublicKeysBase64?.Where(k => !string.IsNullOrWhiteSpace(k)).Select(k => k.Trim()).ToArray() ?? [];
+        var accepted = acceptedPublicKeysBase64?
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Select(k => k.Trim())
+            .ToArray() ?? [];
+
         // Keyed by a hash, so the dictionary holds no second copy of the private key's text.
-        var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(privateKeyBase64 + "\n" + string.Join("\n", accepted))));
+        var keySet = privateKeyBase64 + "\n" + string.Join("\n", accepted);
+        var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(keySet)));
+
         return Rings.GetOrAdd(id, _ =>
         {
             var options = new SigningKeyRingOptions { PrivateKeyBase64 = privateKeyBase64 };
+
             foreach (var key in accepted)
                 options.AcceptedPublicKeysBase64.Add(key);
+
             return new SigningKeyRing(options);
         });
     }

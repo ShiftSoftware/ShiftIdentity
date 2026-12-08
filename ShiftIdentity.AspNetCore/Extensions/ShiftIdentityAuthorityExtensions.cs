@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -31,12 +32,25 @@ namespace Microsoft.Extensions.DependencyInjection
             services.TryAddSingleton(configuration);
             services.TryAddScoped<ISecurityEmailSink, HostSecurityEmailSink>();
             services.AddScoped<IIdentitySecurityStore, SqlIdentitySecurityStore>();
+
             if (registration.MicrosoftReady(configuration.Authority.Microsoft) && configuration.Authority.Microsoft is { } microsoft)
-                services.AddSingleton(new MicrosoftSignIn(microsoft, configuration.FrontEndUrl,
-                    new MicrosoftTokenClient(microsoft, new HttpClient { Timeout = TimeSpan.FromSeconds(10) })));
+            {
+                var tokens = new MicrosoftTokenClient(
+                    new(microsoft.ClientId!, microsoft.ClientSecret!),
+                    new HttpClient { Timeout = TimeSpan.FromSeconds(10) });
+
+                services.AddSingleton(new MicrosoftSignIn(microsoft, configuration.FrontEndUrl, tokens));
+            }
+
             if (registration.GoogleReady(configuration.Authority.Google) && configuration.Authority.Google is { } google)
-                services.AddSingleton(new GoogleSignIn(google, configuration.FrontEndUrl,
-                    new GoogleTokenClient(google, new HttpClient { Timeout = TimeSpan.FromSeconds(10) })));
+            {
+                var tokens = new GoogleTokenClient(
+                    new(google.ClientId!, google.ClientSecret!),
+                    new HttpClient { Timeout = TimeSpan.FromSeconds(10) });
+
+                services.AddSingleton(new GoogleSignIn(google, configuration.FrontEndUrl, tokens));
+            }
+
             services.AddScoped(sp =>
             {
                 var current = sp.GetRequiredService<IdentityAuthorityRegistration>();

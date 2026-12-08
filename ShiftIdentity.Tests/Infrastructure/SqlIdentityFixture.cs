@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -60,7 +61,7 @@ public class SqlIdentityFixture : IAsyncLifetime
     /// <summary>Device sign-in for request hosts built while it is set; <see cref="ResetAsync"/> clears it.</summary>
     internal DeviceGrantOptions? Device { get; set; }
     /// <summary>Trusted Microsoft tenants for hosts built while they are set; <see cref="ResetAsync"/> clears them.</summary>
-    internal TrustedTenants TrustedTenants { get; set; } = TrustedTenants.None;
+    internal TrustedMicrosoftTenants TrustedTenants { get; set; } = TrustedMicrosoftTenants.None;
     /// <summary>
     /// The test budgets. Every ordinary public request sleeps until the sum of the three has elapsed (the response
     /// floor), so the sender wait stays short: the local inbox answers synchronously, and the padding is dropped.
@@ -273,8 +274,8 @@ public class SqlIdentityFixture : IAsyncLifetime
         await using var db = CreateContext();
         EmailSink = new LocalSecurityInbox(Clock);
         DeliveryLimits = TestDeliveryLimits;
-        Microsoft = null; Google = null; Device = null; TrustedTenants = TrustedTenants.None;
-        await db.Set<UserProviderLink>().ExecuteDeleteAsync();
+        Microsoft = null; Google = null; Device = null; TrustedTenants = TrustedMicrosoftTenants.None;
+        await db.Set<AuthProviderLink>().ExecuteDeleteAsync();
         await db.Set<AuthThrottleBucket>().ExecuteDeleteAsync();
         await db.Set<DeviceAuthorization>().ExecuteDeleteAsync();
         await db.Set<AuthenticationOperation>().ExecuteDeleteAsync();

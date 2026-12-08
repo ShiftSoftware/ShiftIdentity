@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;
@@ -117,7 +118,7 @@ internal static class AdmissionRules
     /// administrator (the protected account the host seeds) is never held to one, so emergency access never depends on
     /// Microsoft or on its email.
     /// </summary>
-    internal static TrustedTenant? RequiredTenant(IdentityAdmissionServices services, Data.Entities.User user) =>
+    internal static TrustedMicrosoftTenant? RequiredTenant(IdentityAdmissionServices services, Data.Entities.User user) =>
         user.IsProtected ? null : services.TrustedTenants.ForEmail(user.Email);
 
     /// <summary>
@@ -135,7 +136,7 @@ internal static class AdmissionRules
 
     /// <summary>A Microsoft proof from a trusted tenant that enforces its own MFA: never asked for the Shift authenticator.</summary>
     internal static bool TenantSkipsShiftMfa(IdentityAdmissionServices services, Core.Authentication.SignInProvider? provider, string? tenant) =>
-        provider == Core.Authentication.SignInProvider.Microsoft && services.TrustedTenants.Find(tenant) is { SkipShiftMfa: true };
+        provider == Core.Authentication.SignInProvider.Microsoft && services.TrustedTenants.Find(tenant) is { SkipMfa: true };
 
     /// <summary>A provider session ends when the host turns that provider off.</summary>
     internal static AuthenticationRefused? ProviderRefusal(IdentityAdmissionServices services, Core.Authentication.SignInProvider? provider) =>

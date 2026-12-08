@@ -38,26 +38,35 @@ public sealed class SigningKeyRing
         ArgumentNullException.ThrowIfNull(options);
 
         using var rsa = RSA.Create();
+
         try
         {
             privateKey = Convert.FromBase64String(options.PrivateKeyBase64 ?? "");
             rsa.ImportRSAPrivateKey(privateKey, out _);
         }
-        catch (FormatException e)
-        { throw new InvalidOperationException("The signing key is not a Base64 PKCS#1 RSA private key.", e); }
-        catch (CryptographicException e)
-        { throw new InvalidOperationException("The signing key is not a Base64 PKCS#1 RSA private key.", e); }
+        catch (Exception e) when (e is FormatException or CryptographicException)
+        {
+            throw new InvalidOperationException("The signing key is not a Base64 PKCS#1 RSA private key.", e);
+        }
 
         CurrentKeyId = AuthSigningKeys.KeyIdOf(rsa);
 
         var publicKeys = new List<string> { Convert.ToBase64String(rsa.ExportRSAPublicKey()) };
         var keyIds = new HashSet<string>(StringComparer.Ordinal) { CurrentKeyId };
+
         for (var i = 0; i < options.AcceptedPublicKeysBase64.Count; i++)
         {
             string keyId;
-            try { keyId = AuthSigningKeys.FromPublicKey(options.AcceptedPublicKeysBase64[i]).KeyId; }
+
+            try
+            {
+                keyId = AuthSigningKeys.FromPublicKey(options.AcceptedPublicKeysBase64[i]).KeyId;
+            }
             catch (ArgumentException e)
-            { throw new InvalidOperationException($"Accepted public key {i + 1} of {options.AcceptedPublicKeysBase64.Count} is not a Base64 PKCS#1 RSA public key.", e); }
+            {
+                throw new InvalidOperationException(
+                    $"Accepted public key {i + 1} of {options.AcceptedPublicKeysBase64.Count} is not a Base64 PKCS#1 RSA public key.", e);
+            }
 
             if (keyIds.Add(keyId))
                 publicKeys.Add(options.AcceptedPublicKeysBase64[i].Trim());
@@ -88,6 +97,7 @@ public sealed class SigningKeyRing
     {
         using var rsa = RSA.Create();
         rsa.ImportRSAPrivateKey(privateKey, out _);
+
         var key = new RsaSecurityKey(rsa)
         {
             KeyId = CurrentKeyId,
@@ -103,9 +113,15 @@ public sealed class SigningKeyRing
     /// <summary>The validation options that accept every token this ring signs or still accepts.</summary>
     public AuthTokenValidationOptions CreateValidationOptions(string issuer, string? audience = null)
     {
-        var options = new AuthTokenValidationOptions { Issuer = issuer, Audience = audience };
+        var options = new AuthTokenValidationOptions
+        {
+            Issuer = issuer,
+            Audience = audience,
+        };
+
         foreach (var key in PublicKeysBase64)
             options.PublicKeysBase64.Add(key);
+
         return options;
     }
 }

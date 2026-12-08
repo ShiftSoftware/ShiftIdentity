@@ -18,7 +18,10 @@ public static class AuthThrottleKeys
     {
         ArgumentException.ThrowIfNullOrEmpty(scope);
         ArgumentNullException.ThrowIfNull(value);
-        if (secret.IsEmpty) throw new ArgumentException("The secret is empty.", nameof(secret));
+
+        if (secret.IsEmpty)
+            throw new ArgumentException("The secret is empty.", nameof(secret));
+
         return Convert.ToHexString(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(scope + ":" + value)));
     }
 }

@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
@@ -62,9 +63,9 @@ public abstract class ProviderSignInSqlTests(SqlIdentityFixture fixture) : IAsyn
         Assert.Contains(new JwtSecurityTokenHandler().ReadJwtToken(renewed.Session.Token).Claims, x => x.Type == "shift_route" && x.Value == Name);
 
         await using var db = Fixture.CreateContext();
-        var link = await db.Set<UserProviderLink>().SingleAsync();
-        Assert.Equal((Provider, Fixture.UserID, DefaultIdentity.Directory, DefaultIdentity.Subject, Email.ToUpperInvariant(), DefaultIdentity.PersonalAccount),
-            (link.Provider, link.UserID, link.TenantID, link.ObjectID, link.EmailLookupKey, link.PersonalAccount));
+        var link = await db.Set<AuthProviderLink>().SingleAsync();
+        Assert.Equal(((AuthProvider)Provider, Fixture.UserID, DefaultIdentity.Directory, DefaultIdentity.Subject, Email.ToUpperInvariant(), DefaultIdentity.PersonalAccount),
+            (link.Provider, link.AccountID, link.TenantID, link.ObjectID, link.EmailLookupKey, link.PersonalAccount));
         var user = await db.Users.SingleAsync(x => x.ID == Fixture.UserID);
         Assert.True(user.EmailVerified);
         var security = await db.Set<UserSecurityState>().SingleAsync(x => x.UserID == Fixture.UserID);
@@ -95,7 +96,7 @@ public abstract class ProviderSignInSqlTests(SqlIdentityFixture fixture) : IAsyn
         Tokens.Identity = Tokens.Identity! with { Email = "renamed@example.invalid" };
         Assert.IsType<SessionIssued>(await SignInAsync(host));
         await using var db = Fixture.CreateContext();
-        Assert.Single(await db.Set<UserProviderLink>().ToListAsync());
+        Assert.Single(await db.Set<AuthProviderLink>().ToListAsync());
         Assert.Single(((LocalSecurityInbox)Fixture.EmailSink!).Messages);
     }
 
@@ -108,7 +109,7 @@ public abstract class ProviderSignInSqlTests(SqlIdentityFixture fixture) : IAsyn
         Tokens.Identity = Tokens.Identity with { Email = Email, EmailVerified = false };
         Assert.Equal("ProviderEmailUnverified", await SignInErrorAsync(host));
         await using var db = Fixture.CreateContext();
-        Assert.Empty(await db.Set<UserProviderLink>().ToListAsync());
+        Assert.Empty(await db.Set<AuthProviderLink>().ToListAsync());
         Assert.False((await db.Users.SingleAsync(x => x.ID == Fixture.UserID)).EmailVerified);
     }
 

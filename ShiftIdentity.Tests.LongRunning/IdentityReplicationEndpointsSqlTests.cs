@@ -134,7 +134,7 @@ public class IdentityReplicationEndpointsSqlTests
         Assert.Equal(HttpStatusCode.Forbidden, (await host.PostAsync("access-trees", UsersWriter)).Status);
     }
 
-    // TCA Identity replicates the organization only.
+    // A host that replicates the organization only.
     [Fact]
     public async Task A_host_that_does_not_replicate_users_has_no_user_endpoints_and_all_leaves_them_out()
     {

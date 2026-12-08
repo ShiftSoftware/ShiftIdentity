@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
 
@@ -80,13 +81,13 @@ public interface IIdentitySecurityStore
     Task<long?> FindProviderUserAsync(SignInProvider provider, string tenantID, string objectID, string? emailLookupKey,
         CancellationToken cancellationToken);
     /// <summary>The provider identity's link, locked for change. Call only inside admission.</summary>
-    Task<UserProviderLink?> ReadProviderLinkAsync(SignInProvider provider, string tenantID, string objectID, CancellationToken cancellationToken);
+    Task<AuthProviderLink?> ReadProviderLinkAsync(SignInProvider provider, string tenantID, string objectID, CancellationToken cancellationToken);
     /// <summary>Adds a link in the open admission; the transition's commit writes it.</summary>
-    void AddProviderLink(UserProviderLink link);
+    void AddProviderLink(AuthProviderLink link);
     /// <summary>Removes a link in the open admission; the transition's commit writes it.</summary>
-    void RemoveProviderLink(UserProviderLink link);
+    void RemoveProviderLink(AuthProviderLink link);
     /// <summary>An account's provider links, for display.</summary>
-    Task<IReadOnlyList<UserProviderLink>> ReadProviderLinksAsync(long userID, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AuthProviderLink>> ReadProviderLinksAsync(long userID, CancellationToken cancellationToken);
     /// <summary>
     /// True when the bucket <paramref name="key"/> has reached <paramref name="limit"/> in its current window. A read only:
     /// unlike <see cref="ConsumeIngressAsync"/> it counts nothing, so a caller can check a failure budget before it tries.

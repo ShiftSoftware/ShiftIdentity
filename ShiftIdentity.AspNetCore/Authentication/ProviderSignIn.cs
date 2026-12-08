@@ -1,39 +1,13 @@
-using System.Net.Mail;
-using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 
 /// <summary>
-/// What a validated provider ID token says about the person: the provider's directory and its stable identifier of
-/// the person there, the email and whether the provider vouches for it, and whether the account is a personal one.
-/// It authorizes nothing by itself.
-/// </summary>
-internal sealed record ProviderIdentity(string Directory, string Subject, string? Email, bool EmailVerified, bool PersonalAccount)
-{
-    /// <summary>When the person last authenticated at the provider (<c>auth_time</c>), when the token says.</summary>
-    public DateTimeOffset? AuthenticatedAt { get; init; }
-
-    /// <summary>
-    /// A guest in the issuing directory (Microsoft: <c>idp</c> names another provider). Its session carries no tenant, so
-    /// the trusted-tenant rules never count it as that tenant's user.
-    /// </summary>
-    public bool Guest { get; init; }
-
-    /// <summary>The tenant a Microsoft session carries: the issuing tenant, unless the account is a guest there.</summary>
-    public string? SessionTenant(SignInProvider provider) => provider == SignInProvider.Microsoft && !Guest ? Directory : null;
-}
-
-/// <summary>The protocol boundary: redeems an authorization code and returns the validated identity, or null.</summary>
-internal interface IProviderTokenClient
-{
-    Task<ProviderIdentity?> RedeemAsync(string code, string codeVerifier, string redirectUri, string nonce, CancellationToken cancellationToken);
-}
-
-/// <summary>
-/// One sign-in provider for one host: its OAuth client, where the browser goes and where it comes back. Which Shift
-/// account a provider identity reaches is decided by admission, never here.
+/// One sign-in provider for one host: its OAuth client, where the browser goes and where it comes back. The protocol
+/// (authorize URLs, redeeming the code, validating the ID token) is ShiftIdentity.Auth's; this class adds the
+/// identity's routes and screens. Which Shift account a provider identity reaches is decided by admission, never here.
 /// </summary>
 internal abstract class ProviderSignIn(SignInProvider provider, string clientId, string? redirectUri, bool requireShiftMfa,
     string? frontEndUrl, IProviderTokenClient tokens)
@@ -63,11 +37,6 @@ internal abstract class ProviderSignIn(SignInProvider provider, string clientId,
     /// reuse its own session, pointed at the account's email (and, for Microsoft, its domain).
     /// </summary>
     public abstract string ConfirmationUrl(string state, string nonce, string codeChallenge, string redirectUri, string? loginHint, string? domainHint);
-
-    /// <summary><c>auth_time</c> from a validated token, or null when it is missing or malformed.</summary>
-    internal static DateTimeOffset? ReadAuthenticationTime(ClaimsIdentity claims) =>
-        long.TryParse(One(claims, "auth_time"), System.Globalization.NumberStyles.None,
-            System.Globalization.CultureInfo.InvariantCulture, out var seconds) ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
 
     /// <summary>
     /// The page an administrator confirmation's popup returns to: it tells the dashboard that opened it how the provider
@@ -101,23 +70,12 @@ internal abstract class ProviderSignIn(SignInProvider provider, string clientId,
         "google" => SignInProvider.Google,
         _ => null
     };
+}
 
-    /// <summary>The single value of a claim, or null when it is missing or repeated.</summary>
-    internal static string? One(ClaimsIdentity claims, string type) =>
-        claims.FindAll(type).Select(x => x.Value).ToArray() is [var value] ? value : null;
-
-    /// <summary>The token's email when it is a plain, well-formed address; null otherwise.</summary>
-    internal static string? ReadEmail(ClaimsIdentity claims)
-    {
-        var email = One(claims, "email")?.Trim();
-        return email is null || email.Length is 0 or > 255 || !MailAddress.TryCreate(email, out var address) || address.Address != email
-            ? null : email;
-    }
-
-    internal static bool IsTrue(string? value) => string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) || value == "1";
-
-    /// <summary>The token carries exactly one nonce, and it is the one this sign-in sent.</summary>
-    internal static bool NonceMatches(ClaimsIdentity claims, string nonce) =>
-        claims.FindAll("nonce").ToArray() is [var claim] && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
-            System.Text.Encoding.UTF8.GetBytes(claim.Value), System.Text.Encoding.UTF8.GetBytes(nonce));
+/// <summary>The identity's wire enum at the package's boundary: the two enums share their values, which the link table stores.</summary>
+internal static class ProviderIdentityExtensions
+{
+    /// <summary>The tenant a Microsoft session carries: the issuing tenant, unless the account is a guest there.</summary>
+    internal static string? SessionTenant(this ProviderIdentity identity, SignInProvider provider) =>
+        identity.SessionTenant((AuthProvider)provider);
 }

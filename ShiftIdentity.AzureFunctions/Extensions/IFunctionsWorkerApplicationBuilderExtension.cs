@@ -19,13 +19,16 @@ public static class IFunctionsWorkerApplicationBuilderExtension
     public static IFunctionsWorkerApplicationBuilder AddShiftIdentity(this IFunctionsWorkerApplicationBuilder builder, string tokenIssuer, IEnumerable<string> tokenRSAPublicKeysBase64, bool validateTokenLifeTime = true)
     {
         ArgumentNullException.ThrowIfNull(tokenRSAPublicKeysBase64);
+
         var keys = new List<SecurityKey>();
+
         foreach (var publicKey in tokenRSAPublicKeysBase64)
         {
             var rsa = RSA.Create();
             rsa.ImportRSAPublicKey(Convert.FromBase64String(publicKey), out _);
             keys.Add(new RsaSecurityKey(rsa));
         }
+
         if (keys.Count == 0)
             throw new InvalidOperationException("AddShiftIdentity needs at least one public key of the token issuer.");
 

@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
@@ -26,7 +27,7 @@ public sealed class GoogleSignInSqlTests(SqlIdentityFixture fixture) : ProviderS
 
     protected override SignInProvider Provider => SignInProvider.Google;
     // A personal Google account on an address Google does not host: Google checked it once, and that is enough (owner, 7 October 2026).
-    private protected override ProviderIdentity DefaultIdentity => new(GoogleSignIn.Issuer, Subject, "provider.person@EXAMPLE.invalid", true, true);
+    private protected override ProviderIdentity DefaultIdentity => new(GoogleLogin.Issuer, Subject, "provider.person@EXAMPLE.invalid", true, true);
 
     protected override void Enable(bool requireShiftMfa = false) => Fixture.Google = new GoogleSignIn(
         new GoogleSignInSettings { Enabled = true, ClientId = "test.apps.googleusercontent.com", ClientSecret = "test", RequireShiftMfa = requireShiftMfa },
@@ -85,7 +86,7 @@ public sealed class GoogleSignInSqlTests(SqlIdentityFixture fixture) : ProviderS
         Assert.Equal(AuthenticationFailure.ClientDenied, Assert.IsType<AuthenticationRefused>(await off.RefreshAsync(viaGoogle.Session.RefreshToken)).Code);
         // Both links stay recorded; only the host's switch decides whether Google can sign in.
         await using var db = Fixture.CreateContext();
-        Assert.Equal(2, await db.Set<UserProviderLink>().CountAsync());
+        Assert.Equal(2, await db.Set<AuthProviderLink>().CountAsync());
     }
 
     [Fact]
@@ -95,17 +96,17 @@ public sealed class GoogleSignInSqlTests(SqlIdentityFixture fixture) : ProviderS
         using var host = new IdentityHttpHost(Fixture);
         Assert.IsType<SessionIssued>(await SignInAsync(host));
         await using var db = Fixture.CreateContext();
-        var link = await db.Set<UserProviderLink>().SingleAsync();
-        Assert.Equal((SignInProvider.Google, GoogleSignIn.Issuer, 255, false), (link.Provider, link.TenantID, link.ObjectID.Length, link.PersonalAccount));
+        var link = await db.Set<AuthProviderLink>().SingleAsync();
+        Assert.Equal((AuthProvider.Google, GoogleLogin.Issuer, 255, false), (link.Provider, link.TenantID, link.ObjectID.Length, link.PersonalAccount));
     }
 
     [Fact]
     public async Task The_schema_refuses_an_unknown_provider()
     {
         await using var db = Fixture.CreateContext();
-        db.Set<UserProviderLink>().Add(new UserProviderLink
+        db.Set<AuthProviderLink>().Add(new AuthProviderLink
         {
-            ID = Guid.NewGuid(), UserID = Fixture.UserID, Provider = (SignInProvider)3, TenantID = "t", ObjectID = "o",
+            ID = Guid.NewGuid(), AccountID = Fixture.UserID, Provider = (AuthProvider)3, TenantID = "t", ObjectID = "o",
             EmailLookupKey = "K", Email = "k@example.invalid", CreatedAt = DateTimeOffset.UtcNow, LastUsedAt = DateTimeOffset.UtcNow
         });
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());

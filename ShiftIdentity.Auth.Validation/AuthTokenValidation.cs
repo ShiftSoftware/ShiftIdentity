@@ -30,18 +30,28 @@ public static class AuthTokenValidation
     public static TokenValidationParameters CreateParameters(AuthTokenValidationOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+
         if (string.IsNullOrWhiteSpace(options.Issuer))
             throw new InvalidOperationException("Token validation needs the issuer the tokens name.");
+
         if (options.PublicKeysBase64.Count == 0)
             throw new InvalidOperationException("Token validation needs at least one public key.");
 
         var keys = new List<SecurityKey>();
+
         for (var i = 0; i < options.PublicKeysBase64.Count; i++)
         {
             RsaSecurityKey key;
-            try { key = AuthSigningKeys.FromPublicKey(options.PublicKeysBase64[i]); }
+
+            try
+            {
+                key = AuthSigningKeys.FromPublicKey(options.PublicKeysBase64[i]);
+            }
             catch (ArgumentException e)
-            { throw new InvalidOperationException($"Public key {i + 1} of {options.PublicKeysBase64.Count} is not a Base64 PKCS#1 RSA public key.", e); }
+            {
+                throw new InvalidOperationException(
+                    $"Public key {i + 1} of {options.PublicKeysBase64.Count} is not a Base64 PKCS#1 RSA public key.", e);
+            }
 
             if (!keys.Any(k => k.KeyId == key.KeyId))
                 keys.Add(key);

@@ -146,10 +146,15 @@ public class TokenService
             claims.Add(new Claim(TypeAuthClaimTypes.AccessTree, tree));
 
         // Signed through the key ring: the same payload as before, and the header names the key (kid).
-        var keys = AccessSigningKeys.For(
-            shiftIdentityConfiguration.Token.RSAPrivateKeyBase64, shiftIdentityConfiguration.Token.AcceptedRSAPublicKeysBase64);
-        string tokenString = keys.WriteToken(shiftIdentityConfiguration.Token.Issuer, null, claims, null,
-            DateTime.UtcNow.AddSeconds(shiftIdentityConfiguration.Token.ExpireSeconds));
+        var token = shiftIdentityConfiguration.Token;
+        var keys = AccessSigningKeys.For(token.RSAPrivateKeyBase64, token.AcceptedRSAPublicKeysBase64);
+
+        string tokenString = keys.WriteToken(
+            token.Issuer,
+            audience: null,
+            claims,
+            notBefore: null,
+            DateTime.UtcNow.AddSeconds(token.ExpireSeconds));
 
         var result = new TokenDTO
         {

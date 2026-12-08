@@ -131,8 +131,8 @@ public sealed class UserCoverSqlTests(SqlIdentityFixture fixture) : IClassFixtur
     }
 
     // The admin covers a user when they cover each of the user's trees. One tree's wildcard on a dynamic action and
-    // another's self row beyond it can't be written as one tree; reduced as one, they refused every admin, as TCA's
-    // "System: Basic" and "Data by Branch: Self" did for 194 of 277 users on the 23 October backup.
+    // another's self row beyond it can't be written as one tree; reduced as one, they refused every admin, as the trees
+    // "System: Basic" and "Data by Branch: Self" did for most of a client's users.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

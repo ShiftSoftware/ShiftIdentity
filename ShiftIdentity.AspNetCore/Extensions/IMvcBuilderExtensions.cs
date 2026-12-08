@@ -41,11 +41,16 @@ public static class IMvcBuilderExtensions
     public static IMvcBuilder AddShiftIdentity(this IMvcBuilder builder, string tokenIssuer, Action<ShiftIdentityBearerOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
+
         var options = new ShiftIdentityBearerOptions();
         configure(options);
+
         if (options.PublicKeysBase64.Count == 0)
             throw new InvalidOperationException("AddShiftIdentity needs at least one public key of the token issuer.");
-        var keys = options.PublicKeysBase64.Select(k => (SecurityKey)ShiftSoftware.ShiftIdentity.Auth.Validation.AuthSigningKeys.FromPublicKey(k)).ToList();
+
+        var keys = options.PublicKeysBase64
+            .Select(k => (SecurityKey)ShiftSoftware.ShiftIdentity.Auth.Validation.AuthSigningKeys.FromPublicKey(k))
+            .ToList();
 
         var authentication = options.UseAsDefaultScheme
             ? builder.Services.AddAuthentication(a =>

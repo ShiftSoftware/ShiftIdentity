@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.Data;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -130,19 +131,19 @@ public sealed class SqliteSecurityStoreTests : IAsyncLifetime
     public async Task The_provider_link_read_matches_all_three_columns()
     {
         var now = DateTimeOffset.UtcNow;
-        UserProviderLink Link(long userID, SignInProvider provider, string tenant, string objectID) => new()
+        AuthProviderLink Link(long userID, SignInProvider provider, string tenant, string objectID) => new()
         {
-            ID = Guid.NewGuid(), UserID = userID, Provider = provider, TenantID = tenant, ObjectID = objectID,
+            ID = Guid.NewGuid(), AccountID = userID, Provider = (AuthProvider)provider, TenantID = tenant, ObjectID = objectID,
             EmailLookupKey = "KEY", Email = "x@example.com", CreatedAt = now, LastUsedAt = now,
         };
-        db.Set<UserProviderLink>().AddRange(Link(aliceID, SignInProvider.Microsoft, "tenant", "object"),
+        db.Set<AuthProviderLink>().AddRange(Link(aliceID, SignInProvider.Microsoft, "tenant", "object"),
             Link(bobID, SignInProvider.Microsoft, "tenant", "other-object"),
             Link(bobID, SignInProvider.Microsoft, "other-tenant", "object"));
         await db.SaveChangesAsync(Ct);
         db.ChangeTracker.Clear();
 
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, Ct);
-        Assert.Equal(aliceID, (await store.ReadProviderLinkAsync(SignInProvider.Microsoft, "tenant", "object", Ct))?.UserID);
+        Assert.Equal(aliceID, (await store.ReadProviderLinkAsync(SignInProvider.Microsoft, "tenant", "object", Ct))?.AccountID);
         Assert.Null(await store.ReadProviderLinkAsync(SignInProvider.Microsoft, "tenant", "missing", Ct));
     }
 

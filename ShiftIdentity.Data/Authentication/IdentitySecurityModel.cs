@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using Microsoft.EntityFrameworkCore;
 using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
@@ -77,19 +78,17 @@ public static class IdentitySecurityModel
             e.HasIndex(x => x.ParentID);
             e.HasIndex(x => x.OutstandingRecoveryUserID).IsUnique().HasFilter("[OutstandingRecoveryUserID] IS NOT NULL");
         });
-        builder.Entity<UserProviderLink>(e =>
+
+        // The package's provider link table, in the SQL Server form ShiftIdentity has always had: its own name, schema,
+        // constraint name and UserID column. Off SQL Server, OtherDatabases adapts it with the identity's own tables.
+        builder.ConfigureAuthProviderLinks<User>(new()
         {
-            e.ToTable("UserProviderLinks", "ShiftIdentity", t => t.HasCheckConstraint("CK_UserProviderLink", "[Provider] IN (1, 2) AND DATALENGTH([TenantID]) > 0 AND DATALENGTH([ObjectID]) > 0 AND DATALENGTH([EmailLookupKey]) > 0"));
-            e.HasKey(x => x.ID);
-            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserID).OnDelete(DeleteBehavior.Restrict);
-            e.Property(x => x.TenantID).HasMaxLength(64).UseCollation("Latin1_General_100_BIN2");
-            e.Property(x => x.ObjectID).HasMaxLength(255).UseCollation("Latin1_General_100_BIN2");
-            e.Property(x => x.EmailLookupKey).HasMaxLength(255).UseCollation("Latin1_General_100_BIN2");
-            e.Property(x => x.Email).HasMaxLength(255);
-            // One provider identity reaches one account. An account may have several.
-            e.HasIndex(x => new { x.Provider, x.TenantID, x.ObjectID }).IsUnique();
-            e.HasIndex(x => x.UserID);
+            Name = "UserProviderLinks",
+            Schema = "ShiftIdentity",
+            AccountColumn = "UserID",
+            CheckConstraint = "CK_UserProviderLink",
         });
+
         builder.Entity<AuthenticationPolicyState>(e =>
         {
             e.ToTable("AuthenticationPolicyStates", "ShiftIdentity", t =>
@@ -112,6 +111,7 @@ public static class IdentitySecurityModel
         // The package's throttle table, in the SQL Server form ShiftIdentity has always had; off SQL Server,
         // OtherDatabases adapts it with the identity's own tables.
         builder.ConfigureAuthThrottle("AuthThrottleBuckets", "ShiftIdentity");
+
         builder.Entity<DeviceAuthorization>(e =>
         {
             e.ToTable("DeviceAuthorizations", "ShiftIdentity", t =>

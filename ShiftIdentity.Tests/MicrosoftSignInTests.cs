@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
@@ -29,7 +30,7 @@ public sealed class MicrosoftSignInTests
     {
         var configuration = new OpenIdConnectConfiguration();
         configuration.SigningKeys.Add(key);
-        return new(settings, new HttpClient(), new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration));
+        return new(new(ClientId, "secret"), new HttpClient(), new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration));
     }
 
     private string Token(Dictionary<string, object> claims, string? issuer = null, string? audience = null, DateTime? expires = null, SecurityKey? signedWith = null) =>
@@ -58,7 +59,7 @@ public sealed class MicrosoftSignInTests
     [Fact]
     public async Task A_personal_account_email_counts_as_verified_and_a_work_email_without_xms_edov_does_not()
     {
-        Assert.True((await Client().ValidateAsync(Token(Claims(MicrosoftSignIn.ConsumerTenant)), "nonce", default))!.EmailVerified);
+        Assert.True((await Client().ValidateAsync(Token(Claims(MicrosoftLogin.ConsumerTenant)), "nonce", default))!.EmailVerified);
         Assert.False((await Client().ValidateAsync(Token(Claims()), "nonce", default))!.EmailVerified);
         Assert.False((await Client().ValidateAsync(Token(Claims(edov: false)), "nonce", default))!.EmailVerified);
         Assert.False((await Client().ValidateAsync(Token(Claims(email: "not an email", edov: true)), "nonce", default))!.EmailVerified);
@@ -79,9 +80,9 @@ public sealed class MicrosoftSignInTests
     [Fact]
     public void Identity_without_tenant_or_object_is_unreadable()
     {
-        Assert.Null(MicrosoftSignIn.Read(new ClaimsIdentity([new Claim("oid", Person)])));
-        Assert.Null(MicrosoftSignIn.Read(new ClaimsIdentity([new Claim("tid", "not-a-guid"), new Claim("oid", Person)])));
-        Assert.Null(MicrosoftSignIn.Read(new ClaimsIdentity([new Claim("tid", Tenant), new Claim("oid", Person), new Claim("oid", Person)])));
+        Assert.Null(MicrosoftLogin.Read(new ClaimsIdentity([new Claim("oid", Person)])));
+        Assert.Null(MicrosoftLogin.Read(new ClaimsIdentity([new Claim("tid", "not-a-guid"), new Claim("oid", Person)])));
+        Assert.Null(MicrosoftLogin.Read(new ClaimsIdentity([new Claim("tid", Tenant), new Claim("oid", Person), new Claim("oid", Person)])));
     }
 
     [Fact]
@@ -96,7 +97,7 @@ public sealed class MicrosoftSignInTests
     }
 
     [Theory]
-    [InlineData("http", "tca-identity.azurewebsites.net", null, "https://tca-identity.azurewebsites.net/api/identity/v2/providers/microsoft/callback")]
+    [InlineData("http", "identity-host.azurewebsites.net", null, "https://identity-host.azurewebsites.net/api/identity/v2/providers/microsoft/callback")]
     [InlineData("http", "localhost", 5223, "http://localhost:5223/api/identity/v2/providers/microsoft/callback")]
     [InlineData("https", "identity.example.invalid", 443, "https://identity.example.invalid/api/identity/v2/providers/microsoft/callback")]
     public void Callback_is_https_except_on_loopback(string scheme, string host, int? port, string expected)
