@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { server } from '../../playground/server.js';
 
-const IDENTITY_URL = process.env.LOGINJS_IDENTITY_URL ?? 'http://localhost:5105';
-const USERNAME = process.env.LOGINJS_USERNAME ?? 'SuperUser';
-const PASSWORD = process.env.LOGINJS_PASSWORD ?? '1';
+import { IDENTITY_URL, PASSWORD, PLAIN as USERNAME } from '../identity/helpers.js';
 const PLAYGROUND = 'http://localhost:5300/?identity=' + encodeURIComponent(IDENTITY_URL);
 
 let browser;

@@ -4,6 +4,7 @@ using ShiftSoftware.ShiftIdentity.Core.Localization;
 namespace ShiftSoftware.ShiftIdentity.Core.DTOs;
 
 
+[TypeScriptModel]
 public class RefreshDTO
 {
     public string RefreshToken { get; set; } = default!;

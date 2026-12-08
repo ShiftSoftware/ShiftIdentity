@@ -8,6 +8,9 @@ var page = args.Length > 1 ? args[1] : Path.Combine(project, "..", "..", "ShiftI
 var resources = args.Length > 2 ? args[2] : Path.Combine(project, "..", "..", "..", "ShiftFrameworkLocalization", "ShiftSoftwareLocalization", "Identity");
 var source = Path.Combine(loginJs, "src", "auth-pages");
 
+WriteGenerated(Path.Combine(loginJs, "src", "generated", "identity.ts"), TypeScriptContract.Generate());
+WriteGenerated(Path.Combine(loginJs, "test", "fixtures", "wire.json"), WireFixtures.Generate());
+
 if (!File.Exists(page) || !Directory.Exists(resources))
 {
     Console.WriteLine($"LoginJsGenerator: skipped, it needs {Path.GetFullPath(page)} and {Path.GetFullPath(resources)}.");
@@ -81,4 +84,11 @@ static string Json(string text)
             _ => c.ToString(),
         });
     return builder.Append('"').ToString();
+}
+
+static void WriteGenerated(string file, string content)
+{
+    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+    File.WriteAllText(file, content, new UTF8Encoding(false));
+    Console.WriteLine($"LoginJsGenerator: wrote {Path.GetFullPath(file)}");
 }

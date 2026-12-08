@@ -25,7 +25,8 @@ internal static class DevEndpoints
     /// leaves it in Host when the tunnel keeps the header. A page request for /dev through the tunnel is sent to the
     /// loopback address instead, so that the browser Visual Studio opens on the tunnel address lands on the tools.
     /// </summary>
-    public static void UseDevHostGuard(this WebApplication app, IEnumerable<string> hosts, bool lan, string loopbackOrigin, string? tunnelOrigin)
+    public static void UseDevHostGuard(this WebApplication app, IEnumerable<string> hosts, bool lan, string loopbackOrigin, string? tunnelOrigin,
+        string? appOrigin)
     {
         var direct = hosts.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var tunnelHost = tunnelOrigin is null ? null : new Uri(tunnelOrigin).Authority;
@@ -59,7 +60,8 @@ internal static class DevEndpoints
             }
             // A state-changing request comes from this run's own pages: the tunnel's origin when the relay rewrites
             // only Host, and the request's own when the request is direct or the relay rewrites Origin as well.
-            if (!reading && origin != $"{request.Scheme}://{request.Host}" && !(loopback && tunnelOrigin is not null && origin == tunnelOrigin))
+            if (!reading && origin != $"{request.Scheme}://{request.Host}" && !(loopback && tunnelOrigin is not null && origin == tunnelOrigin) &&
+                !(appOrigin is not null && origin == appOrigin && !request.Path.StartsWithSegments("/dev")))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;

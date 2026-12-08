@@ -21,6 +21,12 @@
     <ProjectReference Include="..\ShiftIdentity.Tests.PlainHost\ShiftIdentity.Tests.PlainHost.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
+    <!-- LoginJsContractTests compares the generator's output with the committed files, so a changed wire type fails here. -->
+    <Compile Include="..\clients\LoginJsGenerator\TypeScriptContract.cs" Link="LoginJs\TypeScriptContract.cs" />
+    <Compile Include="..\clients\LoginJsGenerator\WireFixtures.cs" Link="LoginJs\WireFixtures.cs" />
+    <AssemblyMetadata Include="LoginJsDirectory" Value="$(MSBuildThisFileDirectory)..\clients\login-js" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The SQL-backed and real-clock tests build on the fixtures in this project. -->
     <InternalsVisibleTo Include="ShiftIdentity.Tests.LongRunning" />
   </ItemGroup>

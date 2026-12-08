@@ -8,6 +8,10 @@
 		<IsPackable>false</IsPackable>
 	</PropertyGroup>
 
+	<ItemGroup>
+		<ProjectReference Include="..\..\ShiftIdentity.Core\ShiftIdentity.Core.csproj" />
+	</ItemGroup>
+
 	<Target Name="RunSelfAfterBuild" AfterTargets="Build">
 		<Exec Command="dotnet &quot;$(TargetPath)&quot; &quot;$(MSBuildProjectDirectory)&quot;" />
 	</Target>

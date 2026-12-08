@@ -1,4 +1,5 @@
-import { field } from './http.ts';
+import type { EmailDTO, PhoneDTO, TokenUserDataDTO } from './generated/identity.ts';
+import { camelKeys } from './http.ts';
 import { tokenPayload } from './protocol.ts';
 import type { Session, User } from './types.ts';
 
@@ -6,22 +7,22 @@ const ACCESS_TREE_CLAIM = 'ShiftSoftware/TypeAuth/Claims/AccessTree';
 
 export function userFromSession(session: Session | null): User | null {
   if (!session) return null;
-  const data = session.userData;
-  const id = field(data, 'id');
-  const companyType = field(data, 'companyType');
+  const data = camelKeys(session.userData) as Partial<TokenUserDataDTO> | null;
+  const id: unknown = data?.id;
+  const companyType: unknown = data?.companyType;
   return {
     id: typeof id === 'string' || typeof id === 'number' ? String(id) : '',
-    username: text(field(data, 'username')),
-    fullName: text(field(data, 'fullName')),
-    emails: list(field(data, 'emails')).map((item) => ({ email: text(field(item, 'email')), isVerified: field(item, 'isVerified') === true })),
-    phones: list(field(data, 'phones')).map((item) => ({ phone: text(field(item, 'phone')), isVerified: field(item, 'isVerified') === true })),
+    username: text(data?.username),
+    fullName: text(data?.fullName),
+    emails: list<Partial<EmailDTO>>(data?.emails).map((item) => ({ email: text(item?.email), isVerified: item?.isVerified === true })),
+    phones: list<Partial<PhoneDTO>>(data?.phones).map((item) => ({ phone: text(item?.phone), isVerified: item?.isVerified === true })),
     companyType: typeof companyType === 'number' ? companyType : null,
     accessTrees: list(tokenPayload(session.accessToken)?.[ACCESS_TREE_CLAIM] ?? []).filter((tree) => typeof tree === 'string')
   };
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]);
+const list = <T = unknown>(value: unknown): T[] => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value as T]);
 
 export function createUserState(initialSession: Session | null) {
   let user = userFromSession(initialSession);

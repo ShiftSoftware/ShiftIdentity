@@ -56,10 +56,12 @@ ConfiguredIdentityHttpHost<IdentityTestDbContext>.AddHostServices(builder.Servic
 // above five rows, so the user form's permission tree and the dashboard's lists fail. The shared test host registers
 // only ShiftIdentityActions; TypeAuth adds the trees of every registration together.
 builder.Services.AddTypeAuth(o => o.AddActionTree<GeneralActionTree>());
+if (options.AppOrigin is { } appOrigin)
+    builder.Services.AddCors(cors => cors.AddDefaultPolicy(policy => policy.WithOrigins(appOrigin).AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddSingleton(new DevHostState(fixture, accounts, origins, publicOrigin));
 
 await using var app = builder.Build();
-app.UseDevHostGuard(hosts, options.LanAddress is not null, loopbackOrigin, options.TunnelOrigin);
+app.UseDevHostGuard(hosts, options.LanAddress is not null, loopbackOrigin, options.TunnelOrigin, options.AppOrigin);
 app.UseRefreshFaults();
 app.UseBlazorFrameworkFiles();
 app.UseShiftIdentityAuthPages();
@@ -68,6 +70,7 @@ app.UseShiftIdentityAuthPages();
 // clients/javascript/src, so an edit there needs no rebuild.
 app.UseStaticFiles();
 app.UseRouting();
+if (options.AppOrigin is not null) app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 ConfiguredIdentityHttpHost<IdentityTestDbContext>.MapHostEndpoints(app);

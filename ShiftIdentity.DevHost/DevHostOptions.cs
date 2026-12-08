@@ -8,11 +8,12 @@ namespace ShiftIdentity.DevHost;
 /// The command line of the DevHost: <c>--port</c> (0 picks a free one), <c>--lan</c> to bind the machine's private
 /// LAN address too, so that a phone on the same network can open the pages, <c>--lan-address</c> to choose that
 /// address, <c>--tunnel-url</c> for the public HTTPS address of a tunnel to this host's port, and
-/// <c>--access-lifetime</c> for the access-token lifetime in seconds (default 900).
+/// <c>--access-lifetime</c> for the access-token lifetime in seconds (default 900), and <c>--app-origin</c> for the origin
+/// of an app page on this machine that calls the API across origins, such as Login JS's playground.
 /// Run from Visual Studio, the launch profile supplies the rest: without <c>--port</c> the host takes the port of
 /// the profile's application URL, and without <c>--tunnel-url</c> the address of the active dev tunnel.
 /// </summary>
-internal sealed record DevHostOptions(int Port, IPAddress? LanAddress, string? TunnelOrigin, int AccessLifetimeSeconds)
+internal sealed record DevHostOptions(int Port, IPAddress? LanAddress, string? TunnelOrigin, int AccessLifetimeSeconds, string? AppOrigin)
 {
     public static DevHostOptions Parse(string[] args)
     {
@@ -21,6 +22,7 @@ internal sealed record DevHostOptions(int Port, IPAddress? LanAddress, string? T
         IPAddress? lanAddress = null;
         string? tunnel = null;
         var accessLifetime = 900;
+        string? appOrigin = null;
         for (var i = 0; i < args.Length; i++)
         {
             string Value() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} needs a value.");
@@ -31,7 +33,8 @@ internal sealed record DevHostOptions(int Port, IPAddress? LanAddress, string? T
                 case "--lan-address": lan = true; lanAddress = IPAddress.Parse(Value()); break;
                 case "--tunnel-url": tunnel = Value(); break;
                 case "--access-lifetime": accessLifetime = int.Parse(Value()); break;
-                default: throw new ArgumentException($"Unknown option {args[i]}. Options: --port, --lan, --lan-address, --tunnel-url, --access-lifetime.");
+                case "--app-origin": appOrigin = LoopbackOriginOf(Value()); break;
+                default: throw new ArgumentException($"Unknown option {args[i]}. Options: --port, --lan, --lan-address, --tunnel-url, --access-lifetime, --app-origin.");
             }
         }
         port ??= LaunchProfilePort() ?? 0;
@@ -44,7 +47,15 @@ internal sealed record DevHostOptions(int Port, IPAddress? LanAddress, string? T
         }
         // Visual Studio names the active dev tunnel of the starting project in VS_TUNNEL_URL.
         tunnel ??= Environment.GetEnvironmentVariable("VS_TUNNEL_URL");
-        return new(port.Value, lanAddress, string.IsNullOrWhiteSpace(tunnel) ? null : TunnelOriginOf(tunnel), accessLifetime);
+        return new(port.Value, lanAddress, string.IsNullOrWhiteSpace(tunnel) ? null : TunnelOriginOf(tunnel), accessLifetime, appOrigin);
+    }
+
+    private static string LoopbackOriginOf(string url)
+    {
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp || !uri.IsLoopback ||
+            uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.UserInfo.Length != 0)
+            throw new ArgumentException("--app-origin must be an http address on this machine with no path, for example http://localhost:5300.");
+        return uri.GetLeftPart(UriPartial.Authority);
     }
 
     // The tunnel's address as an origin: an HTTPS URL with no path, query or credentials.

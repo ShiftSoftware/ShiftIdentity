@@ -1,12 +1,25 @@
-import { createHmac, createHash, randomBytes } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import { create } from '../../src/index.ts';
+import { IdentityV2Routes } from '../../src/generated/identity.ts';
+import { camelKeys, v2 } from '../../src/http.ts';
 
-export const IDENTITY_URL = process.env.LOGINJS_IDENTITY_URL ?? 'http://localhost:5105';
-export const USERNAME = process.env.LOGINJS_USERNAME ?? 'SuperUser';
-export const PASSWORD = process.env.LOGINJS_PASSWORD ?? '1';
-export const APP_ID = process.env.LOGINJS_APP_ID ?? 'loginjs-dev';
-export const SQL_DATABASE = process.env.LOGINJS_SQL_DATABASE;
+export const IDENTITY_URL = process.env.LOGINJS_IDENTITY_URL;
+if (!IDENTITY_URL) throw new Error('Run these tests with npm run test:identity, which starts ShiftIdentity.DevHost.');
+export const APP_ID = 'loginjs-dev';
+export const PLAIN = 'dev-plain';
+export const MFA = 'dev-mfa';
+export const CHANGE = 'dev-change';
+export const { password: PASSWORD } = await devInfo();
+
+export async function devInfo() {
+  const response = await fetch(IDENTITY_URL + '/dev/info');
+  if (!response.ok) throw new Error(IDENTITY_URL + ' is not ShiftIdentity.DevHost: /dev/info answered ' + response.status);
+  return response.json();
+}
+
+export async function mfaCode(username) {
+  return (await devInfo()).accounts.find((account) => account.username === username).code;
+}
 
 export function memoryStorage() {
   const items = new Map();
@@ -18,19 +31,22 @@ export function memoryStorage() {
   };
 }
 
+// The DevHost refuses a POST from any origin but its own, and Node sends none.
+const fetchAsDevHost = (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Origin: IDENTITY_URL } });
+
 export function liveClient(options = {}) {
   let offset = 0;
   const storage = options.storage ?? memoryStorage();
-  const auth = create({ identityUrl: IDENTITY_URL, appId: APP_ID, storage, now: () => Date.now() + offset, navigate: () => {}, ...options });
+  const auth = create({ identityUrl: IDENTITY_URL, appId: APP_ID, storage, fetch: fetchAsDevHost, now: () => Date.now() + offset, navigate: () => {}, ...options });
   return { auth, storage, skip: (ms) => { offset += ms; } };
 }
 
 export async function api(path, body, token, scheme = 'Bearer') {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = scheme + ' ' + token;
-  const response = await fetch(IDENTITY_URL + path, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const response = await fetchAsDevHost(IDENTITY_URL + path, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await response.text();
-  return { status: response.status, body: text ? JSON.parse(text) : null };
+  return { status: response.status, body: text ? camelKeys(JSON.parse(text)) : null };
 }
 
 export function pkcePair() {
@@ -38,33 +54,9 @@ export function pkcePair() {
   return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
 }
 
-export function totp(secret, at = Date.now()) {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let bits = '';
-  for (const char of secret.replace(/=+$/, '').toUpperCase()) bits += alphabet.indexOf(char).toString(2).padStart(5, '0');
-  const key = Buffer.from(bits.match(/.{8}/g).map((byte) => parseInt(byte, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30000)));
-  const hmac = createHmac('sha1', key).update(counter).digest();
-  const offset = hmac[hmac.length - 1] & 15;
-  return String((hmac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
-}
-
-export async function nextTotp(secret, used) {
-  for (;;) {
-    const code = totp(secret);
-    if (code !== used) return code;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
-}
-
-export function sql(query) {
-  return execFileSync('sqlcmd', ['-S', '.\\SQLEXPRESS', '-E', '-C', '-b', '-I', '-d', SQL_DATABASE, '-Q', 'SET NOCOUNT ON; ' + query], { encoding: 'utf8' });
-}
-
-export async function identityToken() {
-  const { verifier, challenge } = pkcePair();
-  const login = await api('/api/identity/v2/login', { username: USERNAME, password: PASSWORD, codeChallenge: challenge });
-  if (login.body?.kind !== 'session') throw new Error('Could not sign in as ' + USERNAME + ': ' + JSON.stringify(login.body));
-  return { token: login.body.Session.Token, verifier };
+export async function identityToken(username = PLAIN) {
+  const { challenge } = pkcePair();
+  const login = await api(v2(IdentityV2Routes.login), { username, password: PASSWORD, codeChallenge: challenge });
+  if (login.body?.kind !== 'session') throw new Error('Could not sign in as ' + username + ': ' + JSON.stringify(login.body));
+  return login.body.session.token;
 }

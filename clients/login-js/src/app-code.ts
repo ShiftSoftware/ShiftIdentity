@@ -1,10 +1,9 @@
 import type { Context } from './context.ts';
-import { field, isUnavailable, postJson, unavailable } from './http.ts';
+import { type AuthCodeModel, type GenerateAuthCodeDTO, IdentityAuthRoutes, type ShiftEntityResponse } from './generated/identity.ts';
+import { isUnavailable, pascalKeys, postJson, unavailable } from './http.ts';
 import { refused } from './protocol.ts';
 import { getToken } from './refresh.ts';
 import type { AppCodeResult } from './types.ts';
-
-const AUTH_CODE = '/api/Auth/AuthCode';
 
 export async function createAppCode(context: Context, request: { appId: string; codeChallenge: string; returnUrl?: string }): Promise<AppCodeResult> {
   const { appId, codeChallenge, returnUrl = '' } = request ?? {};
@@ -14,16 +13,16 @@ export async function createAppCode(context: Context, request: { appId: string; 
   const token = await getToken(context);
   if (token.kind !== 'tokenAvailable') return token.kind === 'signInRequired' ? token : unavailableOf(token);
 
-  const response = await postJson(context, AUTH_CODE, { AppId: appId, CodeChallenge: codeChallenge, ReturnUrl: returnUrl },
-    { Authorization: 'Bearer ' + token.token });
+  const body: GenerateAuthCodeDTO = { appId, codeChallenge, returnUrl };
+  const response = await postJson(context, '/' + IdentityAuthRoutes.authCode, pascalKeys(body), { Authorization: 'Bearer ' + token.token });
   if (response.status === 401) {
     context.endSession();
     return { kind: 'signInRequired', reason: 'sessionEnded' };
   }
   if (isUnavailable(response.status)) return unavailable(response);
-  const entity = field(response.body, 'entity');
-  const code = field(entity, 'code');
-  const redirectUri = field(entity, 'redirectUri');
+  const entity = (response.body as ShiftEntityResponse<AuthCodeModel> | null)?.entity;
+  const code = entity?.code;
+  const redirectUri = entity?.redirectUri;
   if (response.status !== 200 || typeof code !== 'string' || !code || typeof redirectUri !== 'string' || !redirectUri) {
     return refused('appCodeRefused', response.body);
   }
@@ -31,8 +30,8 @@ export async function createAppCode(context: Context, request: { appId: string; 
   return {
     kind: 'appCode',
     code,
-    appId: String(field(entity, 'appId') ?? appId),
-    appName: String(field(entity, 'appDisplayName') ?? appId),
+    appId: String(entity?.appId ?? appId),
+    appName: String(entity?.appDisplayName ?? appId),
     redirectUri,
     returnUrl,
     callbackUrl: redirectUri.replace(/\/+$/, '') + '/Auth/Token?' + query

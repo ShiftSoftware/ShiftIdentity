@@ -51,8 +51,8 @@
   "scripts": {
     "build": "tsc",
     "test": "tsc --noEmit && node --test \"test/unit/*.test.js\"",
-    "test:identity": "node --test --test-concurrency=1 \"test/identity/*.test.js\"",
-    "test:browser": "tsc && node --test --test-concurrency=1 \"test/browser/*.test.js\"",
+    "test:identity": "node automation/with-devhost.mjs node --test --test-concurrency=1 \"test/identity/*.test.js\"",
+    "test:browser": "tsc && node automation/with-devhost.mjs node --test --test-concurrency=1 \"test/browser/*.test.js\"",
     "dev": "tsc && node playground/server.js",
     "purge": "node automation/purge-cdn.mjs"
   },

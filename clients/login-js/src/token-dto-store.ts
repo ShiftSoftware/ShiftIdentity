@@ -1,4 +1,5 @@
-import { field } from './http.ts';
+import type { TokenDTO } from './generated/identity.ts';
+import { camelKeys, pascalKeys } from './http.ts';
 import { tokenPayload } from './protocol.ts';
 import type { KeyValueStorage, Session, SessionStore } from './types.ts';
 
@@ -19,15 +20,15 @@ export function tokenDtoStore(options: TokenDtoStoreOptions = {}): SessionStore 
 
   return {
     read(): Session | null {
-      let dto: unknown = null;
+      let dto: Partial<TokenDTO> | null = null;
       try {
-        dto = JSON.parse(storage.getItem(key) ?? 'null');
+        dto = camelKeys(JSON.parse(storage.getItem(key) ?? 'null'));
       } catch {
         return null;
       }
-      const accessToken = field(dto, 'token');
-      const refreshToken = cookieDomain ? readCookie(REFRESH_COOKIE) : field(dto, 'refreshToken');
-      const flow = field(dto, 'flow');
+      const accessToken = dto?.token;
+      const refreshToken = cookieDomain ? readCookie(REFRESH_COOKIE) : dto?.refreshToken;
+      const flow = dto?.flow;
       if (typeof accessToken !== 'string' || !accessToken || typeof refreshToken !== 'string' || !refreshToken) return null;
       if (flow !== undefined && flow !== null && flow !== 0 && String(flow).toLowerCase() !== 'none') return null;
       const claims = tokenPayload(accessToken);
@@ -37,7 +38,7 @@ export function tokenDtoStore(options: TokenDtoStoreOptions = {}): SessionStore 
         accessExpiresAt: claims.exp * 1000,
         refreshToken,
         refreshExpiresAt: null,
-        userData: field(dto, 'userData') ?? null,
+        userData: dto?.userData ?? null,
         source: claims.shift_schema === '2' ? 'v2' : 'app'
       };
     },
@@ -53,7 +54,7 @@ export function tokenDtoStore(options: TokenDtoStoreOptions = {}): SessionStore 
         RefreshToken: session.refreshToken,
         RefreshTokenLifeTimeInSeconds: refreshLifetime,
         Flow: 0,
-        UserData: pascalCase(session.userData)
+        UserData: pascalKeys(session.userData)
       }));
     },
     clear(): void {
@@ -76,11 +77,4 @@ function readCookie(name: string): string | null {
   const prefix = name + '=';
   const item = document.cookie.split(';').map((part) => part.trim()).find((part) => part.startsWith(prefix));
   return item ? item.slice(prefix.length) : null;
-}
-
-function pascalCase(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(pascalCase);
-  if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value).map(([name, item]) =>
-    [name.toLowerCase() === 'id' ? 'ID' : name.charAt(0).toUpperCase() + name.slice(1), pascalCase(item)]));
 }

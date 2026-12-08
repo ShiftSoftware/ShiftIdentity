@@ -1,10 +1,15 @@
 import type { Context } from './context.ts';
+import { IdentityV2Routes } from './generated/identity.ts';
 import type { Unavailable } from './types.ts';
 
 export interface Response {
   status: number;
-  body: Record<string, unknown> | null;
+  body: unknown;
   failure?: 'network' | 'timeout';
+}
+
+export function v2(route: string, values: Record<string, string> = {}): string {
+  return '/' + IdentityV2Routes.base + '/' + route.replace(/\{(\w+)[^}]*\}/g, (_, name: string) => encodeURIComponent(values[name] ?? ''));
 }
 
 export function postJson(context: Context, path: string, body: unknown, headers?: Record<string, string>): Promise<Response> {
@@ -33,22 +38,43 @@ async function send(context: Context, method: string, path: string, body: unknow
   }
 }
 
-function parseObject(text: string): Record<string, unknown> | null {
+function parseObject(text: string): unknown {
   try {
     const value: unknown = JSON.parse(text);
-    return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+    return value && typeof value === 'object' ? camelKeys(value) : null;
   } catch {
     return null;
   }
 }
 
-export function field(value: unknown, name: string): any {
-  if (!value || typeof value !== 'object') return undefined;
-  const record = value as Record<string, unknown>;
-  if (name in record) return record[name];
-  const lower = name.toLowerCase();
-  const key = Object.keys(record).find((candidate) => candidate.toLowerCase() === lower);
-  return key === undefined ? undefined : record[key];
+// Hosts answer in camelCase or, with ShiftEntity.Web's settings, in PascalCase. This is System.Text.Json's camelCase
+// rule, so the keys match the generated types either way.
+export function camelKeys(value: unknown): any {
+  if (Array.isArray(value)) return value.map(camelKeys);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([name, item]) => [camelName(name), camelKeys(item)]));
+}
+
+function camelName(name: string): string {
+  const isUpper = (char: string | undefined) => char !== undefined && char !== char.toLowerCase();
+  if (!isUpper(name[0])) return name;
+  const chars = [...name];
+  for (let i = 0; i < chars.length; i++) {
+    if (i === 1 && !isUpper(chars[i])) break;
+    if (i > 0 && i + 1 < chars.length && !isUpper(chars[i + 1])) {
+      if (chars[i + 1] === ' ') chars[i] = chars[i].toLowerCase();
+      break;
+    }
+    chars[i] = chars[i].toLowerCase();
+  }
+  return chars.join('');
+}
+
+export function pascalKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(pascalKeys);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([name, item]) =>
+    [name.toLowerCase() === 'id' ? 'ID' : name.charAt(0).toUpperCase() + name.slice(1), pascalKeys(item)]));
 }
 
 export function unavailable(response: Response): Unavailable {

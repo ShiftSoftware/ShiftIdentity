@@ -45,6 +45,19 @@ It reads the host's `identity-auth.json` (title, logo, colour, fonts, languages)
 host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin. Arabic, Kurdish and Russian texts are in
 `src/auth-pages/i18n/`, which `../LoginJsGenerator` builds from ShiftFrameworkLocalization each time it is built.
 
+## Generated from the server
+
+Nothing about the server's wire format is written by hand. Building `../LoginJsGenerator` writes:
+
+- `src/generated/identity.ts`: every C# type marked `[TypeScriptModel]` in ShiftIdentity.Core and the types they use,
+  the enums with their numbers, the `AuthOutcome` union by its `kind`, and the routes (`IdentityV2Routes`,
+  `IdentityAuthRoutes`).
+- `test/fixtures/wire.json`: one answer of every kind the server sends, serialized from the C# types in camelCase and in
+  PascalCase, with its status code. `test/unit/wire.test.js` runs each through Login JS.
+
+Both files are committed. ShiftIdentity.Tests fails when they differ from what the C# types produce, so a change to a
+wire type needs a build of the generator in the same change.
+
 ## Source
 
 One file per job:
@@ -64,8 +77,9 @@ One file per job:
 | `src/user.ts` | The user from the session, and `onUserChange`. |
 | `src/session-store.ts` | The session in `localStorage`, and changes from other tabs. |
 | `src/pkce.ts` | Verifiers and challenges. |
-| `src/protocol.ts` | ShiftIdentity's enums and its token shape. |
-| `src/http.ts` | `fetch` with a timeout; failures become status 0. |
+| `src/protocol.ts` | Enum names from their numbers, refusals and the token shape. |
+| `src/http.ts` | `fetch` with a timeout; failures become status 0. Answers are read in camelCase whatever casing the host sends. |
+| `src/generated/` | The server's types, enums and routes (see above). |
 | `src/types.ts`, `src/context.ts` | The public types, and the state a client's parts share. |
 | `src/auth-pages/` | `mountAuthPages`: the flows (`index.ts`), screens, notices and fields (`ui.ts`), config, languages and fonts (`settings.ts`), and the translations. |
 
@@ -74,24 +88,16 @@ One file per job:
 | Command | Runs against |
 |---|---|
 | `npm test` | Type check, then unit tests with a fake server. Node 22.18 or later runs the `.ts` sources directly. |
-| `npm run test:identity` | A running ShiftIdentity host (default `http://localhost:5105`, user `SuperUser` / `1`). |
+| `npm run test:identity` | ShiftIdentity.DevHost from this repository, started on a throwaway database and stopped afterwards. |
 | `npm run test:browser` | The same host from real Edge, through the playground on `http://localhost:5300`. Builds first. |
 
-`test:identity` and `test:browser` read `LOGINJS_IDENTITY_URL`, `LOGINJS_USERNAME`, `LOGINJS_PASSWORD` and
-`LOGINJS_APP_ID` (default `loginjs-dev`). The forced-password-change and lockout cases also need
-`LOGINJS_SQL_DATABASE`, the host's local SQL Express database, because they set and reset flags on the user there.
-They are skipped without it. Run them only against a local test database.
+Both run `../../eng/Start-DevHost.ps1` (the .NET 11 SDK and SQL Server Express or Docker, as for the SQL tests) and sign
+in as its seeded accounts: `dev-plain`, `dev-mfa` (its current code comes from `/dev/info`) and `dev-change`. The host
+registers the app `loginjs-dev` with the address `http://localhost:5300` and lets that origin call it. Set
+`LOGINJS_IDENTITY_URL` to run them against a DevHost that is already running.
 
-### Against TIQ Identity
-
-TIQ Identity's Development settings register the app `loginjs-dev` with the address `http://localhost:5300`.
-
-1. Bring the local `Identity` database up to date:
-   `dotnet ef database update --context DB --project ToyotaIdentity.Data --startup-project ToyotaIdentity.API`
-2. Run the API: `dotnet run --launch-profile http` in `ToyotaIdentity.API`.
-3. Here: `npm install`, then `LOGINJS_SQL_DATABASE=Identity npm run test:identity` and `npm run test:browser`.
-
-The MFA, lockout and forced-password-change cases change SuperUser in that database and put it back afterwards.
+The server's own rules (lockout, policies, concurrency) are tested in C# by ShiftIdentity.Tests.LongRunning; these
+tests check only that Login JS talks to a real server correctly.
 
 `npm run dev` serves the playground on `http://localhost:5300` to try each call by hand.
 
@@ -99,7 +105,7 @@ The MFA, lockout and forced-password-change cases change SuperUser in that datab
 
 `azure-pipelines.yml` publishes to npm when a tag `login-js-release-<version>` is pushed, and never on pull requests.
 
-1. Raise `version` in `package.json` (and `version` in `src/index.ts`), merge to `master`.
+1. Raise `version` in `package.json` and `src/index.ts` (a unit test checks they match), merge to `master`.
 2. Tag that commit `login-js-release-<version>` (for example `login-js-release-0.2.0`) and push the tag.
 3. The pipeline checks the tag matches the version, runs `npm test`, builds, and publishes with the `NPM` service
    connection. npm stages the publish: nothing is released yet.
