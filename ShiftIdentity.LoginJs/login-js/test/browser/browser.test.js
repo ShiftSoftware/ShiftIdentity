@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+import { server } from '../../playground/server.js';
+
+const IDENTITY_URL = process.env.LOGINJS_IDENTITY_URL ?? 'http://localhost:5105';
+const USERNAME = process.env.LOGINJS_USERNAME ?? 'SuperUser';
+const PASSWORD = process.env.LOGINJS_PASSWORD ?? '1';
+const PLAYGROUND = 'http://localhost:5300/?identity=' + encodeURIComponent(IDENTITY_URL);
+
+let browser;
+test.before(async () => {
+  await new Promise((resolve) => server.listen(5300, resolve));
+  browser = await chromium.launch({ channel: process.env.LOGINJS_BROWSER ?? 'msedge' });
+});
+test.after(async () => {
+  await browser?.close();
+  server.close();
+});
+
+const user = async (page) => JSON.parse(await page.locator('#user').textContent());
+const result = async (page) => JSON.parse(await page.locator('#result').textContent());
+
+async function headlessSignIn(page) {
+  await page.goto(PLAYGROUND);
+  await page.fill('#username', USERNAME);
+  await page.fill('#password', PASSWORD);
+  await page.click('#sign-in button');
+  await page.waitForFunction(() => document.getElementById('user').textContent !== 'null');
+}
+
+test('headless sign-in from another origin, then a token', async () => {
+  const page = await browser.newPage();
+  await headlessSignIn(page);
+  assert.equal((await result(page)).kind, 'signedIn');
+  assert.equal((await user(page)).username, USERNAME);
+
+  await page.click('#token');
+  await page.waitForFunction(() => document.getElementById('result').textContent.includes('tokenAvailable'));
+  assert.ok((await result(page)).token.split('.').length === 3);
+  await page.close();
+});
+
+test('a wrong password shows the refusal', async () => {
+  const page = await browser.newPage();
+  await page.goto(PLAYGROUND);
+  await page.fill('#password', 'wrong-password');
+  await page.click('#sign-in button');
+  await page.waitForFunction(() => document.getElementById('result').textContent.includes('refused'));
+  assert.deepEqual(await result(page), { kind: 'refused', reason: 'invalidProof' });
+  await page.close();
+});
+
+test('signing out in one tab signs out the other', async () => {
+  const context = await browser.newContext();
+  const first = await context.newPage();
+  await headlessSignIn(first);
+  const second = await context.newPage();
+  await second.goto(PLAYGROUND);
+  assert.equal((await user(second)).username, USERNAME);
+
+  await first.click('#sign-out');
+  await second.waitForFunction(() => document.getElementById('user').textContent === 'null', null, { timeout: 5000 });
+  await context.close();
+});
+
+test('sign-in through Identity\'s page comes back signed in', async () => {
+  const page = await browser.newPage();
+  await page.goto(PLAYGROUND);
+  await page.click('#page');
+  await page.waitForURL(/\/Identity\/login/, { timeout: 30000 });
+  await page.locator('input[type=text]').first().fill(USERNAME);
+  await page.locator('input[type=password]').first().fill(PASSWORD);
+  await page.locator('button[type=submit]').first().click();
+
+  const allow = page.getByRole('button', { name: /allow/i });
+  const back = page.waitForURL(/localhost:5300\/signed-in/, { timeout: 30000 });
+  await Promise.race([back, allow.click({ timeout: 30000 }).catch(() => {})]);
+  await back;
+
+  await page.waitForFunction(() => document.getElementById('user').textContent !== 'null');
+  assert.equal((await result(page)).kind, 'signedIn');
+  assert.equal((await user(page)).username, USERNAME);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('loginjs-playground.session')));
+  assert.equal(stored.source, 'app');
+  assert.equal(await page.evaluate(() => localStorage.getItem('loginjs-playground.session.redirect')), null);
+  await page.close();
+});

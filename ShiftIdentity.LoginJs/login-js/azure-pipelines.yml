@@ -1,0 +1,66 @@
+trigger:
+  tags:
+    include:
+      - login-js-release-*
+
+pr: none
+
+variables:
+  - name: packageDir
+    value: ShiftIdentity.LoginJs/login-js
+  - group: Deployment
+
+steps:
+  - task: UseNode@1
+    inputs:
+      version: '22.x'
+      checkLatest: false
+    displayName: 'Set up Node.js'
+
+  - script: node -e "const v = require('./package.json').version; const tag = process.env.BUILD_SOURCEBRANCHNAME; if (tag !== 'login-js-release-' + v) { console.error('Tag ' + tag + ' does not match package.json version ' + v); process.exit(1); }"
+    displayName: 'Check the tag matches the version'
+    workingDirectory: $(packageDir)
+    condition: and(succeeded(), contains(variables['Build.SourceBranch'], 'refs/tags/login-js-release-'))
+
+  - task: Npm@1
+    displayName: 'Install dependencies'
+    inputs:
+      command: 'custom'
+      workingDir: $(packageDir)
+      customCommand: 'ci --ignore-scripts'
+
+  - task: Npm@1
+    displayName: 'Type check and unit tests'
+    inputs:
+      command: 'custom'
+      workingDir: $(packageDir)
+      customCommand: 'test'
+
+  - task: Npm@1
+    displayName: 'Build the project'
+    inputs:
+      command: 'custom'
+      workingDir: $(packageDir)
+      customCommand: 'run build'
+
+  - task: Npm@1
+    displayName: 'Publish to npm'
+    condition: and(succeeded(), contains(variables['Build.SourceBranch'], 'refs/tags/login-js-release-'))
+    inputs:
+      command: 'publish'
+      workingDir: $(packageDir)
+      publishEndpoint: 'NPM'
+
+  - script: node -e "setTimeout(() => {}, 60000)"
+    displayName: 'Wait for npm registry propagation'
+    condition: and(succeeded(), contains(variables['Build.SourceBranch'], 'refs/tags/login-js-release-'))
+
+  - task: Npm@1
+    displayName: 'Purge jsDelivr CDN cache'
+    condition: and(succeeded(), contains(variables['Build.SourceBranch'], 'refs/tags/login-js-release-'))
+    continueOnError: true
+    retryCountOnTaskFailure: 2
+    inputs:
+      command: 'custom'
+      workingDir: $(packageDir)
+      customCommand: 'run purge'

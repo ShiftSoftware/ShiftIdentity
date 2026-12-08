@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <MSBuildAllProjects Condition="'$(MSBuildVersion)' == '' Or '$(MSBuildVersion)' &lt; '16.0'">$(MSBuildAllProjects);$(MSBuildThisFileFullPath)</MSBuildAllProjects>
+    <HasSharedItems>true</HasSharedItems>
+    <SharedGUID>7b3f2c1e-9a4d-4e6b-8f1a-2c5d7e9b0a43</SharedGUID>
+  </PropertyGroup>
+  <PropertyGroup Label="Configuration">
+    <Import_RootNamespace>login_js</Import_RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)*" Exclude="$(MSBuildThisFileDirectory)*.shproj;$(MSBuildThisFileDirectory)*.projitems" />
+    <None Include="$(MSBuildThisFileDirectory)automation\**\*" />
+    <None Include="$(MSBuildThisFileDirectory)docs\**\*" />
+    <None Include="$(MSBuildThisFileDirectory)fonts\**\*" />
+    <None Include="$(MSBuildThisFileDirectory)playground\**\*" />
+    <None Include="$(MSBuildThisFileDirectory)src\**\*" />
+    <None Include="$(MSBuildThisFileDirectory)test\**\*" />
+  </ItemGroup>
+</Project>
