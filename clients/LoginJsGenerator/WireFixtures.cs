@@ -4,7 +4,9 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Http;
 using ShiftSoftware.ShiftEntity.Model;
+using ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.DTOs;
 using ShiftSoftware.ShiftIdentity.Core.Enums;
@@ -16,14 +18,14 @@ static class WireFixtures
 {
     static readonly DateTimeOffset Expires = new(2026, 10, 8, 10, 5, 0, TimeSpan.Zero);
 
-    public static string Generate(EndpointSource endpoints)
+    public static string Generate()
     {
         var outcomes = Outcomes();
-        var derived = typeof(AuthOutcome).GetCustomAttributes<JsonDerivedTypeAttribute>().Select(x => x.DerivedType).ToHashSet();
-        var missing = derived.Except(outcomes.Select(x => x.Value.GetType())).Select(x => x.Name).ToList();
+        var kinds = typeof(AuthOutcome).GetCustomAttributes<JsonDerivedTypeAttribute>().Select(kind => kind.DerivedType);
+        var missing = kinds.Except(outcomes.Values.Select(outcome => outcome.GetType())).Select(kind => kind.Name).ToList();
         if (missing.Count > 0) throw new InvalidOperationException("WireFixtures has no sample of " + string.Join(", ", missing) + ".");
 
-        var answers = outcomes.Select(x => (x.Key, Status: endpoints.StatusOf(x.Value), Body: (object)x.Value, Type: typeof(AuthOutcome)))
+        var answers = outcomes.Select(outcome => (outcome.Key, Status: StatusOf(outcome.Value), Body: (object)outcome.Value, Type: typeof(AuthOutcome)))
             .Append(("providers", 200, new SignInProviders(true, true, ["example.test"]), typeof(SignInProviders)))
             .Append(("legacyToken", 200, new ShiftEntityResponse<TokenDTO>(Token("app")), typeof(ShiftEntityResponse<TokenDTO>)))
             .Append(("legacyRefused", 400, new ShiftEntityResponse<TokenDTO> { Message = new Message { Body = "Failed to generate the token" } }, typeof(ShiftEntityResponse<TokenDTO>)))
@@ -45,6 +47,8 @@ static class WireFixtures
         }
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n";
     }
+
+    static int StatusOf(AuthOutcome outcome) => ((IStatusCodeHttpResult)AdmissionEndpoints.Result(outcome)).StatusCode!.Value;
 
     static Dictionary<string, AuthOutcome> Outcomes()
     {

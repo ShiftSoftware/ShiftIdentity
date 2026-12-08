@@ -58,15 +58,16 @@ host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin. Arabic
 
 Nothing about the server's wire format is written by hand. Building `../LoginJsGenerator` writes:
 
-- `src/generated/identity.ts`: the ShiftIdentity.Core requests and answers listed in the generator's
-  `TypeScriptContract.cs` and the types they use, the enums with their numbers, the `AuthOutcome` union by its `kind`,
-  and the routes (`IdentityV2Routes`, `IdentityAuthRoutes`), read from ShiftIdentity.AspNetCore's endpoint files.
+- `src/generated/identity.ts`: every type marked `[TypeScriptModel]` and the types they use, the enums with their
+  numbers, the `AuthOutcome` union by its `kind`, and the routes (`IdentityV2Routes`, `IdentityAuthRoutes`), the
+  constants in ShiftIdentity.AspNetCore's `Endpoints/IdentityRoutes.cs` that the endpoints map.
 - `test/fixtures/wire.json`: one answer of every kind the server sends, serialized from the C# types in camelCase and in
-  PascalCase, with the status code the endpoints give it. `test/unit/wire.test.js` runs each through Login JS.
+  PascalCase, with the status code `AdmissionEndpoints.Result` gives it. `test/unit/wire.test.js` runs each through
+  Login JS.
 
-Both files are committed, and the server's code knows nothing of them. `npm test` fails when they differ from what the
-server produces, so a change to a wire type or route needs a build of the generator in the same change. When Login JS
-starts sending a new request type, add it to the list in `TypeScriptContract.cs`.
+Both files are committed. `npm test` fails when they differ from what the server produces, so a change to a wire type
+or route needs a build of the generator in the same change. When Login JS starts sending a new request type, mark it
+`[TypeScriptModel]`. A new route goes in `IdentityRoutes.cs`.
 
 ## Source
 

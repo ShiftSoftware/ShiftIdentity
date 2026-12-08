@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace ShiftSoftware.ShiftIdentity.Core.Models;
 
+[TypeScriptModel]
 public class AuthCodeModel
 {
     public Guid Code { get; set; }
