@@ -36,8 +36,8 @@ else
     </div>
     <nav class="identity-preview-bar" aria-label="Email preview">
         <a href="@($"{Constants.IdentityRoutePreifix}/Preview")">Preview</a>
-        <a href="@Link("ResetPassword")" aria-current="@(Screen == "ResetPassword" ? "page" : null)">Reset email</a>
-        <a href="@Link("VerifyEmail")" aria-current="@(Screen == "VerifyEmail" ? "page" : null)">Verify email</a>
+        <a href="@Link(nameof(ResetPassword))" aria-current="@(Screen == nameof(ResetPassword) ? "page" : null)">Reset email</a>
+        <a href="@Link(nameof(VerifyEmail))" aria-current="@(Screen == nameof(VerifyEmail) ? "page" : null)">Verify email</a>
         <a href="@Link(MicrosoftOnly)" aria-current="@(Screen == MicrosoftOnly ? "page" : null)">Microsoft-only notice</a>
         <span></span>
         <button type="button" aria-pressed="@Pressed(mobile)" @onclick="() => mobile = !mobile">Mobile</button>
@@ -76,8 +76,8 @@ else
 
     private AuthenticationOperationPurpose? Purpose => Screen switch
     {
-        "ResetPassword" or MicrosoftOnly => AuthenticationOperationPurpose.PasswordResetEmail,
-        "VerifyEmail" => AuthenticationOperationPurpose.EmailVerify,
+        nameof(ResetPassword) or MicrosoftOnly => AuthenticationOperationPurpose.PasswordResetEmail,
+        nameof(VerifyEmail) => AuthenticationOperationPurpose.EmailVerify,
         _ => null
     };
 
@@ -90,7 +90,7 @@ else
     private SecurityEmailBody Body() => SecurityEmailLayout.Compose(new(Purpose!.Value,
         longName ? Sample.LongName : Sample.FullName, Sample.Username,
         Screen == MicrosoftOnly ? Navigation.ToAbsoluteUri($"{Constants.IdentityRoutePreifix}/login").AbsoluteUri
-            : Navigation.ToAbsoluteUri($"{Constants.IdentityRoutePreifix}/{Screen}#grant=preview&purpose={Purpose}").AbsoluteUri,
+            : Navigation.ToAbsoluteUri(SecurityLinkPreview.Link(Screen, PreviewState.Ready)).AbsoluteUri,
         // A sample deadline; off shows the wording for a link without one.
         expiry ? DateTimeOffset.UtcNow.AddHours(1) : null)
     {

@@ -38,6 +38,24 @@ namespace ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Services
             this.http = http;
         }
 
+        public async Task<HttpResponse<ShiftEntityResponse<AuthCodeModel>>> GenerateAuthCodeAsync(GenerateAuthCodeDTO dto)
+        {
+            if (options?.StagedAuthority == true)
+            {
+                var current = await storageService.GetTokenAsync();
+                if (current is { Flow: ShiftSoftware.ShiftIdentity.Core.Enums.AuthPurpose.None } &&
+                    !string.IsNullOrWhiteSpace(current.RefreshToken) && !IsAuthorityToken(current.Token))
+                    await storageService.RenewAsync();
+            }
+            return await httpService.PostAsync<ShiftEntityResponse<AuthCodeModel>, GenerateAuthCodeDTO>(url + "AuthCode", dto);
+        }
+
+        private static bool IsAuthorityToken(string? token)
+        {
+            try { return new Microsoft.IdentityModel.JsonWebTokens.JsonWebToken(token).GetClaim("shift_schema").Value == "2"; }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return false; }
+        }
+
         public async Task LogOutAsync()
         {
             await storageService.RemoveTokenAsync();

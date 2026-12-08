@@ -37,7 +37,6 @@
 
 	<ItemGroup>
 		<None Include="Images\icon.png" Pack="true" PackagePath="\" />
-		<None Include="buildTransitive\*.targets" Pack="true" PackagePath="buildTransitive\" />
 		<Folder Include="Images\" />
 	</ItemGroup>
 

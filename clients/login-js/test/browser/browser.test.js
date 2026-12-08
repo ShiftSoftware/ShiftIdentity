@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { playground } from '../../playground/server.js';
 
@@ -8,7 +7,6 @@ import { IDENTITY_URL, PASSWORD, PLAIN as USERNAME } from '../identity/helpers.j
 const IDENTITY = encodeURIComponent('http://localhost:5300');
 const PLAYGROUND = 'http://localhost:5300/?identity=' + IDENTITY;
 const server = playground(IDENTITY_URL);
-const DIST = fileURLToPath(new URL('../../dist/', import.meta.url));
 
 let browser;
 test.before(async () => {
@@ -67,19 +65,17 @@ test('signing out in one tab signs out the other', async () => {
 });
 
 test('sign-in through Identity\'s page comes back signed in', async () => {
-  // The auth page loads the published Login JS from jsDelivr: run this build in its place.
   const context = await browser.newContext();
-  await context.route('https://cdn.jsdelivr.net/npm/@shift-software/login-js@latest/dist/**', (route) =>
-    route.fulfill({ path: DIST + new URL(route.request().url()).pathname.split('/dist/')[1] }));
   // The DevHost's test-client app returns to https://client.invalid/callback; the playground stands in for that app.
   await context.route('https://client.invalid/**', (route) =>
     route.fulfill({ status: 302, headers: { location: 'http://localhost:5300/Auth/Token' + new URL(route.request().url()).search + '&identity=' + IDENTITY } }));
   const page = await context.newPage();
   await page.goto(PLAYGROUND);
   await page.click('#page');
-  await page.locator('input[name=username]:visible').fill(USERNAME, { timeout: 30000 });
-  await page.locator('input[name=password]:visible').fill(PASSWORD);
-  await page.locator('button[type=submit]:visible').click();
+  await page.waitForURL(/\/Identity\/login/, { timeout: 30000 });
+  await page.locator('input[type=text]').first().fill(USERNAME);
+  await page.locator('input[type=password]').first().fill(PASSWORD);
+  await page.locator('button[type=submit]').first().click();
 
   const allow = page.getByRole('button', { name: /allow/i });
   const back = page.waitForURL(/localhost:5300\/signed-in/, { timeout: 30000 });

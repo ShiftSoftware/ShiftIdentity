@@ -1,4 +1,4 @@
-﻿using Bunit;
+using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
@@ -162,4 +162,38 @@ public sealed class AdmissionRoutingTests
         Assert.Equal(permitted, cut.FindAll("a[href='Identity/UserList']").Count == 1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Routed_login_resolves_host_context_and_only_navigates_after_complete_session(bool challenge)
+    {
+        using var context = new BunitContext();
+        var store = new RecordingStore();
+        var calls = new List<string>();
+        var transport = new ScriptedHttp(request => { calls.Add(request.RequestUri!.AbsolutePath); return Task.FromResult<AuthOutcome>(challenge ? AuthenticationFlowTests.Challenge() : AuthenticationFlowTests.Session()); });
+        var http = transport.Client(); var flow = new AuthenticationFlow(http, store.Session);
+        var ui = new AdmissionUiContext(flow, store.Session, http);
+        context.Services.AddSingleton(http); context.Services.AddSingleton(store); context.Services.AddSingleton(store.Session);
+        context.Services.AddShiftBlazor(o => o.ShiftConfiguration = c => c.BaseAddress = "https://identity.invalid/");
+        context.Services.AddShiftIdentityDashboardBlazor(_ => { });
+        context.Services.AddTransient(sp => new ShiftIdentityLocalizer(sp, typeof(ShiftSoftwareLocalization.Identity.Resource)));
+        context.AddAuthorization(); context.JSInterop.Mode = JSRuntimeMode.Loose;
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("Identity/login");
+        var cut = context.Render<CascadingValue<AdmissionUiContext>>(p => p.Add(x => x.Value, ui).AddChildContent<LoginForm>());
+        cut.FindAll("input")[0].Input("synthetic"); cut.FindAll("input")[1].Input("password");
+        await FormSubmission.SubmitAsync(cut);
+        Assert.Equal("/api/identity/v2/login", Assert.Single(calls));
+        if (challenge)
+        {
+            Assert.Empty(store.Writes);
+            Assert.EndsWith("Identity/login?view=challenge", navigation.Uri);
+            Assert.Single(cut.FindComponents<MfaForm>());
+        }
+        else
+        {
+            Assert.Single(store.Writes);
+            Assert.Equal(navigation.BaseUri, navigation.Uri);
+        }
+    }
 }

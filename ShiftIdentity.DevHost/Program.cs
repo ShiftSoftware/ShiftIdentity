@@ -1,10 +1,9 @@
-﻿using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using ShiftIdentity.DevHost;
 using ShiftIdentity.Tests.Infrastructure;
 using ShiftSoftware.ShiftEntity.Core;
-using ShiftSoftware.ShiftIdentity.Dashboard.AspNetCore.Extentsions;
 using ShiftSoftware.TypeAuth.AspNetCore.Extensions;
 
 // A local identity host for hand review. See the project file for what it is and what it is not.
@@ -62,7 +61,6 @@ await using var app = builder.Build();
 app.UseDevHostGuard(hosts, options.LanAddress is not null, loopbackOrigin, options.TunnelOrigin);
 app.UseRefreshFaults();
 app.UseBlazorFrameworkFiles();
-app.UseShiftIdentityAuthPages();
 // The static files include the JavaScript token client for the /dev pages, at the path the ShiftIdentity.Blazor package
 // ships it: _content/ShiftSoftware.ShiftIdentity.Blazor/clients/. Through the project reference the files are read from
 // clients/javascript/src, so an edit there needs no rebuild.

@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,12 +24,74 @@ public sealed class GoogleLoginComponentTests
     private const string Authorize = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x";
 
     [Fact]
+    public void The_buttons_show_for_the_providers_the_host_turned_on_Microsoft_first()
+    {
+        using (var google = Context(new(false, true), out _, out _, out var flow))
+        {
+            var only = google.Render<LoginForm>(p => p.Add(x => x.AdmissionFlow, flow));
+            Assert.Single(only.FindAll("[data-testid=login-google]"));
+            Assert.Empty(only.FindAll("[data-testid=login-microsoft]"));
+        }
+        using var both = Context(new(true, true), out _, out _, out var enabled);
+        var cut = both.Render<LoginForm>(p => p.Add(x => x.AdmissionFlow, enabled));
+        Assert.Equal(["login-microsoft", "login-google"], cut.FindAll("button.auth-provider").Select(x => x.GetAttribute("data-testid")));
+        Assert.Single(cut.FindAll(".auth-divider"));
+        Assert.Contains("Sign in with Google", cut.Find("[data-testid=login-google]").TextContent);
+    }
+
+    [Fact]
+    public async Task The_Google_button_keeps_its_own_pending_state_then_leaves_for_Google()
+    {
+        using var context = Context(new(true, true), out var http, out _, out var flow);
+        var store = context.JSInterop.SetupVoid("sessionStorage.setItem", _ => true);
+        store.SetVoidResult();
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        var cut = context.Render<LoginForm>(p => p.Add(x => x.AdmissionFlow, flow));
+        await cut.Find("[data-testid=login-google]").ClickAsync(new());
+        Assert.Equal(Authorize, navigation.Uri);
+        Assert.Equal(Pending, store.Invocations.Single().Arguments[0]);
+        Assert.Single(http.Requests);
+        Assert.EndsWith("/providers/google/start", http.Paths.Single());
+    }
+
+    [Fact]
     public async Task A_Google_start_that_points_anywhere_but_Google_is_refused()
     {
         using var context = Context(new(false, true), out _, out _, out var flow, authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
         var (outcome, verifier) = await flow.StartProviderAsync(SignInProvider.Google);
         Assert.IsType<AuthenticationRefused>(outcome);
         Assert.Null(verifier);
+    }
+
+    [Fact]
+    public void The_Google_return_completes_at_Google_s_route_with_the_kept_verifier()
+    {
+        using var context = Context(new(false, true), out var http, out var store, out var flow);
+        context.JSInterop.Setup<string?>("sessionStorage.getItem", Pending)
+            .SetResult(JsonSerializer.Serialize(new { Verifier = new string('v', 43), ReturnUrl = "/orders" }));
+        context.JSInterop.SetupVoid("sessionStorage.removeItem", Pending).SetVoidResult();
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("/Identity/login#google=handle.value");
+        context.Render<LoginForm>(p => p.Add(x => x.AdmissionFlow, flow)).WaitForAssertion(() => Assert.Single(store.Writes));
+        Assert.EndsWith("/providers/google/complete", http.Paths.Single());
+        var complete = JsonSerializer.Deserialize<CompleteProviderSignInRequest>(http.Requests.Single().Body, ScriptedHttp.Json)!;
+        Assert.Equal(("handle.value", new string('v', 43)), (complete.Handle, complete.CodeVerifier));
+        Assert.DoesNotContain("handle.value", navigation.Uri);
+    }
+
+    [Theory]
+    [InlineData("ProviderAccountNotFound", "No account uses this Google account's email.", null)]
+    [InlineData("ProviderEmailUnverified", "Google can't confirm this account's email.", null)]
+    [InlineData("InvalidGrant", "Google sign-in didn't complete.", "GOOGLE-INVALIDGRANT")]
+    public void A_returned_Google_failure_shows_Google_s_message(string code, string message, string? reference)
+    {
+        using var context = Context(new(true, true), out var http, out _, out var flow);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Identity/login#google-error=" + code);
+        var cut = context.Render<LoginForm>(p => p.Add(x => x.AdmissionFlow, flow));
+        Assert.Contains(message, cut.Find("[data-testid=login-failure-message]").TextContent);
+        if (reference is null) Assert.Empty(cut.FindAll("[data-testid=login-failure-reference]"));
+        else Assert.Contains(reference, cut.Find("[data-testid=login-failure-reference]").TextContent);
+        Assert.Empty(http.Requests);
     }
 
     [Fact]
