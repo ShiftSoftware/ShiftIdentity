@@ -5,7 +5,8 @@ import { camelKeys, v2 } from '../../src/http.ts';
 
 export const IDENTITY_URL = process.env.LOGINJS_IDENTITY_URL;
 if (!IDENTITY_URL) throw new Error('Run these tests with npm run test:identity, which starts ShiftIdentity.DevHost.');
-export const APP_ID = 'loginjs-dev';
+export const APP_ID = 'test-client';
+export const APP_CALLBACK = 'https://client.invalid/callback/Auth/Token';
 export const PLAIN = 'dev-plain';
 export const MFA = 'dev-mfa';
 export const CHANGE = 'dev-change';

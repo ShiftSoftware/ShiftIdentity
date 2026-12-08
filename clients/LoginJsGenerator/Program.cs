@@ -2,14 +2,26 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
+var check = args.Contains("--check");
+args = args.Where(arg => arg != "--check").ToArray();
 var project = Path.GetFullPath(args.Length > 0 ? args[0] : Directory.GetCurrentDirectory());
 var loginJs = Path.Combine(project, "..", "login-js");
 var page = args.Length > 1 ? args[1] : Path.Combine(project, "..", "..", "ShiftIdentity.Dashboard.Blazor", "wwwroot", "auth", "index.html");
 var resources = args.Length > 2 ? args[2] : Path.Combine(project, "..", "..", "..", "ShiftFrameworkLocalization", "ShiftSoftwareLocalization", "Identity");
 var source = Path.Combine(loginJs, "src", "auth-pages");
-
-WriteGenerated(Path.Combine(loginJs, "src", "generated", "identity.ts"), TypeScriptContract.Generate());
-WriteGenerated(Path.Combine(loginJs, "test", "fixtures", "wire.json"), WireFixtures.Generate());
+var endpoints = new EndpointSource(Path.Combine(project, "..", ".."));
+var contract = new Dictionary<string, string>
+{
+    [Path.Combine(loginJs, "src", "generated", "identity.ts")] = TypeScriptContract.Generate(endpoints),
+    [Path.Combine(loginJs, "test", "fixtures", "wire.json")] = WireFixtures.Generate(endpoints),
+};
+if (check)
+{
+    var stale = contract.Where(file => !File.Exists(file.Key) || File.ReadAllText(file.Key).ReplaceLineEndings("\n") != file.Value).Select(file => file.Key).ToList();
+    foreach (var file in stale) Console.Error.WriteLine($"LoginJsGenerator: {Path.GetFullPath(file)} is out of date. Build clients/LoginJsGenerator to rewrite it.");
+    Environment.Exit(stale.Count == 0 ? 0 : 1);
+}
+foreach (var (file, content) in contract) WriteGenerated(file, content);
 
 if (!File.Exists(page) || !Directory.Exists(resources))
 {

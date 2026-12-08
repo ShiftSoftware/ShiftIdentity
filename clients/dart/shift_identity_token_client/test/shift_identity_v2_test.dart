@@ -452,17 +452,12 @@ void main() {
     final authPurpose = csharp('ShiftIdentity.Core/Enums/AuthPurpose.cs');
     final endpoints =
         csharp('ShiftIdentity.AspNetCore/Endpoints/AdmissionEndpoints.cs');
-    final routes = csharp('ShiftIdentity.Core/Authentication/IdentityRoutes.cs');
-    final statuses =
-        csharp('ShiftIdentity.Core/Authentication/AuthOutcomeStatus.cs');
     final jsFixtures =
         csharp('clients/javascript/test/fixtures/v2-refresh-responses.json');
     final skip = authOutcome == null ||
             tokenDto == null ||
             authPurpose == null ||
-            endpoints == null ||
-            routes == null ||
-            statuses == null
+            endpoints == null
         ? 'the ShiftIdentity server source is not next to this package'
         : null;
 
@@ -540,20 +535,14 @@ void main() {
 
     test('the refresh route and its status codes match the server endpoints',
         () {
-      expect(routes!, contains('Base = "api/identity/v2"'));
-      expect(routes, contains('Refresh = "refresh"'));
-      expect(endpoints!,
-          contains(RegExp(r'MapGroup\("/" \+ IdentityV2Routes\.Base\)')));
-      expect(endpoints,
-          contains(RegExp(r'group\.MapPost\(IdentityV2Routes\.Refresh,')));
-      expect(endpoints,
-          contains(RegExp(r'statusCode: AuthOutcomeStatus\.Of\(result\)')));
+      expect(endpoints!, contains(RegExp(r'MapGroup\("/api/identity/v2"\)')));
+      expect(endpoints, contains(RegExp(r'group\.MapPost\("/refresh"')));
       expect(
-          statuses!,
+          endpoints,
           contains(
               RegExp(r'AuthenticationFailure\.Unavailable\s*\}\s*=>\s*503')));
       expect(
-          statuses,
+          endpoints,
           contains(RegExp(
               r'AuthenticationFailure\.StaleOperation\s*\}\s*=>\s*409')));
       expect(ShiftIdentityV2Issuer.refreshPath, '/api/identity/v2/refresh');

@@ -33,7 +33,7 @@ public static class ShiftIdentityAuthEndpoints
     public static IEndpointRouteBuilder MapShiftIdentityAuthEndpoints(this IEndpointRouteBuilder app)
     {
         // POST api/Auth/Refresh — anonymous; validates the refresh token manually. no-store cache headers preserved.
-        app.MapPost(IdentityAuthRoutes.Refresh, async (RefreshDTO dto, HttpContext httpContext, AuthService authService, ShiftIdentityLocalizer Loc) =>
+        app.MapPost("api/Auth/Refresh", async (RefreshDTO dto, HttpContext httpContext, AuthService authService, ShiftIdentityLocalizer Loc) =>
         {
             httpContext.Response.Headers["Cache-Control"] = "no-store, no-cache";
             httpContext.Response.Headers["Pragma"] = "no-cache";
@@ -52,7 +52,7 @@ public static class ShiftIdentityAuthEndpoints
         }).AllowAnonymous();
 
         // POST api/Auth/AuthCode — anonymous route, but requires an authenticated user.
-        app.MapPost(IdentityAuthRoutes.AuthCode, async (GenerateAuthCodeDTO generateAuthCodeDto, HttpContext httpContext, AuthCodeService authCodeService, IClaimService claimService, ShiftIdentityLocalizer Loc) =>
+        app.MapPost("api/Auth/AuthCode", async (GenerateAuthCodeDTO generateAuthCodeDto, HttpContext httpContext, AuthCodeService authCodeService, IClaimService claimService, ShiftIdentityLocalizer Loc) =>
         {
             if (httpContext.RequestServices.GetService<IdentityAdmissionServices>() is { } admission)
             {
@@ -89,7 +89,7 @@ public static class ShiftIdentityAuthEndpoints
         }).AllowAnonymous();
 
         // POST api/Auth/TokenWithAppIdOnly — anonymous; PKCE-verified external token.
-        app.MapPost(IdentityAuthRoutes.TokenWithAppIdOnly, async (GenerateExternalTokenWithAppIdOnlyDTO dto, HttpContext httpContext, AuthService authService, ShiftIdentityLocalizer Loc) =>
+        app.MapPost("api/Auth/TokenWithAppIdOnly", async (GenerateExternalTokenWithAppIdOnlyDTO dto, HttpContext httpContext, AuthService authService, ShiftIdentityLocalizer Loc) =>
         {
             if (httpContext.RequestServices.GetService<IdentityAdmissionServices>() is { } admission)
             {

@@ -29,7 +29,7 @@ export async function signInWithProvider(context: Context, provider: Provider, o
   const verifier = createVerifier();
   const request: Partial<StartProviderSignInRequest> = { codeChallenge: await sha256Challenge(verifier) };
   if (context.language) request.language = context.language;
-  const response = await postJson(context, v2(IdentityV2Routes.providerStart, { provider }), request);
+  const response = await postJson(context, v2(IdentityV2Routes.providersStart, { provider }), request);
   if (isUnavailable(response.status)) return unavailable(response);
   const body = response.body as AuthOutcome | null;
   if (response.status !== 200 || body?.kind !== 'providerRedirect' || typeof body.url !== 'string' || !body.url.startsWith(PROVIDERS[provider])) {
@@ -58,6 +58,6 @@ export async function handleProviderReturn(context: Context, url?: string): Prom
     return { kind: 'refused', reason: 'noPendingSignIn', provider, returnUrl };
   }
   const request: CompleteProviderSignInRequest = { handle: fragment.get(provider) ?? '', codeVerifier: started.verifier };
-  const result = await continueWith(context, v2(IdentityV2Routes.providerComplete, { provider }), request, started.verifier);
+  const result = await continueWith(context, v2(IdentityV2Routes.providersComplete, { provider }), request, started.verifier);
   return { ...result, provider, returnUrl };
 }

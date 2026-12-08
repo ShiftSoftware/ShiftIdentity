@@ -9,15 +9,13 @@
 # -Lan also binds the machine's private LAN address, so that a phone on the same network can open the device
 # confirmation page from the QR code. -TunnelUrl is the HTTPS address of a tunnel to -Port (for example
 # `devtunnel host -p 5288`), which the QR code then shows to phones. -AccessLifetimeSeconds shortens the access token
-# (at most 900) to watch renewal. -AppOrigin lets one app page on this machine call the API across origins, for example
-# http://localhost:5300 for Login JS's playground. Visual Studio runs the same host from its DevHost launch profile.
+# (at most 900) to watch renewal. Visual Studio runs the same host from its DevHost launch profile.
 param(
     [int]$Port = 0,
     [switch]$Lan,
     [string]$LanAddress,
     [string]$TunnelUrl,
     [int]$AccessLifetimeSeconds = 900,
-    [string]$AppOrigin,
     [string]$ArtifactsPath = (Join-Path ([IO.Path]::GetTempPath()) 'ShiftIdentityDevHost')
 )
 $ErrorActionPreference = 'Stop'
@@ -29,7 +27,6 @@ if ((Split-Path $root -Leaf) -ne 'ShiftIdentity') {
     $build += "-p:CustomAfterMicrosoftCommonTargets=$(Join-Path $PSScriptRoot 'WorktreeReferences.targets')"
 }
 $hostArguments = @('--port', $Port, '--access-lifetime', $AccessLifetimeSeconds)
-if ($AppOrigin) { $hostArguments += @('--app-origin', $AppOrigin) }
 if ($LanAddress) { $hostArguments += @('--lan-address', $LanAddress) }
 elseif ($Lan) { $hostArguments += '--lan' }
 if ($TunnelUrl) {

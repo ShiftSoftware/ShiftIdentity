@@ -17,18 +17,18 @@ internal static class DeviceAuthorizationEndpoints
 {
     internal static void MapDeviceAuthorizationEndpoints(this RouteGroupBuilder group)
     {
-        group.MapPost(IdentityV2Routes.DeviceAuthorize, async (StartDeviceAuthorizationRequest request, HttpContext context,
+        group.MapPost("/device/authorize", async (StartDeviceAuthorizationRequest request, HttpContext context,
             IdentityAdmissionServices services, CancellationToken ct) =>
             AdmissionEndpoints.Result(await AuthService.StartDeviceAuthorizationAsync(services, request, Address(context), ct)));
-        group.MapPost(IdentityV2Routes.DeviceToken, async (DeviceTokenRequest request, HttpContext context,
+        group.MapPost("/device/token", async (DeviceTokenRequest request, HttpContext context,
             IdentityAdmissionServices services, CancellationToken ct) =>
             TokenResult(await AuthService.PollDeviceAuthorizationAsync(services, request, Address(context), ct)));
-        group.MapGet(IdentityV2Routes.Device, async (string userCode, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
+        group.MapGet("/device/{userCode}", async (string userCode, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             AdmissionEndpoints.Result(await AuthService.ReadDeviceAuthorizationAsync(services, userCode, Address(context), ct)));
-        group.MapPost(IdentityV2Routes.DeviceApprove, async (ApproveDeviceRequest request, HttpContext context,
+        group.MapPost("/device/approve", async (ApproveDeviceRequest request, HttpContext context,
             IdentityAdmissionServices services, CancellationToken ct) =>
             AdmissionEndpoints.Result(await AuthService.ApproveDeviceAuthorizationAsync(services, request, Address(context), ct)));
-        group.MapPost(IdentityV2Routes.DeviceDeny, async (DeviceUserCodeRequest request, HttpContext context,
+        group.MapPost("/device/deny", async (DeviceUserCodeRequest request, HttpContext context,
             IdentityAdmissionServices services, CancellationToken ct) =>
             AdmissionEndpoints.Result(await AuthService.DenyDeviceAuthorizationAsync(services, request, Address(context), ct)));
     }

@@ -26,7 +26,6 @@ namespace ShiftSoftware.ShiftIdentity.Core.Authentication;
 [JsonDerivedType(typeof(ProviderLinksRead), "providerLinks")]
 [JsonDerivedType(typeof(DeviceAuthorizationStarted), "deviceAuthorizationStarted")]
 [JsonDerivedType(typeof(DeviceAuthorizationView), "deviceAuthorization")]
-[TypeScriptModel]
 public abstract record AuthOutcome;
 
 public sealed record SessionIssued(TokenDTO Session) : AuthOutcome;
@@ -135,7 +134,6 @@ public enum SignInProvider { Microsoft = 1, Google = 2 }
 /// <see cref="MicrosoftDomains"/> are the email domains of the host's trusted Microsoft tenants: an account whose email
 /// is on one signs in only with Microsoft, so the screens can say so before a password is typed. Empty or missing: none.
 /// </summary>
-[TypeScriptModel]
 public sealed record SignInProviders(bool Microsoft, bool Google = false, IReadOnlyList<string>? MicrosoftDomains = null)
 {
     /// <summary>Whether <paramref name="email"/> is on one of <see cref="MicrosoftDomains"/>: exact domain, any case.</summary>
@@ -164,14 +162,12 @@ public sealed record SignInProviders(bool Microsoft, bool Google = false, IReadO
     }
 }
 
-[TypeScriptModel]
 public sealed record StartProviderSignInRequest(
     [property: Required, StringLength(43, MinimumLength = 43)] string CodeChallenge,
     // The culture of the app that asks. A notice about this sign-in is written in it. A malformed value is ignored.
     string? Language = null);
 
 /// <summary>Completes a provider sign-in with the handle the provider's return carried and this browser's verifier.</summary>
-[TypeScriptModel]
 public sealed record CompleteProviderSignInRequest(
     [property: Required, MaxLength(2048)] string Handle,
     [property: Required, StringLength(128, MinimumLength = 43)] string CodeVerifier);
@@ -222,7 +218,6 @@ public sealed record StartMfaRequest(
 /// </summary>
 public sealed record TurnOffMfaRequest(
     [property: Required, RegularExpression(@"^[0-9]{6,8}$")] string Code);
-[TypeScriptModel]
 public sealed record RecoverMfaRequest(
     [property: Required, MaxLength(255)] string Username,
     [property: Required, MaxLength(1024)] string CurrentPassword,
@@ -237,31 +232,25 @@ public sealed record IssueMfaRecoveryRequest(
     [property: Required, StringLength(200, MinimumLength = 3)] string VerificationReference,
     string? UserKey = null);
 
-[TypeScriptModel]
 public sealed record PasswordLoginRequest(
     [property: Required, MaxLength(255)] string Username,
     [property: Required, MaxLength(1024)] string Password,
     [property: Required, StringLength(43, MinimumLength = 43)] string CodeChallenge);
 
-[TypeScriptModel]
 public sealed record CompleteMfaRequest(
     [property: Required, RegularExpression(@"^[0-9]{6,8}$")] string Code,
     [property: Required, StringLength(128, MinimumLength = 43)] string CodeVerifier);
 
-[TypeScriptModel]
 public sealed record RenewSessionRequest(
     [property: Required, MaxLength(16384)] string RefreshToken);
 
 public sealed record StartPasswordChangeRequest(
     [property: Required, StringLength(43, MinimumLength = 43)] string CodeChallenge);
-[TypeScriptModel]
 public sealed record PasswordChangeProofRequest(
     [property: Required, MaxLength(1024)] string CurrentPassword,
     [property: Required, StringLength(128, MinimumLength = 43)] string CodeVerifier);
-[TypeScriptModel]
 public sealed record CompletePasswordChangeRequest(
     [property: Required, MaxLength(512)] string NewPassword,
     [property: Required, StringLength(128, MinimumLength = 43)] string CodeVerifier);
-[TypeScriptModel]
 public sealed record CancelOperationRequest(
     [property: Required, StringLength(128, MinimumLength = 43)] string CodeVerifier);

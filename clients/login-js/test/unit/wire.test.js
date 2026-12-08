@@ -73,7 +73,7 @@ for (const [casing, answers] of Object.entries(wire).filter(([name]) => name !==
     const { auth } = client({
       [v2(IdentityV2Routes.device, { userCode: 'BCDFGHJK' })]: [answer('deviceAuthorization')],
       [v2(IdentityV2Routes.providers)]: [answer('providers')],
-      [v2(IdentityV2Routes.providerStart, { provider: 'microsoft' })]: [answer('providerRedirect')]
+      [v2(IdentityV2Routes.providersStart, { provider: 'microsoft' })]: [answer('providerRedirect')]
     }, { navigate: () => {} });
     const device = await auth.readDevice('BCDF-GHJK');
     assert.equal(device.state, 'pending');

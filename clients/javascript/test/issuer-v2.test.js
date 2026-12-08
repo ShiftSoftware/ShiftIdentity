@@ -18,8 +18,6 @@ const AUTH_OUTCOME = csharp('ShiftIdentity.Core/Authentication/AuthOutcome.cs');
 const TOKEN_DTO = csharp('ShiftIdentity.Core/DTOs/TokenDTO.cs');
 const AUTH_PURPOSE = csharp('ShiftIdentity.Core/Enums/AuthPurpose.cs');
 const ENDPOINTS = csharp('ShiftIdentity.AspNetCore/Endpoints/AdmissionEndpoints.cs');
-const ROUTES = csharp('ShiftIdentity.Core/Authentication/IdentityRoutes.cs');
-const STATUSES = csharp('ShiftIdentity.Core/Authentication/AuthOutcomeStatus.cs');
 
 const T0 = Date.UTC(2026, 9, 8, 10, 0, 0);
 // Refusals that mean "try again later". Every other refusal ends the session.
@@ -153,15 +151,12 @@ test('the recorded answers use the wire names of the C# types', () => {
 });
 
 test('the recorded status codes and the route match the server endpoints', () => {
-    assert.match(ROUTES, /Base = "api\/identity\/v2"/);
-    assert.match(ROUTES, /Refresh = "refresh"/);
-    assert.match(ENDPOINTS, /MapGroup\("\/" \+ IdentityV2Routes\.Base\)/);
-    assert.match(ENDPOINTS, /group\.MapPost\(IdentityV2Routes\.Refresh,/);
-    assert.match(ENDPOINTS, /statusCode: AuthOutcomeStatus\.Of\(result\)/);
-    assert.match(STATUSES, /AuthenticationFailure\.Unavailable\s*\}\s*=>\s*503/);
-    assert.match(STATUSES, /AuthenticationFailure\.StaleOperation\s*\}\s*=>\s*409/);
-    assert.match(STATUSES, /AuthenticationRefused\s*=>\s*400/);
-    assert.match(STATUSES, /_\s*=>\s*200/);
+    assert.match(ENDPOINTS, /MapGroup\("\/api\/identity\/v2"\)/);
+    assert.match(ENDPOINTS, /group\.MapPost\("\/refresh"/);
+    assert.match(ENDPOINTS, /AuthenticationFailure\.Unavailable\s*\}\s*=>\s*503/);
+    assert.match(ENDPOINTS, /AuthenticationFailure\.StaleOperation\s*\}\s*=>\s*409/);
+    assert.match(ENDPOINTS, /AuthenticationRefused\s*=>\s*400/);
+    assert.match(ENDPOINTS, /_\s*=>\s*200/);
     for (const [name, fixture] of Object.entries(fixtures)) {
         const code = fixture.body[wireNaming(fixture)('Code')];
         const failure = typeof code === 'number' ? FAILURES[code] : code;

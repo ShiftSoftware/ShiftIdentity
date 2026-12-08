@@ -4,7 +4,6 @@ using ShiftSoftware.ShiftIdentity.Core.Localization;
 using System.ComponentModel.DataAnnotations;
 namespace ShiftSoftware.ShiftIdentity.Core.DTOs.Auth;
 
-[TypeScriptModel]
 public class GenerateAuthCodeDTO
 {
     public string AppId { get; set; } = default!;

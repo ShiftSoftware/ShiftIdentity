@@ -12,7 +12,7 @@
 		<ProjectReference Include="..\..\ShiftIdentity.Core\ShiftIdentity.Core.csproj" />
 	</ItemGroup>
 
-	<Target Name="RunSelfAfterBuild" AfterTargets="Build">
+	<Target Name="RunSelfAfterBuild" AfterTargets="Build" Condition="'$(RunGenerator)' != 'false'">
 		<Exec Command="dotnet &quot;$(TargetPath)&quot; &quot;$(MSBuildProjectDirectory)&quot;" />
 	</Target>
 </Project>

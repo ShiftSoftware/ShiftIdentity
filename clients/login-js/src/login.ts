@@ -56,7 +56,7 @@ export async function cancelStep(context: Context): Promise<void> {
   context.pending = null;
   if (pending) {
     const body: CancelOperationRequest = { codeVerifier: pending.verifier };
-    await postJson(context, v2(IdentityV2Routes.cancelOperation), body, { Authorization: 'Operation ' + pending.handle });
+    await postJson(context, v2(IdentityV2Routes.operationsCancel), body, { Authorization: 'Operation ' + pending.handle });
   }
 }
 

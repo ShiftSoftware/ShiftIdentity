@@ -3,7 +3,6 @@
 namespace ShiftSoftware.ShiftIdentity.Core.DTOs;
 
 
-[TypeScriptModel]
 public class TokenDTO
 {
     public string Token { get; set; } = default!;

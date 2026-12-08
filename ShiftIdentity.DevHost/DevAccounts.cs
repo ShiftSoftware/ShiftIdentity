@@ -3,7 +3,6 @@ using ShiftIdentity.Tests.Infrastructure;
 using ShiftSoftware.ShiftEntity.Core;
 using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Data;
-using ShiftSoftware.ShiftIdentity.Data.Entities;
 
 namespace ShiftIdentity.DevHost;
 
@@ -31,12 +30,6 @@ internal static class DevAccounts
             await CreateAsync(fixture, "dev-change", "Must change the password when signing in.", requireChange: true),
             await CreateAsync(fixture, "dev-deactivate", "Password only. Use it to try deactivation.")
         };
-        // Login JS's playground and live tests sign in through the app-code handoff as this app.
-        await using (var db = fixture.CreateContext())
-        {
-            db.Apps.Add(new App { AppId = "loginjs-dev", DisplayName = "Login JS playground", RedirectUri = "http://localhost:5300" });
-            await db.SaveChangesAsync();
-        }
         return accounts;
     }
 

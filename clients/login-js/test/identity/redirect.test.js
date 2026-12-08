@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IdentityAuthRoutes } from '../../src/generated/identity.ts';
-import { APP_ID, PLAIN, api, identityToken, liveClient } from './helpers.js';
+import { APP_CALLBACK, APP_ID, PLAIN, api, identityToken, liveClient } from './helpers.js';
 
 async function codeFor(auth, storage, returnUrl) {
   let page;
@@ -18,7 +18,7 @@ test('the code from Identity is exchanged for an app session, once', async () =>
   const { auth, storage } = liveClient();
   const entity = await codeFor(auth, storage, '/orders');
   assert.equal(entity.appId, APP_ID);
-  const callback = 'http://localhost:5300/Auth/Token?AuthCode=' + entity.code + '&ReturnUrl=' + entity.returnUrl;
+  const callback = APP_CALLBACK + '?AuthCode=' + entity.code + '&ReturnUrl=' + entity.returnUrl;
   const verifier = storage.getItem('loginjs.session.redirect');
 
   const result = await auth.handleRedirect(callback);
@@ -34,7 +34,7 @@ test('the code from Identity is exchanged for an app session, once', async () =>
 test('an app session renews through api/Auth/Refresh', async () => {
   const { auth, storage, skip } = liveClient();
   const entity = await codeFor(auth, storage, '/');
-  await auth.handleRedirect('http://localhost:5300/Auth/Token?AuthCode=' + entity.code);
+  await auth.handleRedirect(APP_CALLBACK + '?AuthCode=' + entity.code);
   const first = await auth.getToken();
 
   skip(15 * 60 * 1000);
@@ -48,5 +48,5 @@ test('a code exchanged with another device\'s verifier is refused', async () => 
   const { auth, storage } = liveClient();
   const entity = await codeFor(auth, storage, '/');
   storage.setItem('loginjs.session.redirect', crypto.randomUUID());
-  assert.deepEqual(await auth.handleRedirect('http://localhost:5300/Auth/Token?AuthCode=' + entity.code), { kind: 'refused', reason: 'invalidCode', serverMessage: 'Failed to generate the token' });
+  assert.deepEqual(await auth.handleRedirect(APP_CALLBACK + '?AuthCode=' + entity.code), { kind: 'refused', reason: 'invalidCode', serverMessage: 'Failed to generate the token' });
 });
