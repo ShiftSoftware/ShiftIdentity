@@ -7,7 +7,7 @@ pr: none
 
 variables:
   - name: packageDir
-    value: ShiftIdentity.Clients/login-js
+    value: clients/login-js
   - group: Deployment
 
 steps:
