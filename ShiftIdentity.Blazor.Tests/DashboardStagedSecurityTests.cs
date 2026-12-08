@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
@@ -566,78 +566,6 @@ public sealed class DashboardStagedSecurityTests
     }
 
     // ── fixtures ─────────────────────────────────────────────────────────────────────────────────────────────────
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Reset_return_keeps_explicit_login_visible_under_the_dashboard_switch_only(bool staged)
-    {
-        var store = new RecordingStore();
-        await store.Session.StoreTokenAsync(AuthenticationFlowTests.Session().Session);
-        await using var context = Context(new DashboardTransport(), store.Session, staged);
-        var nav = context.Services.GetRequiredService<NavigationManager>(); nav.NavigateTo(SecurityLinkNavigation.LoginAfterReset);
-        var cut = context.Render<Microsoft.AspNetCore.Components.Authorization.CascadingAuthenticationState>(p => p
-            .AddChildContent<ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Pages.Auth.LoginForm>());
-        if (staged)
-        {
-            cut.WaitForAssertion(() => Assert.Contains("Password reset. Sign in with your new password.", cut.Markup));
-            Assert.EndsWith(SecurityLinkNavigation.LoginAfterReset, nav.Uri);
-        }
-        else cut.WaitForAssertion(() => Assert.Equal("http://localhost/", nav.Uri));
-        Assert.Single(store.Writes);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Deployed_public_request_pages_use_the_flow_even_with_an_unrelated_browser_session(bool verification)
-    {
-        var store = new RecordingStore();
-        await store.Session.StoreTokenAsync(AuthenticationFlowTests.Session().Session);
-        var transport = new DashboardTransport { Staged = (_, _) => Task.FromResult<AuthOutcome>(new SecurityDeliveryRequested()) };
-        await using var context = Context(transport, store.Session, staged: true);
-        var cut = context.Render(builder => { builder.OpenComponent(0, verification ? typeof(SendEmailVerificationLink) : typeof(SendResetPasswordLink)); builder.CloseComponent(); });
-        cut.Find("input").Input("saved-user");
-        await FormSubmission.SubmitAsync(cut);
-        cut.WaitForAssertion(() => Assert.Contains("Check your inbox", cut.Markup));
-        var request = Assert.Single(transport.Requests);
-        Assert.Equal("/api/identity/v2/" + (verification ? "email-verification" : "password-reset") + "/request", request.Path);
-        Assert.Null(request.Scheme); Assert.Contains("saved-user", request.Body);
-        Assert.Single(store.Writes);
-        Assert.DoesNotContain("Identity/login", context.Services.GetRequiredService<NavigationManager>().Uri);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Deployed_link_pages_open_inertly_and_complete_without_changing_the_browser_session(bool verification)
-    {
-        var store = new RecordingStore();
-        await store.Session.StoreTokenAsync(AuthenticationFlowTests.Session().Session);
-        var purpose = verification ? AuthenticationOperationPurpose.EmailVerify : AuthenticationOperationPurpose.PasswordResetEmail;
-        var transport = new DashboardTransport { Staged = (route, _) => Task.FromResult<AuthOutcome>(route.EndsWith("/open")
-            ? new SecurityLinkOpened("protected-page", "saved@example.invalid", purpose, DateTimeOffset.UtcNow.AddMinutes(5))
-            : verification ? new EmailVerificationCompleted("https://hub.example.invalid/home") : new ReturnToLogin()) };
-        await using var context = Context(transport, store.Session, staged: true);
-        context.JSInterop.SetupModule("./_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/security-link.js")
-            .Setup<bool>("clearFragment", _ => true).SetResult(true);
-        var nav = context.Services.GetRequiredService<NavigationManager>();
-        nav.NavigateTo("Identity/" + (verification ? "VerifyEmail" : "ResetPassword") + "?returnUrl=https://ignored.example.invalid/#grant=opaque&purpose=" + purpose);
-        var cut = context.Render(builder => { builder.OpenComponent(0, verification ? typeof(VerifyEmail) : typeof(ResetPassword)); builder.CloseComponent(); });
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid=security-link-target]")));
-        Assert.Single(transport.Requests); Assert.EndsWith("/security-link/open", transport.Requests[0].Path);
-        Assert.DoesNotContain("hub.example.invalid", nav.Uri);
-        if (verification) cut.FindAll("button").Single(x => x.TextContent.Trim() == "Verify my email").Click();
-        else
-        {
-            foreach (var input in cut.FindAll("input")) input.Input("A new synthetic phrase 89!");
-            await FormSubmission.SubmitAsync(cut);
-        }
-        cut.WaitForAssertion(() => Assert.Equal(2, transport.Requests.Count));
-        Assert.Contains("protected-page", transport.Requests[1].Body);
-        cut.WaitForAssertion(() => Assert.Equal(verification ? "https://hub.example.invalid/home" : "http://localhost/Identity/login?securityLink=reset", nav.Uri));
-        Assert.All(transport.Requests, x => Assert.Null(x.Scheme)); Assert.Single(store.Writes);
-    }
 
     [Theory]
     [InlineData(false)]

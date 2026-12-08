@@ -1,4 +1,4 @@
-@attribute [Route($"{Constants.IdentityRoutePreifix}/Preview")]
+﻿@attribute [Route($"{Constants.IdentityRoutePreifix}/Preview")]
 @layout Shared.EmptyLayout
 @inject ShiftIdentityDashboardBlazorOptions Options
 
@@ -15,15 +15,11 @@ else
         <MudText Typo="Typo.h6" Class="mt-4">@title</MudText>
         <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2" Class="mt-2">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="@($"{Constants.IdentityRoutePreifix}/Preview/Email/{screen}")">Email</MudButton>
-            @foreach (var state in Enum.GetValues<PreviewState>().Where(s => SecurityLinkPreview.Shows(screen, s)))
-            {
-                <MudButton Variant="Variant.Outlined" Href="@SecurityLinkPreview.Link(screen, state)">@state</MudButton>
-            }
         </MudStack>
     }
 }
 
 @code {
     private static readonly (string Screen, string Title)[] Screens =
-        [(nameof(ResetPassword), "Reset password (from the reset email)"), (nameof(VerifyEmail), "Verify email (from the verification email)")];
+        [("ResetPassword", "Reset password (from the reset email)"), ("VerifyEmail", "Verify email (from the verification email)")];
 }
