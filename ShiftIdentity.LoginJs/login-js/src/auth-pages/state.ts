@@ -18,7 +18,7 @@ export interface PageConfig {
   api?: string;
   cookieDomain?: string | boolean;
   fonts?: { family: string; src: string; weight?: string | number; style?: string; unicodeRange?: string }[];
-  languages?: { culture: string; label?: string; rtl?: boolean; font?: string; headingFont?: string; strings?: string }[];
+  languages?: (string | { culture: string; label?: string; rtl?: boolean; font?: string; headingFont?: string; strings?: string })[];
 }
 
 export interface ResultScreen {

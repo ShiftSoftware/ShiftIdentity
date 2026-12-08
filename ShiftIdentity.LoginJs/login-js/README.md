@@ -42,7 +42,7 @@ restyle it with CSS or use its own markup. The script finds the page's parts by 
 
 It reads the host's `identity-auth.json` (title, logo, colour, fonts, languages) and takes the Identity API from the
 host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin. Arabic, Kurdish and Russian texts are in
-`src/auth-pages/i18n/`, built from ShiftFrameworkLocalization with `node automation/auth-pages-strings.mjs`.
+`src/auth-pages/i18n/`, which `../LoginJsGenerator` builds from ShiftFrameworkLocalization each time it is built.
 
 ## Source
 
