@@ -27,6 +27,15 @@ Without a bundler, import it from jsDelivr. `@latest` always serves the newest r
 </script>
 ```
 
+To try a local build in an app, run `npm run cdn` here. It serves this folder at the same paths as jsDelivr on
+`http://localhost:7777` and rebuilds on every change, so the app only swaps the origin:
+
+```html
+<script type="module">
+  import LoginJS from 'http://localhost:7777/npm/@shift-software/login-js@latest/dist/index.js';
+</script>
+```
+
 ## Auth pages
 
 `@shift-software/login-js/auth-pages` runs ShiftIdentity's auth pages (sign-in with every step it can ask for, app consent,
