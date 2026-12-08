@@ -67,8 +67,8 @@ test('signing out in one tab signs out the other', async () => {
 });
 
 test('sign-in through Identity\'s page comes back signed in', async () => {
-  // The auth page loads Login JS from jsDelivr, which the DevHost's CSP refuses: run this build in its place.
-  const context = await browser.newContext({ bypassCSP: true });
+  // The auth page loads the published Login JS from jsDelivr: run this build in its place.
+  const context = await browser.newContext();
   await context.route('https://cdn.jsdelivr.net/npm/@shift-software/login-js@latest/dist/**', (route) =>
     route.fulfill({ path: DIST + new URL(route.request().url()).pathname.split('/dist/')[1] }));
   // The DevHost's test-client app returns to https://client.invalid/callback; the playground stands in for that app.

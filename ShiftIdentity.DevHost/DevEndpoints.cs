@@ -1,6 +1,10 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using ShiftIdentity.Tests.Infrastructure;
+using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 
@@ -30,6 +34,7 @@ internal static class DevEndpoints
         var direct = hosts.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var tunnelHost = tunnelOrigin is null ? null : new Uri(tunnelOrigin).Authority;
         var tunnelSeen = 0;
+        var authPageScripts = AuthPageScriptHashes(app);
         app.Use(async (context, next) =>
         {
             var request = context.Request;
@@ -67,11 +72,29 @@ internal static class DevEndpoints
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers.XContentTypeOptions = "nosniff";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
-            context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; " +
-                "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; " +
+            var authPage = StaticAuthPages.Serves(request.Path.Value) || request.Path == StaticAuthPages.File;
+            var cdn = authPage ? " " + AuthPageCdn : "";
+            context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'" +
+                cdn + (authPage ? authPageScripts : "") + "; " +
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:" + cdn + "; connect-src 'self'; " +
                 "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
             await next(context);
         });
+    }
+
+    // The static auth page loads Login JS and its fonts from jsDelivr, through an inline module script.
+    private const string AuthPageCdn = "https://cdn.jsdelivr.net";
+
+    private static string AuthPageScriptHashes(WebApplication app)
+    {
+        var page = app.Environment.WebRootFileProvider.GetFileInfo(StaticAuthPages.File.TrimStart('/'));
+        if (!page.Exists) return "";
+        using var reader = new StreamReader(page.CreateReadStream());
+        // Browsers hash the script as parsed, after HTML turns CRLF into LF.
+        var hashes = Regex.Matches(reader.ReadToEnd().ReplaceLineEndings("\n"), @"<script[^>]*>(.*?)</script>", RegexOptions.Singleline)
+            .Where(script => script.Groups[1].Value.Trim().Length > 0)
+            .Select(script => $" 'sha256-{Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script.Groups[1].Value)))}'");
+        return string.Concat(hashes);
     }
 
     public static void MapDevEndpoints(this WebApplication app)
