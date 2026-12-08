@@ -78,12 +78,17 @@ public static class IdentitySecurityModel
             e.HasIndex(x => x.ParentID);
             e.HasIndex(x => x.OutstandingRecoveryUserID).IsUnique().HasFilter("[OutstandingRecoveryUserID] IS NOT NULL");
         });
+
         // The package's provider link table, in the SQL Server form ShiftIdentity has always had: its own name, schema,
         // constraint name and UserID column. Off SQL Server, OtherDatabases adapts it with the identity's own tables.
         builder.ConfigureAuthProviderLinks<User>(new()
         {
-            Name = "UserProviderLinks", Schema = "ShiftIdentity", AccountColumn = "UserID", CheckConstraint = "CK_UserProviderLink"
+            Name = "UserProviderLinks",
+            Schema = "ShiftIdentity",
+            AccountColumn = "UserID",
+            CheckConstraint = "CK_UserProviderLink",
         });
+
         builder.Entity<AuthenticationPolicyState>(e =>
         {
             e.ToTable("AuthenticationPolicyStates", "ShiftIdentity", t =>
@@ -106,6 +111,7 @@ public static class IdentitySecurityModel
         // The package's throttle table, in the SQL Server form ShiftIdentity has always had; off SQL Server,
         // OtherDatabases adapts it with the identity's own tables.
         builder.ConfigureAuthThrottle("AuthThrottleBuckets", "ShiftIdentity");
+
         builder.Entity<DeviceAuthorization>(e =>
         {
             e.ToTable("DeviceAuthorizations", "ShiftIdentity", t =>

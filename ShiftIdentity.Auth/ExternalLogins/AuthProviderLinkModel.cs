@@ -37,23 +37,39 @@ public static class AuthProviderLinkModel
         where TAccount : class, IAuthAccount
     {
         table ??= new();
+
         ArgumentException.ThrowIfNullOrEmpty(table.Name);
         ArgumentException.ThrowIfNullOrEmpty(table.AccountColumn);
-        if (builder.Model.FindEntityType(typeof(AuthProviderLink))?.FindPrimaryKey() is not null) return builder;
+
+        if (builder.Model.FindEntityType(typeof(AuthProviderLink))?.FindPrimaryKey() is not null)
+            return builder;
+
         builder.Entity<AuthProviderLink>(e =>
         {
             if (table.ForSqlServer)
-                e.ToTable(table.Name, table.Schema, t => t.HasCheckConstraint(table.CheckConstraint,
+            {
+                e.ToTable(table.Name, table.Schema, t => t.HasCheckConstraint(
+                    table.CheckConstraint,
                     "[Provider] IN (1, 2) AND DATALENGTH([TenantID]) > 0 AND DATALENGTH([ObjectID]) > 0 AND DATALENGTH([EmailLookupKey]) > 0"));
+            }
             else
+            {
                 e.ToTable(table.Name, table.Schema);
+            }
+
             e.HasKey(x => x.ID);
             e.Property(x => x.AccountID).HasColumnName(table.AccountColumn);
-            e.HasOne<TAccount>().WithMany().HasForeignKey(x => x.AccountID).OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne<TAccount>()
+                .WithMany()
+                .HasForeignKey(x => x.AccountID)
+                .OnDelete(DeleteBehavior.Restrict);
+
             var tenant = e.Property(x => x.TenantID).HasMaxLength(64);
             var subject = e.Property(x => x.ObjectID).HasMaxLength(255);
             var emailKey = e.Property(x => x.EmailLookupKey).HasMaxLength(255);
             e.Property(x => x.Email).HasMaxLength(255);
+
             if (table.ForSqlServer)
             {
                 // Identifiers compare byte for byte: a provider's subject or a lookup key that differs in case is another one.
@@ -66,10 +82,12 @@ public static class AuthProviderLinkModel
                 e.Property(x => x.CreatedAt).HasConversion(AuthDatabase.UtcTicks);
                 e.Property(x => x.LastUsedAt).HasConversion(AuthDatabase.UtcTicks);
             }
+
             // One provider identity reaches one account. An account may have several.
             e.HasIndex(x => new { x.Provider, x.TenantID, x.ObjectID }).IsUnique();
             e.HasIndex(x => x.AccountID);
         });
+
         return builder;
     }
 }

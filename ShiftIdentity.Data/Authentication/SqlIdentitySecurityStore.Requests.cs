@@ -59,15 +59,32 @@ public sealed partial class SqlIdentitySecurityStore
         string? refusalAudit = null)
     {
         db.ChangeTracker.Clear();
+
+        // On the first refusal of a window, one audit row, which names no user, identifier or address.
+        Action<DbContext>? onFirstRefusal = null;
+
+        if (refusalAudit is not null)
+        {
+            onFirstRefusal = context => context.Set<AuthenticationAuditEvent>().Add(new()
+            {
+                Outcome = refusalAudit,
+                CreatedAt = now,
+            });
+        }
+
         try
         {
-            // The package's throttle: its own transaction, the SQL Server lock on the key, and on the first refusal of a
-            // window one audit row, which names no user, identifier or address. The key is a digest (AuthThrottleKeys).
-            return await AuthThrottle.ConsumeAsync(db, key, now, limit, window, ct, refusalAudit is null ? null :
-                context => context.Set<AuthenticationAuditEvent>().Add(new() { Outcome = refusalAudit, CreatedAt = now }));
+            // The package's throttle: its own transaction and the SQL Server lock on the key. The key is a digest (AuthThrottleKeys).
+            return await AuthThrottle.ConsumeAsync(db, key, now, limit, window, ct, onFirstRefusal);
         }
-        catch (AuthThrottleUnavailableException e) { throw new IdentitySecurityUnavailableException("Delivery limit unavailable.", e.InnerException); }
-        finally { db.ChangeTracker.Clear(); }
+        catch (AuthThrottleUnavailableException e)
+        {
+            throw new IdentitySecurityUnavailableException("Delivery limit unavailable.", e.InnerException);
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
     }
 
 }

@@ -14,13 +14,23 @@ public sealed partial class SqlIdentitySecurityStore
         {
             // A link counts only while its account still has the email it matched; a stale link falls through to the email.
             var stored = (AuthProvider)provider;
-            var linked = await (from link in db.Set<AuthProviderLink>().AsNoTracking()
-                                join security in db.Set<UserSecurityState>().AsNoTracking() on link.AccountID equals security.UserID
-                                join user in db.Users.IgnoreQueryFilters().AsNoTracking() on link.AccountID equals user.ID
-                                where link.Provider == stored && link.TenantID == tenantID && link.ObjectID == objectID &&
-                                    security.EmailLookupKey == link.EmailLookupKey && !user.IsDeleted
-                                select (long?)link.AccountID).SingleOrDefaultAsync(ct);
-            if (linked is not null || string.IsNullOrEmpty(emailLookupKey)) return linked;
+
+            var linkedQuery =
+                from link in db.Set<AuthProviderLink>().AsNoTracking()
+                join security in db.Set<UserSecurityState>().AsNoTracking() on link.AccountID equals security.UserID
+                join user in db.Users.IgnoreQueryFilters().AsNoTracking() on link.AccountID equals user.ID
+                where link.Provider == stored &&
+                    link.TenantID == tenantID &&
+                    link.ObjectID == objectID &&
+                    security.EmailLookupKey == link.EmailLookupKey &&
+                    !user.IsDeleted
+                select (long?)link.AccountID;
+
+            var linked = await linkedQuery.SingleOrDefaultAsync(ct);
+
+            if (linked is not null || string.IsNullOrEmpty(emailLookupKey))
+                return linked;
+
             var matches = await (from security in db.Set<UserSecurityState>().AsNoTracking()
                                  join user in db.Users.IgnoreQueryFilters().AsNoTracking() on security.UserID equals user.ID
                                  where security.EmailLookupKey == emailLookupKey && !user.IsDeleted
@@ -34,14 +44,22 @@ public sealed partial class SqlIdentitySecurityStore
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("A provider link is read for change only inside admission.");
-        try { return await AuthProviderLinks.ReadForUpdateAsync(db, (AuthProvider)provider, tenantID, objectID, ct); }
-        catch (SqlException e) { throw new IdentitySecurityUnavailableException("Identity store unavailable.", e); }
+
+        try
+        {
+            return await AuthProviderLinks.ReadForUpdateAsync(db, (AuthProvider)provider, tenantID, objectID, ct);
+        }
+        catch (SqlException e)
+        {
+            throw new IdentitySecurityUnavailableException("Identity store unavailable.", e);
+        }
     }
 
     public void AddProviderLink(AuthProviderLink link)
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("A provider link is added only inside admission.");
+
         db.Set<AuthProviderLink>().Add(link);
     }
 
@@ -49,12 +67,19 @@ public sealed partial class SqlIdentitySecurityStore
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("A provider link is removed only inside admission.");
+
         db.Set<AuthProviderLink>().Remove(link);
     }
 
     public async Task<IReadOnlyList<AuthProviderLink>> ReadProviderLinksAsync(long userID, CancellationToken ct)
     {
-        try { return await AuthProviderLinks.ListAsync(db, userID, ct); }
-        catch (SqlException e) { throw new IdentitySecurityUnavailableException("Identity store unavailable.", e); }
+        try
+        {
+            return await AuthProviderLinks.ListAsync(db, userID, ct);
+        }
+        catch (SqlException e)
+        {
+            throw new IdentitySecurityUnavailableException("Identity store unavailable.", e);
+        }
     }
 }

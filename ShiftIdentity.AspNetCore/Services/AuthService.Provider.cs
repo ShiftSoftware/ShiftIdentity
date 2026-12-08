@@ -33,11 +33,20 @@ public partial class AuthService
     {
         if (services.Provider(provider) is not { } signIn) return Refuse(AuthenticationFailure.ClientDenied);
         if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge)) return Refuse(AuthenticationFailure.InvalidRequest);
+
         var secrets = ProviderAuthorization.Create();
-        var state = new ProviderState(request.CodeChallenge, secrets.Nonce, secrets.Verifier,
-            services.Clock.GetUtcNow().AddMinutes(10).ToUnixTimeSeconds(), services.Client.ID, provider,
+
+        var state = new ProviderState(
+            request.CodeChallenge,
+            secrets.Nonce,
+            secrets.Verifier,
+            services.Clock.GetUtcNow().AddMinutes(10).ToUnixTimeSeconds(),
+            services.Client.ID,
+            provider,
             Language: SecurityEmailTemplate.WellFormedLanguage(request.Language));
+
         var protectedState = services.FactorProtector.CreateProtector(ProviderStatePurpose).Protect(JsonSerializer.Serialize(state));
+
         return new ProviderRedirect(signIn.AuthorizeUrl(protectedState, secrets.Nonce, secrets.Challenge, redirectUri));
     }
 
@@ -49,9 +58,18 @@ public partial class AuthService
         string pageChallenge, DateTimeOffset deadline, string redirectUri, string? loginHint, string? domainHint)
     {
         var secrets = ProviderAuthorization.Create();
-        var state = new ProviderState(pageChallenge, secrets.Nonce, secrets.Verifier, deadline.ToUnixTimeSeconds(), services.Client.ID,
-            signIn.Provider, confirmation);
+
+        var state = new ProviderState(
+            pageChallenge,
+            secrets.Nonce,
+            secrets.Verifier,
+            deadline.ToUnixTimeSeconds(),
+            services.Client.ID,
+            signIn.Provider,
+            confirmation);
+
         var protectedState = services.FactorProtector.CreateProtector(ProviderStatePurpose).Protect(JsonSerializer.Serialize(state));
+
         return signIn.ConfirmationUrl(protectedState, secrets.Nonce, secrets.Challenge, redirectUri, loginHint, domainHint);
     }
 
@@ -111,13 +129,24 @@ public partial class AuthService
                 if (accountKey != key) return Refuse(AuthenticationFailure.ProviderAccountNotFound);
                 if (link is null)
                 {
-                    link = new AuthProviderLink { ID = Guid.NewGuid(), Provider = (AuthProvider)provider,
-                        TenantID = identity.Directory, ObjectID = identity.Subject };
+                    link = new AuthProviderLink
+                    {
+                        ID = Guid.NewGuid(),
+                        Provider = (AuthProvider)provider,
+                        TenantID = identity.Directory,
+                        ObjectID = identity.Subject,
+                    };
+
                     services.Store.AddProviderLink(link);
                 }
-                link.AccountID = unit.User.ID; link.EmailLookupKey = accountKey; link.Email = identity.Email;
+
+                link.AccountID = unit.User.ID;
+                link.EmailLookupKey = accountKey;
+                link.Email = identity.Email;
                 link.PersonalAccount = identity.PersonalAccount;
-                link.CreatedAt = admittedAt; link.LastUsedAt = admittedAt;
+                link.CreatedAt = admittedAt;
+                link.LastUsedAt = admittedAt;
+
                 unit.Audit("ProviderLinked", admittedAt);
                 notice = new SecurityEmail(link.ID, unit.User.Email!.Trim(),
                     (provider == SignInProvider.Google ? "Google" : "Microsoft") + " sign-in linked to your account", "",

@@ -61,8 +61,15 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
         var accessClaims = common.Concat(decision.Claims).Append(new Claim(Purpose, "access"));
         var accessExpiresAt = Deadline(now, options.AccessLifetimeSeconds, proof.LegacyCompatibilityExpiresAt);
         var refreshExpiresAt = Deadline(now, options.RefreshLifetimeSeconds, proof.LegacyCompatibilityExpiresAt);
+
         // The access token is signed through the key ring, so its header names the key (kid); the payload is as before.
-        var access = AccessKeys.WriteToken(options.Issuer, proof.Audience, Stamped(accessClaims, now), now.UtcDateTime, accessExpiresAt.UtcDateTime);
+        var access = AccessKeys.WriteToken(
+            options.Issuer,
+            proof.Audience,
+            Stamped(accessClaims, now),
+            now.UtcDateTime,
+            accessExpiresAt.UtcDateTime);
+
         var refresh = Encode(common.Append(new Claim(Purpose, "refresh")), options.RefreshAudience, now, refreshExpiresAt,
             new SigningCredentials(new SymmetricSecurityKey(options.RefreshKey), SecurityAlgorithms.HmacSha512));
         return new TokenDTO
@@ -91,9 +98,11 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
         try
         {
             if (string.IsNullOrEmpty(token) || token.Length > 16384) return null;
+
             // An access token is checked against the ring's keys: the signing key's and any key still accepted during
             // a rotation. A token without kid (issued before key IDs) is tried against each of them.
             IEnumerable<SecurityKey> keys = access ? AccessKeys.ValidationKeys : [new SymmetricSecurityKey(options.RefreshKey)];
+
             var handler = new JwtSecurityTokenHandler { MapInboundClaims = false, MaximumTokenSizeInBytes = 16384 };
             // JWT libraries may collapse duplicate JSON properties. Refuse them before relying on claims.
             var pieces = token.Split('.');
@@ -102,16 +111,30 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
             if (payload.RootElement.ValueKind != JsonValueKind.Object) return null;
             var names = payload.RootElement.EnumerateObject().Select(x => x.Name).ToArray();
             if (names.Distinct(StringComparer.Ordinal).Count() != names.Length) return null;
-            var principal = handler.ValidateToken(token, new TokenValidationParameters
+
+            var parameters = new TokenValidationParameters
             {
-                ValidIssuer = options.Issuer, ValidAudience = access ? client!.Audience : options.RefreshAudience,
-                IssuerSigningKeys = keys, TryAllIssuerSigningKeys = true,
-                ValidateIssuer = true, ValidateAudience = true, ValidateIssuerSigningKey = true,
-                ValidateLifetime = true, RequireExpirationTime = true, RequireSignedTokens = true,
-                ValidAlgorithms = [access ? SecurityAlgorithms.RsaSha256 : SecurityAlgorithms.HmacSha512], ClockSkew = TimeSpan.Zero,
+                ValidIssuer = options.Issuer,
+                ValidAudience = access ? client!.Audience : options.RefreshAudience,
+                IssuerSigningKeys = keys,
+                TryAllIssuerSigningKeys = true,
+                ValidateIssuer = true,
+                ValidateAudience = true,
+                ValidateIssuerSigningKey = true,
+                ValidateLifetime = true,
+                RequireExpirationTime = true,
+                RequireSignedTokens = true,
+                ValidAlgorithms = [access ? SecurityAlgorithms.RsaSha256 : SecurityAlgorithms.HmacSha512],
+                ClockSkew = TimeSpan.Zero,
                 LifetimeValidator = (nbf, exp, _, _) =>
-                    nbf is not null && exp is not null && nbf <= clock.GetUtcNow().UtcDateTime && exp > clock.GetUtcNow().UtcDateTime
-            }, out _);
+                    nbf is not null &&
+                    exp is not null &&
+                    nbf <= clock.GetUtcNow().UtcDateTime &&
+                    exp > clock.GetUtcNow().UtcDateTime,
+            };
+
+            var principal = handler.ValidateToken(token, parameters, out _);
+
             string? Single(string type) => principal.FindAll(type).Select(c => c.Value).ToArray() is [var value] ? value : null;
             if (Single(Client) is not { Length: > 0 and <= 255 } clientID || string.IsNullOrWhiteSpace(clientID) ||
                 Single(Resource) is not { Length: > 0 and <= 255 } audience || string.IsNullOrWhiteSpace(audience) ||
@@ -175,12 +198,19 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
 
     private SigningKeyRing AccessKeys => AccessSigningKeys.For(options.AccessPrivateKey, options.AcceptedAccessPublicKeys);
 
-    private static IEnumerable<Claim> Stamped(IEnumerable<Claim> claims, DateTimeOffset now) =>
-        claims.Append(new("jti", Guid.NewGuid().ToString("N"))).Append(new("iat", now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64));
+    private static IEnumerable<Claim> Stamped(IEnumerable<Claim> claims, DateTimeOffset now)
+    {
+        var issuedAt = now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+
+        return claims
+            .Append(new("jti", Guid.NewGuid().ToString("N")))
+            .Append(new("iat", issuedAt, ClaimValueTypes.Integer64));
+    }
 
     private string Encode(IEnumerable<Claim> claims, string audience, DateTimeOffset now, DateTimeOffset expiresAt, SigningCredentials key)
     {
         var jwt = new JwtSecurityToken(options.Issuer, audience, Stamped(claims, now), now.UtcDateTime, expiresAt.UtcDateTime, key);
+
         return new JwtSecurityTokenHandler().WriteToken(jwt);
     }
 

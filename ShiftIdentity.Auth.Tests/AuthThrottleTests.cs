@@ -121,8 +121,23 @@ public sealed class AuthThrottleTests : IAsyncLifetime
     {
         await using (var seed = NewDb())
         {
-            for (var i = 0; i < 5; i++) seed.Add(new AuthThrottleBucket { Key = "old-" + i, WindowStart = Now.AddHours(-25 - i), RowVersion = [1] });
-            seed.Add(new AuthThrottleBucket { Key = "current", WindowStart = Now, RowVersion = [1] });
+            for (var i = 0; i < 5; i++)
+            {
+                seed.Add(new AuthThrottleBucket
+                {
+                    Key = "old-" + i,
+                    WindowStart = Now.AddHours(-25 - i),
+                    RowVersion = [1],
+                });
+            }
+
+            seed.Add(new AuthThrottleBucket
+            {
+                Key = "current",
+                WindowStart = Now,
+                RowVersion = [1],
+            });
+
             await seed.SaveChangesAsync(Ct);
         }
 

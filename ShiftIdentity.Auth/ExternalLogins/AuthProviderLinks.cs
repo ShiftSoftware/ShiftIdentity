@@ -17,25 +17,38 @@ public static class AuthProviderLinks
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
+
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("A provider link is read for change only inside the caller's transaction.");
+
         if (!AuthDatabase.IsSqlServer(db))
+        {
             return await db.Set<AuthProviderLink>()
                 .SingleOrDefaultAsync(x => x.Provider == provider && x.TenantID == tenantID && x.ObjectID == objectID, cancellationToken);
+        }
 
         // Names come from the EF model and the columns are listed: a temporal mapping hides its period columns from SELECT *.
         var entity = db.Model.FindEntityType(typeof(AuthProviderLink))!;
         var table = StoreObjectIdentifier.Table(entity.GetTableName()!, entity.GetSchema());
+
         string Column(string property) => entity.FindProperty(property)!.GetColumnName(table)!;
-        var columns = string.Join(", ", entity.GetProperties().Select(x => x.GetColumnName(table))
-            .Where(x => x is not null).Distinct(StringComparer.Ordinal).Select(x => $"[{x}]"));
+
+        var columns = string.Join(", ", entity.GetProperties()
+            .Select(x => x.GetColumnName(table))
+            .Where(x => x is not null)
+            .Distinct(StringComparer.Ordinal)
+            .Select(x => $"[{x}]"));
+
+        var sql =
+            $"SELECT {columns} FROM [{entity.GetSchema() ?? "dbo"}].[{table.Name}] WITH (UPDLOCK, HOLDLOCK) " +
+            $"WHERE [{Column(nameof(AuthProviderLink.Provider))}] = {{0}} " +
+            $"AND [{Column(nameof(AuthProviderLink.TenantID))}] = {{1}} " +
+            $"AND [{Column(nameof(AuthProviderLink.ObjectID))}] = {{2}}";
+
         // Only names from the model are concatenated; the values are parameters.
 #pragma warning disable EF1003
-        return await db.Set<AuthProviderLink>().FromSqlRaw(
-                $"SELECT {columns} FROM [{entity.GetSchema() ?? "dbo"}].[{table.Name}] WITH (UPDLOCK, HOLDLOCK) " +
-                $"WHERE [{Column(nameof(AuthProviderLink.Provider))}] = {{0}} AND [{Column(nameof(AuthProviderLink.TenantID))}] = {{1}} " +
-                $"AND [{Column(nameof(AuthProviderLink.ObjectID))}] = {{2}}",
-                (int)provider, tenantID, objectID)
+        return await db.Set<AuthProviderLink>()
+            .FromSqlRaw(sql, (int)provider, tenantID, objectID)
             .SingleOrDefaultAsync(cancellationToken);
 #pragma warning restore EF1003
     }
@@ -47,7 +60,11 @@ public static class AuthProviderLinks
     public static async Task<IReadOnlyList<AuthProviderLink>> ListAsync(DbContext db, long accountID, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
-        return await db.Set<AuthProviderLink>().AsNoTracking().Where(x => x.AccountID == accountID)
-            .OrderBy(x => x.CreatedAt).ToListAsync(cancellationToken);
+
+        return await db.Set<AuthProviderLink>()
+            .AsNoTracking()
+            .Where(x => x.AccountID == accountID)
+            .OrderBy(x => x.CreatedAt)
+            .ToListAsync(cancellationToken);
     }
 }

@@ -34,7 +34,9 @@ public sealed class TrustedMicrosoftTenants
         foreach (var tenant in tenants)
         {
             byID.Add(tenant.ID, tenant);
-            foreach (var domain in tenant.Domains) byDomain.Add(domain, tenant);
+
+            foreach (var domain in tenant.Domains)
+                byDomain.Add(domain, tenant);
         }
     }
 
@@ -47,9 +49,12 @@ public sealed class TrustedMicrosoftTenants
     /// <summary>The tenant an email's domain is held to, or null. The match is exact and in any case; a subdomain does not match.</summary>
     public TrustedMicrosoftTenant? ForEmail(string? email)
     {
-        if (byDomain.Count == 0 || email is null) return null;
+        if (byDomain.Count == 0 || email is null)
+            return null;
+
         var trimmed = email.Trim();
         var at = trimmed.LastIndexOf('@');
+
         return at > 0 && byDomain.TryGetValue(trimmed[(at + 1)..], out var tenant) ? tenant : null;
     }
 
@@ -67,35 +72,58 @@ public sealed class TrustedMicrosoftTenants
     public static TrustedMicrosoftTenants Create(IEnumerable<TrustedMicrosoftTenantOptions?>? tenants, Func<string, Exception> invalid)
     {
         ArgumentNullException.ThrowIfNull(invalid);
+
         var configured = tenants?.ToList() ?? [];
-        if (configured.Count == 0) return None;
+
+        if (configured.Count == 0)
+            return None;
+
         var result = new List<TrustedMicrosoftTenant>();
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var domains = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var settings in configured)
         {
             if (settings is null || !Guid.TryParse(settings.TenantId?.Trim(), out var id))
                 throw invalid("must give each tenant its TenantId: the Directory (tenant) ID GUID from its Entra ID overview.");
+
             var tenantID = id.ToString("D");
+
             if (tenantID == MicrosoftLogin.ConsumerTenant)
                 throw invalid("cannot trust the personal Microsoft account tenant: anyone can make a personal account on any address.");
-            if (!ids.Add(tenantID)) throw invalid($"names the tenant {tenantID} twice.");
+
+            if (!ids.Add(tenantID))
+                throw invalid($"names the tenant {tenantID} twice.");
+
             var own = new List<string>();
+
             foreach (var value in settings.Domains ?? [])
             {
                 var domain = value?.Trim().TrimStart('@') ?? "";
+
                 if (!IsDomain(domain))
                     throw invalid($"has the domain '{value}' on the tenant {tenantID}. A domain is the part of an email after @, such as example.com.");
-                if (!domains.Add(domain)) throw invalid($"names the domain {domain} more than once. A domain belongs to one tenant.");
+
+                if (!domains.Add(domain))
+                    throw invalid($"names the domain {domain} more than once. A domain belongs to one tenant.");
+
                 own.Add(domain.ToLowerInvariant());
             }
-            if (own.Count == 0) throw invalid($"must give the tenant {tenantID} at least one email domain.");
+
+            if (own.Count == 0)
+                throw invalid($"must give the tenant {tenantID} at least one email domain.");
+
             result.Add(new(tenantID, own.AsReadOnly(), settings.SkipMfa));
         }
+
         return new(result);
     }
 
-    private static bool IsDomain(string value) => value.Length is > 2 and <= 253 && value.Contains('.') &&
-        !value.StartsWith('.') && !value.EndsWith('.') && !value.Contains("..") &&
+    private static bool IsDomain(string value) =>
+        value.Length is > 2 and <= 253 &&
+        value.Contains('.') &&
+        !value.StartsWith('.') &&
+        !value.EndsWith('.') &&
+        !value.Contains("..") &&
         value.All(x => char.IsAsciiLetterOrDigit(x) || x is '.' or '-');
 }

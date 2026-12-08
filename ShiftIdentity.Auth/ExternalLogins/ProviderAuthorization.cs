@@ -14,8 +14,13 @@ namespace ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 public sealed record ProviderAuthorization(string Verifier, string Nonce)
 {
     /// <summary>A new verifier and nonce, 256 random bits each.</summary>
-    public static ProviderAuthorization Create() =>
-        new(WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32)), WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32)));
+    public static ProviderAuthorization Create()
+    {
+        var verifier = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var nonce = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+
+        return new(verifier, nonce);
+    }
 
     /// <summary>The PKCE challenge of <see cref="Verifier"/> (<c>S256</c>), for the authorize URL.</summary>
     public string Challenge => WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(Verifier)));
@@ -32,19 +37,37 @@ internal static class ProviderClaims
     internal static string? ReadEmail(ClaimsIdentity claims)
     {
         var email = One(claims, "email")?.Trim();
-        return email is null || email.Length is 0 or > 255 || !System.Net.Mail.MailAddress.TryCreate(email, out var address) || address.Address != email
-            ? null : email;
+
+        if (email is null || email.Length is 0 or > 255)
+            return null;
+
+        if (!System.Net.Mail.MailAddress.TryCreate(email, out var address) || address.Address != email)
+            return null;
+
+        return email;
     }
 
-    internal static bool IsTrue(string? value) => string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) || value == "1";
+    internal static bool IsTrue(string? value) =>
+        string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) || value == "1";
 
     /// <summary><c>auth_time</c> from a validated token, or null when it is missing or malformed.</summary>
-    internal static DateTimeOffset? ReadAuthenticationTime(ClaimsIdentity claims) =>
-        long.TryParse(One(claims, "auth_time"), System.Globalization.NumberStyles.None,
-            System.Globalization.CultureInfo.InvariantCulture, out var seconds) ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
+    internal static DateTimeOffset? ReadAuthenticationTime(ClaimsIdentity claims)
+    {
+        var parsed = long.TryParse(
+            One(claims, "auth_time"),
+            System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var seconds);
+
+        return parsed ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
+    }
 
     /// <summary>The token carries exactly one nonce, and it is the one this sign-in sent.</summary>
-    internal static bool NonceMatches(ClaimsIdentity claims, string nonce) =>
-        claims.FindAll("nonce").ToArray() is [var claim] && CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(claim.Value), Encoding.UTF8.GetBytes(nonce));
+    internal static bool NonceMatches(ClaimsIdentity claims, string nonce)
+    {
+        if (claims.FindAll("nonce").ToArray() is not [var claim])
+            return false;
+
+        return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(claim.Value), Encoding.UTF8.GetBytes(nonce));
+    }
 }

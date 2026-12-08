@@ -31,15 +31,15 @@ public static class GoogleLogin
     public static string AuthorizeUrl(string clientId, string state, string nonce, string codeChallenge, string redirectUri) =>
         AuthorizeEndpoint + QueryString.Create(new Dictionary<string, string?>
         {
-            ["client_id"] = clientId, 
+            ["client_id"] = clientId,
             ["response_type"] = "code",
             ["redirect_uri"] = redirectUri,
-            ["scope"] = "openid email", 
-            ["state"] = state, 
+            ["scope"] = "openid email",
+            ["state"] = state,
             ["nonce"] = nonce,
-            ["code_challenge"] = codeChallenge, 
+            ["code_challenge"] = codeChallenge,
             ["code_challenge_method"] = "S256",
-            ["prompt"] = "select_account"
+            ["prompt"] = "select_account",
         }).ToUriComponent();
 
     /// <summary>
@@ -50,18 +50,18 @@ public static class GoogleLogin
     public static string ReauthenticationUrl(string clientId, string state, string nonce, string codeChallenge, string redirectUri, string? loginHint) =>
         AuthorizeEndpoint + QueryString.Create(new Dictionary<string, string?>
         {
-            ["client_id"] = clientId, 
-            ["response_type"] = "code", 
+            ["client_id"] = clientId,
+            ["response_type"] = "code",
             ["redirect_uri"] = redirectUri,
-            ["scope"] = "openid email", 
-            ["state"] = state, 
+            ["scope"] = "openid email",
+            ["state"] = state,
             ["nonce"] = nonce,
             ["code_challenge"] = codeChallenge,
             ["code_challenge_method"] = "S256",
-            ["prompt"] = "select_account", 
-            ["max_age"] = "0", 
+            ["prompt"] = "select_account",
+            ["max_age"] = "0",
             ["login_hint"] = loginHint,
-            ["claims"] = """{"id_token":{"auth_time":{"essential":true}}}"""
+            ["claims"] = """{"id_token":{"auth_time":{"essential":true}}}""",
         }.Where(x => x.Value is not null)).ToUriComponent();
 
     /// <summary>
@@ -72,12 +72,18 @@ public static class GoogleLogin
     /// </summary>
     public static ProviderIdentity? Read(ClaimsIdentity claims)
     {
-        if (One(claims, "iss") is not (Issuer or ShortIssuer)) return null;
+        if (One(claims, "iss") is not (Issuer or ShortIssuer))
+            return null;
+
         var subject = One(claims, "sub");
-        if (subject is not { Length: > 0 and <= 255 } || subject.Any(x => x is < '!' or > '~')) return null;
+
+        if (subject is not { Length: > 0 and <= 255 } || subject.Any(x => x is < '!' or > '~'))
+            return null;
+
         var email = ReadEmail(claims);
         var verified = email is not null && IsTrue(One(claims, "email_verified"));
         var workspace = !string.IsNullOrWhiteSpace(One(claims, "hd"));
+
         return new(Issuer, subject, email, verified, !workspace) { AuthenticatedAt = ReadAuthenticationTime(claims) };
     }
 }
@@ -90,25 +96,34 @@ public sealed class GoogleTokenClient(ProviderClient client, HttpClient http,
     IConfigurationManager<OpenIdConnectConfiguration>? metadata = null) : IProviderTokenClient
 {
     private readonly IConfigurationManager<OpenIdConnectConfiguration> metadata = metadata ??
-        new ConfigurationManager<OpenIdConnectConfiguration>(GoogleLogin.Issuer + "/.well-known/openid-configuration",
-            new OpenIdConnectConfigurationRetriever(), new HttpDocumentRetriever(http) { RequireHttps = true });
+        new ConfigurationManager<OpenIdConnectConfiguration>(
+            GoogleLogin.Issuer + "/.well-known/openid-configuration",
+            new OpenIdConnectConfigurationRetriever(),
+            new HttpDocumentRetriever(http) { RequireHttps = true });
 
     /// <inheritdoc />
     public async Task<ProviderIdentity?> RedeemAsync(string code, string codeVerifier, string redirectUri, string nonce, CancellationToken cancellationToken)
     {
-        using var response = await http.PostAsync("https://oauth2.googleapis.com/token", new FormUrlEncodedContent(
-            new Dictionary<string, string>
-            {
-                ["client_id"] = client.ClientId,
-                ["client_secret"] = client.ClientSecret,
-                ["grant_type"] = "authorization_code",
-                ["code"] = code,
-                ["redirect_uri"] = redirectUri,
-                ["code_verifier"] = codeVerifier
-            }), cancellationToken);
-        if (!response.IsSuccessStatusCode) return null;
+        var request = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["client_id"] = client.ClientId,
+            ["client_secret"] = client.ClientSecret,
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["redirect_uri"] = redirectUri,
+            ["code_verifier"] = codeVerifier,
+        });
+
+        using var response = await http.PostAsync("https://oauth2.googleapis.com/token", request, cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+            return null;
+
         var body = await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken);
-        if (body?.IdToken is not { Length: > 0 } idToken) return null;
+
+        if (body?.IdToken is not { Length: > 0 } idToken)
+            return null;
+
         return await ValidateAsync(idToken, nonce, cancellationToken);
     }
 
@@ -116,18 +131,33 @@ public sealed class GoogleTokenClient(ProviderClient client, HttpClient http,
     public async Task<ProviderIdentity?> ValidateAsync(string idToken, string nonce, CancellationToken cancellationToken)
     {
         var configuration = await metadata.GetConfigurationAsync(cancellationToken);
-        var result = await new JsonWebTokenHandler { MapInboundClaims = false }.ValidateTokenAsync(idToken, new TokenValidationParameters
+
+        var parameters = new TokenValidationParameters
         {
-            ValidAudience = client.ClientId, ValidateAudience = true,
-            ValidIssuers = [GoogleLogin.Issuer, GoogleLogin.ShortIssuer], ValidateIssuer = true,
-            IssuerSigningKeys = configuration.SigningKeys, ValidateIssuerSigningKey = true, RequireSignedTokens = true,
-            ValidAlgorithms = [SecurityAlgorithms.RsaSha256], ValidateLifetime = true, RequireExpirationTime = true,
-            ClockSkew = TimeSpan.FromMinutes(2)
-        });
-        if (!result.IsValid || !NonceMatches(result.ClaimsIdentity, nonce)) return null;
+            ValidAudience = client.ClientId,
+            ValidateAudience = true,
+            ValidIssuers = [GoogleLogin.Issuer, GoogleLogin.ShortIssuer],
+            ValidateIssuer = true,
+            IssuerSigningKeys = configuration.SigningKeys,
+            ValidateIssuerSigningKey = true,
+            RequireSignedTokens = true,
+            ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+            ValidateLifetime = true,
+            RequireExpirationTime = true,
+            ClockSkew = TimeSpan.FromMinutes(2),
+        };
+
+        var result = await new JsonWebTokenHandler { MapInboundClaims = false }.ValidateTokenAsync(idToken, parameters);
+
+        if (!result.IsValid || !NonceMatches(result.ClaimsIdentity, nonce))
+            return null;
+
         // The party the token was issued to, when named, is this client.
         var parties = result.ClaimsIdentity.FindAll("azp").ToArray();
-        if (parties.Length > 1 || parties is [var party] && party.Value != client.ClientId) return null;
+
+        if (parties.Length > 1 || parties is [var party] && party.Value != client.ClientId)
+            return null;
+
         return GoogleLogin.Read(result.ClaimsIdentity);
     }
 

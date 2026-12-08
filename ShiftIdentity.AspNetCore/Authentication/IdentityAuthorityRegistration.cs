@@ -76,9 +76,21 @@ internal sealed class IdentityAuthorityRegistration
         }
         catch (Exception e) when (e is FormatException or CryptographicException or ArgumentNullException)
         { throw Invalid("Token.RSAPrivateKeyBase64", "must be the Base64 PKCS#1 RSA private key the deployed issuer already uses."); }
-        var acceptedAccessKeys = (token.AcceptedRSAPublicKeysBase64 ?? []).Where(k => !string.IsNullOrWhiteSpace(k)).Select(k => k.Trim()).ToArray();
-        try { _ = AccessSigningKeys.For(accessKey, acceptedAccessKeys); }
-        catch (InvalidOperationException e) { throw Invalid("Token.AcceptedRSAPublicKeysBase64", $"must list Base64 PKCS#1 RSA public keys: {e.Message}"); }
+
+        var acceptedAccessKeys = (token.AcceptedRSAPublicKeysBase64 ?? [])
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Select(k => k.Trim())
+            .ToArray();
+
+        try
+        {
+            _ = AccessSigningKeys.For(accessKey, acceptedAccessKeys);
+        }
+        catch (InvalidOperationException e)
+        {
+            throw Invalid("Token.AcceptedRSAPublicKeysBase64", $"must list Base64 PKCS#1 RSA public keys: {e.Message}");
+        }
+
         try { _ = new IdentityMaterialProtector(configuration.FactorProtection); }
         catch (InvalidOperationException e) { throw Invalid("FactorProtection", $"must hold the authority's factor keys: {e.Message}"); }
         // The deployed refresh issuer uses the exact UTF-8 text, even when that text looks like Base64.
@@ -118,13 +130,25 @@ internal sealed class IdentityAuthorityRegistration
     /// </summary>
     internal static TrustedMicrosoftTenants CreateTrustedTenants(MicrosoftSignInSettings? microsoft, Func<string, string, Exception> invalid)
     {
-        if (microsoft?.TrustedTenants is not { Count: > 0 } configured) return TrustedMicrosoftTenants.None;
+        const string setting = "Authority.Microsoft.TrustedTenants";
+
+        if (microsoft?.TrustedTenants is not { Count: > 0 } configured)
+            return TrustedMicrosoftTenants.None;
+
         if (!microsoft.Enabled)
-            throw invalid("Authority.Microsoft.TrustedTenants", "needs Microsoft sign-in: set Authority.Microsoft.Enabled, or remove the trusted tenants. Their accounts would have no way to sign in.");
-        return TrustedMicrosoftTenants.Create(configured.Select(x => x is null ? null : new TrustedMicrosoftTenantOptions
         {
-            TenantId = x.TenantId, Domains = x.Domains ?? [], SkipMfa = x.SkipShiftMfa
-        }), requirement => invalid("Authority.Microsoft.TrustedTenants", requirement));
+            throw invalid(setting,
+                "needs Microsoft sign-in: set Authority.Microsoft.Enabled, or remove the trusted tenants. Their accounts would have no way to sign in.");
+        }
+
+        var tenants = configured.Select(x => x is null ? null : new TrustedMicrosoftTenantOptions
+        {
+            TenantId = x.TenantId,
+            Domains = x.Domains ?? [],
+            SkipMfa = x.SkipShiftMfa,
+        });
+
+        return TrustedMicrosoftTenants.Create(tenants, requirement => invalid(setting, requirement));
     }
 
     // Device sign-in is on when device clients are configured. A malformed client, phone page, lifetime or interval

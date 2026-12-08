@@ -29,14 +29,15 @@ public static class MicrosoftLogin
         AuthorizeEndpoint + QueryString.Create(new Dictionary<string, string?>
         {
             ["client_id"] = clientId,
-            ["response_type"] = "code", 
+            ["response_type"] = "code",
             ["redirect_uri"] = redirectUri,
-            ["response_mode"] = "query", 
+            ["response_mode"] = "query",
             ["scope"] = "openid profile email",
-            ["state"] = state, ["nonce"] = nonce,
+            ["state"] = state,
+            ["nonce"] = nonce,
             ["code_challenge"] = codeChallenge,
             ["code_challenge_method"] = "S256",
-            ["prompt"] = "select_account"
+            ["prompt"] = "select_account",
         }).ToUriComponent();
 
     /// <summary>
@@ -48,17 +49,18 @@ public static class MicrosoftLogin
         string? loginHint, string? domainHint) =>
         AuthorizeEndpoint + QueryString.Create(new Dictionary<string, string?>
         {
-            ["client_id"] = clientId, 
-            ["response_type"] = "code", 
+            ["client_id"] = clientId,
+            ["response_type"] = "code",
             ["redirect_uri"] = redirectUri,
-            ["response_mode"] = "query", 
-            ["scope"] = "openid profile email", 
-            ["state"] = state, ["nonce"] = nonce,
-            ["code_challenge"] = codeChallenge, 
+            ["response_mode"] = "query",
+            ["scope"] = "openid profile email",
+            ["state"] = state,
+            ["nonce"] = nonce,
+            ["code_challenge"] = codeChallenge,
             ["code_challenge_method"] = "S256",
-            ["prompt"] = "login", 
-            ["login_hint"] = loginHint, 
-            ["domain_hint"] = domainHint
+            ["prompt"] = "login",
+            ["login_hint"] = loginHint,
+            ["domain_hint"] = domainHint,
         }.Where(x => x.Value is not null)).ToUriComponent();
 
     /// <summary>
@@ -71,13 +73,20 @@ public static class MicrosoftLogin
     {
         var tenant = One(claims, "tid");
         var objectID = One(claims, "oid");
-        if (!Guid.TryParse(tenant, out var tenantID) || !Guid.TryParse(objectID, out var objectGuid)) return null;
+
+        if (!Guid.TryParse(tenant, out var tenantID) || !Guid.TryParse(objectID, out var objectGuid))
+            return null;
+
         var email = ReadEmail(claims);
         var tenantText = tenantID.ToString("D");
         var personal = tenantText == ConsumerTenant;
         var verified = email is not null && (personal || IsTrue(One(claims, "xms_edov")));
+
         return new(tenantText, objectGuid.ToString("D"), email, verified, personal)
-        { AuthenticatedAt = ReadAuthenticationTime(claims), Guest = IsGuest(claims, tenantText) };
+        {
+            AuthenticatedAt = ReadAuthenticationTime(claims),
+            Guest = IsGuest(claims, tenantText),
+        };
     }
 
     /// <summary>
@@ -99,26 +108,35 @@ public sealed class MicrosoftTokenClient(ProviderClient client, HttpClient http,
     IConfigurationManager<OpenIdConnectConfiguration>? metadata = null) : IProviderTokenClient
 {
     private readonly IConfigurationManager<OpenIdConnectConfiguration> metadata = metadata ??
-        new ConfigurationManager<OpenIdConnectConfiguration>(MicrosoftLogin.Authority + "/.well-known/openid-configuration",
-            new OpenIdConnectConfigurationRetriever(), new HttpDocumentRetriever(http) { RequireHttps = true });
+        new ConfigurationManager<OpenIdConnectConfiguration>(
+            MicrosoftLogin.Authority + "/.well-known/openid-configuration",
+            new OpenIdConnectConfigurationRetriever(),
+            new HttpDocumentRetriever(http) { RequireHttps = true });
 
     /// <inheritdoc />
     public async Task<ProviderIdentity?> RedeemAsync(string code, string codeVerifier, string redirectUri, string nonce, CancellationToken cancellationToken)
     {
-        using var response = await http.PostAsync("https://login.microsoftonline.com/common/oauth2/v2.0/token", new FormUrlEncodedContent(
-            new Dictionary<string, string>
-            {
-                ["client_id"] = client.ClientId, 
-                ["client_secret"] = client.ClientSecret,
-                ["grant_type"] = "authorization_code",
-                ["code"] = code,
-                ["redirect_uri"] = redirectUri,
-                ["code_verifier"] = codeVerifier,
-                ["scope"] = "openid profile email"
-            }), cancellationToken);
-        if (!response.IsSuccessStatusCode) return null;
+        var request = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["client_id"] = client.ClientId,
+            ["client_secret"] = client.ClientSecret,
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["redirect_uri"] = redirectUri,
+            ["code_verifier"] = codeVerifier,
+            ["scope"] = "openid profile email",
+        });
+
+        using var response = await http.PostAsync("https://login.microsoftonline.com/common/oauth2/v2.0/token", request, cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+            return null;
+
         var body = await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken);
-        if (body?.IdToken is not { Length: > 0 } idToken) return null;
+
+        if (body?.IdToken is not { Length: > 0 } idToken)
+            return null;
+
         return await ValidateAsync(idToken, nonce, cancellationToken);
     }
 
@@ -126,21 +144,42 @@ public sealed class MicrosoftTokenClient(ProviderClient client, HttpClient http,
     public async Task<ProviderIdentity?> ValidateAsync(string idToken, string nonce, CancellationToken cancellationToken)
     {
         var configuration = await metadata.GetConfigurationAsync(cancellationToken);
-        var result = await new JsonWebTokenHandler { MapInboundClaims = false }.ValidateTokenAsync(idToken, new TokenValidationParameters
+
+        var parameters = new TokenValidationParameters
         {
-            ValidAudience = client.ClientId, ValidateAudience = true,
-            IssuerSigningKeys = configuration.SigningKeys, ValidateIssuerSigningKey = true, RequireSignedTokens = true,
-            ValidAlgorithms = [SecurityAlgorithms.RsaSha256], ValidateLifetime = true, RequireExpirationTime = true,
+            ValidAudience = client.ClientId,
+            ValidateAudience = true,
+            IssuerSigningKeys = configuration.SigningKeys,
+            ValidateIssuerSigningKey = true,
+            RequireSignedTokens = true,
+            ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+            ValidateLifetime = true,
+            RequireExpirationTime = true,
             ClockSkew = TimeSpan.FromMinutes(2),
             // The common endpoint signs for every tenant: the issuer must name the token's own tenant.
             ValidateIssuer = true,
-            IssuerValidator = (issuer, token, parameters) =>
-                token is JsonWebToken jwt && jwt.TryGetPayloadValue<string>("tid", out var tid) && Guid.TryParse(tid, out _) &&
-                issuer == $"https://login.microsoftonline.com/{tid}/v2.0"
-                    ? issuer : throw new SecurityTokenInvalidIssuerException("The issuer does not match the token's tenant.")
-        });
-        if (!result.IsValid || !NonceMatches(result.ClaimsIdentity, nonce)) return null;
+            IssuerValidator = CheckIssuer,
+        };
+
+        var result = await new JsonWebTokenHandler { MapInboundClaims = false }.ValidateTokenAsync(idToken, parameters);
+
+        if (!result.IsValid || !NonceMatches(result.ClaimsIdentity, nonce))
+            return null;
+
         return MicrosoftLogin.Read(result.ClaimsIdentity);
+    }
+
+    private static string CheckIssuer(string issuer, SecurityToken token, TokenValidationParameters parameters)
+    {
+        var matches = token is JsonWebToken jwt &&
+            jwt.TryGetPayloadValue<string>("tid", out var tid) &&
+            Guid.TryParse(tid, out _) &&
+            issuer == $"https://login.microsoftonline.com/{tid}/v2.0";
+
+        if (!matches)
+            throw new SecurityTokenInvalidIssuerException("The issuer does not match the token's tenant.");
+
+        return issuer;
     }
 
     private sealed record TokenResponse([property: JsonPropertyName("id_token")] string? IdToken);

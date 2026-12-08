@@ -10,8 +10,14 @@ public sealed partial class SqlIdentitySecurityStore
 {
     public async Task<bool> IngressExhaustedAsync(string key, DateTimeOffset now, int limit, TimeSpan window, CancellationToken ct)
     {
-        try { return await AuthThrottle.ExhaustedAsync(db, key, now, limit, window, ct); }
-        catch (AuthThrottleUnavailableException e) { throw new IdentitySecurityUnavailableException("Throttle state unavailable.", e.InnerException); }
+        try
+        {
+            return await AuthThrottle.ExhaustedAsync(db, key, now, limit, window, ct);
+        }
+        catch (AuthThrottleUnavailableException e)
+        {
+            throw new IdentitySecurityUnavailableException("Throttle state unavailable.", e.InnerException);
+        }
     }
 
     public async Task<bool> AddDeviceAuthorizationAsync(DeviceAuthorization authorization, CancellationToken ct)

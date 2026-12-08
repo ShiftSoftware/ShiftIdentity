@@ -32,8 +32,15 @@ public sealed class ExternalLoginTests : IAsyncLifetime
 
     private static AuthProviderLink Link(long account, string tenant, string subject, DateTimeOffset createdAt, AuthProvider provider = AuthProvider.Microsoft) => new()
     {
-        ID = Guid.NewGuid(), AccountID = account, Provider = provider, TenantID = tenant, ObjectID = subject,
-        EmailLookupKey = "PERSON@EXAMPLE.COM", Email = "person@example.com", CreatedAt = createdAt, LastUsedAt = createdAt,
+        ID = Guid.NewGuid(),
+        AccountID = account,
+        Provider = provider,
+        TenantID = tenant,
+        ObjectID = subject,
+        EmailLookupKey = "PERSON@EXAMPLE.COM",
+        Email = "person@example.com",
+        CreatedAt = createdAt,
+        LastUsedAt = createdAt,
     };
 
     [Fact]
@@ -41,8 +48,12 @@ public sealed class ExternalLoginTests : IAsyncLifetime
     {
         await using (var seed = NewDb())
         {
-            seed.AddRange(Link(1, "tenant", "object", Now), Link(2, "tenant", "other-object", Now), Link(2, "other-tenant", "object", Now),
+            seed.AddRange(
+                Link(1, "tenant", "object", Now),
+                Link(2, "tenant", "other-object", Now),
+                Link(2, "other-tenant", "object", Now),
                 Link(2, "tenant", "object", Now, AuthProvider.Google));
+
             await seed.SaveChangesAsync(Ct);
         }
 
@@ -69,7 +80,11 @@ public sealed class ExternalLoginTests : IAsyncLifetime
     {
         await using (var seed = NewDb())
         {
-            seed.AddRange(Link(1, "t", "newer", Now.AddHours(1)), Link(1, "t", "older", Now), Link(2, "t", "someone-else", Now.AddHours(-1)));
+            seed.AddRange(
+                Link(1, "t", "newer", Now.AddHours(1)),
+                Link(1, "t", "older", Now),
+                Link(2, "t", "someone-else", Now.AddHours(-1)));
+
             await seed.SaveChangesAsync(Ct);
         }
 
@@ -94,8 +109,12 @@ public sealed class ExternalLoginTests : IAsyncLifetime
     {
         using var db = new SqlServerLinkDb(new()
         {
-            Name = "UserProviderLinks", Schema = "ShiftIdentity", AccountColumn = "UserID", CheckConstraint = "CK_UserProviderLink"
+            Name = "UserProviderLinks",
+            Schema = "ShiftIdentity",
+            AccountColumn = "UserID",
+            CheckConstraint = "CK_UserProviderLink",
         });
+
         var script = db.Database.GenerateCreateScript();
 
         Assert.Contains("CREATE TABLE [ShiftIdentity].[UserProviderLinks]", script);
@@ -153,16 +172,31 @@ public sealed class ExternalLoginTests : IAsyncLifetime
         Assert.Same(TrustedMicrosoftTenants.None, TrustedMicrosoftTenants.Create(null, Invalid));
         Assert.Same(TrustedMicrosoftTenants.None, TrustedMicrosoftTenants.Create([], Invalid));
 
-        var tenants = TrustedMicrosoftTenants.Create([new TrustedMicrosoftTenantOptions { TenantId = tenant.ToUpperInvariant(), Domains = ["@Contoso.Example"], SkipMfa = true }], Invalid);
+        var trusted = new TrustedMicrosoftTenantOptions
+        {
+            TenantId = tenant.ToUpperInvariant(),
+            Domains = ["@Contoso.Example"],
+            SkipMfa = true,
+        };
+
+        var tenants = TrustedMicrosoftTenants.Create([trusted], Invalid);
+
         Assert.Equal(new TrustedMicrosoftTenant(tenant, tenants.Find(tenant)!.Domains, true), tenants.ForEmail("person@contoso.example"));
         Assert.Equal(["contoso.example"], tenants.Domains);
         Assert.Null(tenants.ForEmail("person@sub.contoso.example"));
 
-        var personal = Assert.Throws<InvalidOperationException>(() => TrustedMicrosoftTenants.Create(
-            [new TrustedMicrosoftTenantOptions { TenantId = MicrosoftLogin.ConsumerTenant, Domains = ["contoso.example"] }], Invalid));
+        var consumer = new TrustedMicrosoftTenantOptions
+        {
+            TenantId = MicrosoftLogin.ConsumerTenant,
+            Domains = ["contoso.example"],
+        };
+
+        var personal = Assert.Throws<InvalidOperationException>(() => TrustedMicrosoftTenants.Create([consumer], Invalid));
         Assert.StartsWith("Tenants cannot trust the personal Microsoft account tenant", personal.Message);
-        Assert.Contains("at least one", Assert.Throws<InvalidOperationException>(() => TrustedMicrosoftTenants.Create(
-            [new TrustedMicrosoftTenantOptions { TenantId = tenant }], Invalid)).Message);
+
+        var noDomain = Assert.Throws<InvalidOperationException>(() => TrustedMicrosoftTenants.Create(
+            [new TrustedMicrosoftTenantOptions { TenantId = tenant }], Invalid));
+        Assert.Contains("at least one", noDomain.Message);
     }
 
     public sealed class Account : IAuthAccount
@@ -192,7 +226,13 @@ public sealed class ExternalLoginTests : IAsyncLifetime
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.Entity<Account>(e => { e.ToTable("Users", table?.Schema); e.Ignore(x => x.CanSignIn); });
+            modelBuilder.Entity<Account>(e =>
+            {
+                e.ToTable("Users", table?.Schema);
+                e.Ignore(x => x.CanSignIn);
+            });
+
+
             modelBuilder.ConfigureAuthProviderLinks<Account>(table);
         }
     }

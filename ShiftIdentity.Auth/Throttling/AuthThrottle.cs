@@ -40,39 +40,71 @@ public static class AuthThrottle
         CancellationToken cancellationToken, Action<DbContext>? onFirstRefusal = null)
     {
         Check(db, key, limit, window);
+
         if (db.ChangeTracker.HasChanges())
             throw new InvalidOperationException("The throttle saves its count on its own: call it on a context with no pending changes.");
+
         if (db.Database.CurrentTransaction is not null)
             throw new InvalidOperationException("The throttle saves its count in a transaction of its own: call it outside a transaction.");
 
         var tracked = db.ChangeTracker.Entries().Select(x => x.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
+
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+
             // Serialise creation as well as increments, across instances. sp_getapplock is SQL Server's; elsewhere the
             // row version refuses a lost update and the primary key a second create.
             if (AuthDatabase.IsSqlServer(db))
-                await db.Database.ExecuteSqlAsync($"DECLARE @r int; EXEC @r = sys.sp_getapplock @Resource={LockPrefix + key}, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000; IF @r < 0 THROW 51000, 'Throttle lock unavailable.', 1;", cancellationToken);
+                await db.Database.ExecuteSqlAsync(
+                    $"DECLARE @r int; EXEC @r = sys.sp_getapplock @Resource={LockPrefix + key}, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000; IF @r < 0 THROW 51000, 'Throttle lock unavailable.', 1;",
+                    cancellationToken);
+
             var buckets = db.Set<AuthThrottleBucket>();
             var bucket = await buckets.SingleOrDefaultAsync(x => x.Key == key, cancellationToken);
-            if (bucket is null) { bucket = new() { Key = key, WindowStart = now }; buckets.Add(bucket); }
-            if (now >= bucket.WindowStart + window) { bucket.WindowStart = now; bucket.Count = 0; }
+
+            if (bucket is null)
+            {
+                bucket = new()
+                {
+                    Key = key,
+                    WindowStart = now,
+                };
+
+                buckets.Add(bucket);
+            }
+
+            if (now >= bucket.WindowStart + window)
+            {
+                bucket.WindowStart = now;
+                bucket.Count = 0;
+            }
+
             // A clock that moved back (now before the window's start) refuses until it catches up, rather than
             // starting a second window inside the first.
             var allowed = now >= bucket.WindowStart && bucket.Count < limit;
-            if (allowed) bucket.Count++;
+
+            if (allowed)
+            {
+                bucket.Count++;
+            }
             else if (onFirstRefusal is not null && bucket.Count == limit)
             {
                 bucket.Count++;
                 onFirstRefusal(db);
             }
+
             SetRowVersion(db, bucket);
+
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+
             return allowed;
         }
-        catch (DbException e) { throw new AuthThrottleUnavailableException("Throttle unavailable.", e); }
-        catch (DbUpdateException e) { throw new AuthThrottleUnavailableException("Throttle unavailable.", e); }
+        catch (Exception e) when (e is DbException or DbUpdateException)
+        {
+            throw new AuthThrottleUnavailableException("Throttle unavailable.", e);
+        }
         finally
         {
             foreach (var entry in db.ChangeTracker.Entries().Where(x => !tracked.Contains(x.Entity)).ToArray())
@@ -89,12 +121,22 @@ public static class AuthThrottle
         CancellationToken cancellationToken)
     {
         Check(db, key, limit, window);
+
         try
         {
-            var bucket = await db.Set<AuthThrottleBucket>().AsNoTracking().SingleOrDefaultAsync(x => x.Key == key, cancellationToken);
-            return bucket is not null && now >= bucket.WindowStart && now < bucket.WindowStart + window && bucket.Count >= limit;
+            var bucket = await db.Set<AuthThrottleBucket>()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Key == key, cancellationToken);
+
+            return bucket is not null
+                && now >= bucket.WindowStart
+                && now < bucket.WindowStart + window
+                && bucket.Count >= limit;
         }
-        catch (DbException e) { throw new AuthThrottleUnavailableException("Throttle unavailable.", e); }
+        catch (DbException e)
+        {
+            throw new AuthThrottleUnavailableException("Throttle unavailable.", e);
+        }
     }
 
     /// <summary>
@@ -106,20 +148,35 @@ public static class AuthThrottle
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
+
         var buckets = db.Set<AuthThrottleBucket>();
-        var old = await buckets.Where(x => x.WindowStart < cutoff).OrderBy(x => x.WindowStart).Select(x => x.Key)
-            .Take(batchSize).ToListAsync(cancellationToken);
-        if (old.Count == 0) return 0;
-        return await buckets.Where(x => old.Contains(x.Key) && x.WindowStart < cutoff).ExecuteDeleteAsync(cancellationToken);
+
+        var old = await buckets
+            .Where(x => x.WindowStart < cutoff)
+            .OrderBy(x => x.WindowStart)
+            .Select(x => x.Key)
+            .Take(batchSize)
+            .ToListAsync(cancellationToken);
+
+        if (old.Count == 0)
+            return 0;
+
+        return await buckets
+            .Where(x => old.Contains(x.Key) && x.WindowStart < cutoff)
+            .ExecuteDeleteAsync(cancellationToken);
     }
 
     private static void Check(DbContext db, string key, int limit, TimeSpan window)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentException.ThrowIfNullOrEmpty(key);
-        if (key.Length > MaxKeyLength) throw new ArgumentException($"A throttle key has at most {MaxKeyLength} characters; make it with {nameof(AuthThrottleKeys)}.", nameof(key));
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
-        if (window <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(window), "The window must be longer than zero.");
+
+        if (key.Length > MaxKeyLength)
+            throw new ArgumentException($"A throttle key has at most {MaxKeyLength} characters; make it with {nameof(AuthThrottleKeys)}.", nameof(key));
+
+        if (window <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(window), "The window must be longer than zero.");
     }
 
     // Off SQL Server the row version is not generated by the database (ConfigureAuthThrottle, or the host's own
@@ -128,6 +185,7 @@ public static class AuthThrottle
     {
         var entry = db.Entry(bucket);
         var property = entry.Metadata.FindProperty(nameof(AuthThrottleBucket.RowVersion));
+
         if (property is { ValueGenerated: ValueGenerated.Never } && entry.State is EntityState.Added or EntityState.Modified)
             bucket.RowVersion = RandomNumberGenerator.GetBytes(8);
     }

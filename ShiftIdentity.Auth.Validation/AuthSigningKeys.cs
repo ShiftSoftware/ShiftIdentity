@@ -40,6 +40,7 @@ public static class AuthSigningKeys
     public static string KeyIdOf(RSA rsa)
     {
         ArgumentNullException.ThrowIfNull(rsa);
+
         var key = rsa.ExportParameters(false);
 
         // RFC 7638 §3: the required members in lexicographic order, no white space, values Base64url.
