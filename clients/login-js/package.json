@@ -5,11 +5,12 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ShiftSoftware/login-js.git"
+    "url": "git+https://github.com/ShiftSoftware/ShiftIdentity.git",
+    "directory": "clients/login-js"
   },
-  "homepage": "https://github.com/ShiftSoftware/login-js#readme",
+  "homepage": "https://github.com/ShiftSoftware/ShiftIdentity/tree/master/clients/login-js#readme",
   "bugs": {
-    "url": "https://github.com/ShiftSoftware/login-js/issues"
+    "url": "https://github.com/ShiftSoftware/ShiftIdentity/issues"
   },
   "keywords": [
     "shiftidentity",

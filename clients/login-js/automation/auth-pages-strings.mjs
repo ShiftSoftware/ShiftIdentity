@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const source = join(repo, 'src', 'auth-pages');
-const html = process.argv[2] ?? join(repo, '..', 'ShiftIdentity', 'ShiftIdentity.Dashboard.Blazor', 'wwwroot', 'auth', 'index.html');
-const resources = process.argv[3] ?? join(repo, '..', 'ShiftFrameworkLocalization', 'ShiftSoftwareLocalization', 'Identity');
+const html = process.argv[2] ?? join(repo, '..', '..', 'ShiftIdentity.Dashboard.Blazor', 'wwwroot', 'auth', 'index.html');
+const resources = process.argv[3] ?? join(repo, '..', '..', '..', 'ShiftFrameworkLocalization', 'ShiftSoftwareLocalization', 'Identity');
 const languages = { ar: 'Resource.ar-IQ.resx', ku: 'Resource.ku.resx', ru: 'Resource.ru.resx' };
 const pageOnly = {
   'Use another account': { ar: 'استخدام حساب آخر', ku: 'هەژمارێکی تر بەکاربهێنە', ru: 'Использовать другую учётную запись' },

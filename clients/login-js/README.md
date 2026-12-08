@@ -96,10 +96,10 @@ The MFA, lockout and forced-password-change cases change SuperUser in that datab
 
 ## Release
 
-`azure-pipelines.yml` publishes to npm when a tag `release-<version>` is pushed, and never on pull requests.
+`azure-pipelines.yml` publishes to npm when a tag `login-js-release-<version>` is pushed, and never on pull requests.
 
-1. Raise `version` in `package.json` (and `version` in `src/index.ts`), merge to `main`.
-2. Tag that commit `release-<version>` (for example `release-0.2.0`) and push the tag.
+1. Raise `version` in `package.json` (and `version` in `src/index.ts`), merge to `master`.
+2. Tag that commit `login-js-release-<version>` (for example `login-js-release-0.2.0`) and push the tag.
 3. The pipeline checks the tag matches the version, runs `npm test`, builds, and publishes with the `NPM` service
    connection. npm stages the publish: nothing is released yet.
 4. On npmjs.com, a maintainer of `shift-login-js` approves the staged release. Only then is the version installable.
