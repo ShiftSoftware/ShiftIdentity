@@ -117,7 +117,7 @@ it passes every other path to that Identity, so open it with `?identity=http://l
 
 `azure-pipelines.yml` publishes to npm when a tag `login-js-release-<version>` is pushed, and never on pull requests.
 
-1. Raise `version` in `package.json` and `src/index.ts` (a unit test checks they match), merge to `master`.
+1. Raise `version` in `package.json`, `src/index.ts` and `docs/index.html` (a unit test checks they match), merge to `master`.
 2. Tag that commit `login-js-release-<version>` (for example `login-js-release-0.2.0`) and push the tag.
 3. The pipeline checks the tag matches the version, runs `npm run test:unit` (the generator check needs the .NET 11 SDK and the sibling framework repositories, which the release agent lacks), builds, and publishes with the `NPM` service
    connection. npm stages the publish: nothing is released yet.
