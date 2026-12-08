@@ -26,6 +26,12 @@
 		<ProjectReference Include="..\ShiftIdentity.Auth.Validation\ShiftIdentity.Auth.Validation.csproj" />
 	</ItemGroup>
 
+	<!-- AuthSession<T> derives from ShiftEntity<T>, so hosts list and sign out sessions through their normal CRUD. -->
+	<ItemGroup>
+		<ProjectReference Include="..\..\ShiftEntity\ShiftEntity.Core\ShiftEntity.Core.csproj" Condition="Exists('..\..\ShiftEntity\ShiftEntity.Core\ShiftEntity.Core.csproj')" />
+		<PackageReference Include="ShiftSoftware.ShiftEntity" Version="$(ShiftFrameworkVersion)" Condition="!Exists('..\..\ShiftEntity\ShiftEntity.Core\ShiftEntity.Core.csproj')" />
+	</ItemGroup>
+
 	<!-- The package's tables live in the host's own DbContext, on any relational database. No provider package:
 	     the one SQL Server-only step (the throttle's lock) checks the provider by name. -->
 	<ItemGroup>
