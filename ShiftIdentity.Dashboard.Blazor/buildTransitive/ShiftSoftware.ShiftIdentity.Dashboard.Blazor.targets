@@ -1,0 +1,54 @@
+<Project>
+  <!-- Azure Static Web Apps reads its routes only from staticwebapp.config.json, so publish adds the auth page rewrites
+       to the host's copy of that file. Set ShiftIdentityAuthRewrites to false to keep the file as it is, or
+       ShiftIdentityAuthPage to serve the host's own copy of the page. -->
+  <PropertyGroup>
+    <ShiftIdentityAuthRewrites Condition="'$(ShiftIdentityAuthRewrites)' == ''">true</ShiftIdentityAuthRewrites>
+    <ShiftIdentityAuthPage Condition="'$(ShiftIdentityAuthPage)' == ''">/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html</ShiftIdentityAuthPage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ShiftIdentityAuthRoute Include="/Identity/login;/Identity/Auth/AuthCode;/Identity/device;/Identity/ResetPassword%2A;/Identity/VerifyEmail;/Identity/SendResetPasswordLink;/Identity/SendEmailVerificationLink" />
+  </ItemGroup>
+
+  <UsingTask TaskName="ShiftIdentityAddRewrites" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="System.String[]" Required="true" />
+      <Routes ParameterType="System.String[]" Required="true" />
+      <Page ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+var entries = string.Join(",\n", Routes.Select(route => "    { \"route\": \"" + route + "\", \"rewrite\": \"" + Page + "\" }"));
+foreach (var file in Files.Where(File.Exists))
+{
+    var text = File.ReadAllText(file);
+    if (text.Contains("\"rewrite\": \"" + Page + "\"")) continue;
+    var routes = Regex.Match(text, "\"routes\"\\s*:\\s*\\[");
+    if (routes.Success)
+    {
+        var rest = text.Substring(routes.Index + routes.Length);
+        var empty = rest.TrimStart().StartsWith("]");
+        text = text.Substring(0, routes.Index + routes.Length) + "\n" + entries + (empty ? "\n  " : ",") + rest;
+    }
+    else
+    {
+        var start = text.IndexOf('{');
+        if (start < 0) continue;
+        var empty = text.Substring(start + 1).TrimStart().StartsWith("}");
+        text = text.Substring(0, start + 1) + "\n  \"routes\": [\n" + entries + "\n  ]" + (empty ? "\n" : ",") + text.Substring(start + 1);
+    }
+    File.WriteAllText(file, text);
+    Log.LogMessage(MessageImportance.High, "ShiftIdentity: added the auth page rewrites to " + file);
+}
+]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="ShiftIdentityAddAuthRewrites" AfterTargets="Publish" Condition="'$(ShiftIdentityAuthRewrites)' == 'true'">
+    <ShiftIdentityAddRewrites Files="$(PublishDir)staticwebapp.config.json;$(PublishDir)wwwroot\staticwebapp.config.json" Routes="@(ShiftIdentityAuthRoute)" Page="$(ShiftIdentityAuthPage)" />
+  </Target>
+</Project>
