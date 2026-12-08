@@ -1,9 +1,14 @@
 import type { Context } from './context.ts';
-import { type Response, field, isUnavailable, postJson, unavailable } from './http.ts';
+import type {
+  AuthOutcome, RefreshDTO, RenewSessionRequest, ShiftEntityResponse, TokenDTO
+} from './generated/identity.ts';
+import { IdentityAuthRoutes, IdentityV2Routes } from './generated/identity.ts';
+import type { Response } from './http.ts';
+import { isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { failureName, sessionFromToken, stepName } from './protocol.ts';
 import type { Session, TokenResult, Unavailable } from './types.ts';
 
-const REFRESH_ROUTES = { v2: '/api/identity/v2/refresh', app: '/api/Auth/Refresh' };
+const REFRESH_ROUTES = { v2: v2(IdentityV2Routes.refresh), app: '/' + IdentityAuthRoutes.refresh };
 
 const TRANSIENT = new Set(['unavailable', 'attemptsExhausted']);
 
@@ -39,7 +44,8 @@ export function getToken(context: Context): Promise<TokenResult> {
 
 async function refresh(context: Context, session: Session): Promise<TokenResult> {
   const generation = context.generation;
-  const response = await postJson(context, REFRESH_ROUTES[session.source] ?? REFRESH_ROUTES.v2, { refreshToken: session.refreshToken });
+  const body: RenewSessionRequest & RefreshDTO = { refreshToken: session.refreshToken };
+  const response = await postJson(context, REFRESH_ROUTES[session.source] ?? REFRESH_ROUTES.v2, body);
   const current = context.store.read();
   if (generation !== context.generation || current?.refreshToken !== session.refreshToken) {
     context.user.update(current);
@@ -75,19 +81,19 @@ async function refresh(context: Context, session: Session): Promise<TokenResult>
 
 function readV2(response: Response): RefreshAnswer {
   if (isUnavailable(response.status)) return { kind: 'unavailable' };
-  const kind = field(response.body, 'kind');
-  if (kind === 'session' && response.status === 200) return { kind: 'session', token: field(response.body, 'session') };
-  if (kind === 'refused') {
-    const reason = failureName(field(response.body, 'code'));
+  const body = response.body as AuthOutcome | null;
+  if (body?.kind === 'session' && response.status === 200) return { kind: 'session', token: body.session };
+  if (body?.kind === 'refused') {
+    const reason = failureName(body.code);
     return TRANSIENT.has(reason) ? { kind: 'unavailable' } : { kind: 'refused', reason };
   }
-  if (kind === 'challenge') return { kind: 'stepOwed', step: stepName(field(field(response.body, 'challenge'), 'step')) };
+  if (body?.kind === 'challenge') return { kind: 'stepOwed', step: stepName(body.challenge?.step) };
   return { kind: 'unavailable' };
 }
 
 function readLegacy(response: Response): RefreshAnswer {
   if (isUnavailable(response.status)) return { kind: 'unavailable' };
-  if (response.status === 200) return { kind: 'session', token: field(response.body, 'entity') };
+  if (response.status === 200) return { kind: 'session', token: (response.body as ShiftEntityResponse<TokenDTO> | null)?.entity };
   if (response.status === 400 || response.status === 401) return { kind: 'refused', reason: 'invalidGrant' };
   return { kind: 'unavailable' };
 }

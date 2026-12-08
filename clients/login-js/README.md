@@ -27,6 +27,15 @@ Without a bundler, import it from jsDelivr. `@latest` always serves the newest r
 </script>
 ```
 
+To try a local build in an app, run `npm run cdn` here. It serves this folder at the same paths as jsDelivr on
+`http://localhost:7777` and rebuilds on every change, so the app only swaps the origin:
+
+```html
+<script type="module">
+  import LoginJS from 'http://localhost:7777/npm/@shift-software/login-js@latest/dist/index.js';
+</script>
+```
+
 ## Auth pages
 
 `@shift-software/login-js/auth-pages` runs ShiftIdentity's auth pages (sign-in with every step it can ask for, app consent,
@@ -44,6 +53,20 @@ restyle it with CSS or use its own markup. The script finds the page's parts by 
 It reads the host's `identity-auth.json` (title, logo, colour, fonts, languages) and takes the Identity API from the
 host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin. Arabic, Kurdish and Russian texts are in
 `src/auth-pages/i18n/`, which `../LoginJsGenerator` builds from ShiftFrameworkLocalization each time it is built.
+
+## Generated from the server
+
+Nothing about the server's wire format is written by hand. Building `../LoginJsGenerator` writes:
+
+- `src/generated/identity.ts`: the ShiftIdentity.Core requests and answers listed in the generator's
+  `TypeScriptContract.cs` and the types they use, the enums with their numbers, the `AuthOutcome` union by its `kind`,
+  and the routes (`IdentityV2Routes`, `IdentityAuthRoutes`), read from ShiftIdentity.AspNetCore's endpoint files.
+- `test/fixtures/wire.json`: one answer of every kind the server sends, serialized from the C# types in camelCase and in
+  PascalCase, with the status code the endpoints give it. `test/unit/wire.test.js` runs each through Login JS.
+
+Both files are committed, and the server's code knows nothing of them. `npm test` fails when they differ from what the
+server produces, so a change to a wire type or route needs a build of the generator in the same change. When Login JS
+starts sending a new request type, add it to the list in `TypeScriptContract.cs`.
 
 ## Source
 
@@ -63,9 +86,10 @@ One file per job:
 | `src/logout.ts` | `signOut`. |
 | `src/user.ts` | The user from the session, and `onUserChange`. |
 | `src/session-store.ts` | The session in `localStorage`, and changes from other tabs. |
-| `src/pkce.ts` | Verifiers and challenges. |
-| `src/protocol.ts` | ShiftIdentity's enums and its token shape. |
-| `src/http.ts` | `fetch` with a timeout; failures become status 0. |
+| `src/protocol.ts` | Enum names from their numbers, refusals and the token shape. |
+| `src/http.ts` | `fetch` with a timeout; failures become status 0. Answers are read in camelCase whatever casing the host sends. |
+| `src/lib/` | General helpers: key casing by System.Text.Json's rule (`casing.ts`), PKCE verifiers and challenges (`pkce.ts`), a JWT's payload (`jwt.ts`) and reading a cookie (`cookie.ts`). |
+| `src/generated/` | The server's types, enums and routes (see above). |
 | `src/types.ts`, `src/context.ts` | The public types, and the state a client's parts share. |
 | `src/auth-pages/` | `mountAuthPages`: the flows (`index.ts`), screens, notices and fields (`ui.ts`), config, languages and fonts (`settings.ts`), and the translations. |
 
@@ -73,34 +97,29 @@ One file per job:
 
 | Command | Runs against |
 |---|---|
-| `npm test` | Type check, then unit tests with a fake server. Node 22.18 or later runs the `.ts` sources directly. |
-| `npm run test:identity` | A running ShiftIdentity host (default `http://localhost:5105`, user `SuperUser` / `1`). |
-| `npm run test:browser` | The same host from real Edge, through the playground on `http://localhost:5300`. Builds first. |
+| `npm test` | Checks the generated files are current (needs the .NET 11 SDK), then `npm run test:unit`. |
+| `npm run test:unit` | Type check, then unit tests with a fake server. Node 22.18 or later runs the `.ts` sources directly. |
+| `npm run test:identity` | ShiftIdentity.DevHost from this repository, started on a throwaway database and stopped afterwards. |
+| `npm run test:browser` | The same host from real Edge, through the playground on `http://localhost:5300`, which passes Identity's paths on to the host. Builds first. |
 
-`test:identity` and `test:browser` read `LOGINJS_IDENTITY_URL`, `LOGINJS_USERNAME`, `LOGINJS_PASSWORD` and
-`LOGINJS_APP_ID` (default `loginjs-dev`). The forced-password-change and lockout cases also need
-`LOGINJS_SQL_DATABASE`, the host's local SQL Express database, because they set and reset flags on the user there.
-They are skipped without it. Run them only against a local test database.
+Both run `../../eng/Start-DevHost.ps1` (the .NET 11 SDK and SQL Server Express or Docker, as for the SQL tests) and sign
+in as its seeded accounts: `dev-plain`, `dev-mfa` (its current code comes from `/dev/info`) and `dev-change`. The app is the
+host's `test-client`, which returns to `https://client.invalid/callback`; the browser test sends that address back to
+the playground. Set `LOGINJS_IDENTITY_URL` to run them against a DevHost that is already running.
 
-### Against a local Identity host
+The server's own rules (lockout, policies, concurrency) are tested in C# by ShiftIdentity.Tests.LongRunning; these
+tests check only that Login JS talks to a real server correctly.
 
-The host's Development settings must register the app `loginjs-dev` with the address `http://localhost:5300`.
-
-1. Bring the host's local `Identity` database up to date with `dotnet ef database update`.
-2. Run the host's API with `dotnet run`.
-3. Here: `npm install`, then `LOGINJS_SQL_DATABASE=Identity npm run test:identity` and `npm run test:browser`.
-
-The MFA, lockout and forced-password-change cases change SuperUser in that database and put it back afterwards.
-
-`npm run dev` serves the playground on `http://localhost:5300` to try each call by hand.
+`npm run dev` serves the playground on `http://localhost:5300` to try each call by hand. With `LOGINJS_IDENTITY_URL` set
+it passes every other path to that Identity, so open it with `?identity=http://localhost:5300`.
 
 ## Release
 
 `azure-pipelines.yml` publishes to npm when a tag `login-js-release-<version>` is pushed, and never on pull requests.
 
-1. Raise `version` in `package.json` (and `version` in `src/index.ts`), merge to `master`.
+1. Raise `version` in `package.json`, `src/index.ts` and `docs/index.html` (a unit test checks they match), merge to `master`.
 2. Tag that commit `login-js-release-<version>` (for example `login-js-release-0.2.0`) and push the tag.
-3. The pipeline checks the tag matches the version, runs `npm test`, builds, and publishes with the `NPM` service
+3. The pipeline checks the tag matches the version, runs `npm run test:unit` (the generator check needs the .NET 11 SDK and the sibling framework repositories, which the release agent lacks), builds, and publishes with the `NPM` service
    connection. npm stages the publish: nothing is released yet.
 4. On npmjs.com, a maintainer of `@shift-software/login-js` approves the staged release. Only then is the version installable.
 5. Run `npm run purge` so jsDelivr drops its cached `@latest` files. The pipeline also purges, but that runs before

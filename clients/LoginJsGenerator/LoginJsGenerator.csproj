@@ -8,7 +8,11 @@
 		<IsPackable>false</IsPackable>
 	</PropertyGroup>
 
-	<Target Name="RunSelfAfterBuild" AfterTargets="Build">
+	<ItemGroup>
+		<ProjectReference Include="..\..\ShiftIdentity.Core\ShiftIdentity.Core.csproj" />
+	</ItemGroup>
+
+	<Target Name="RunSelfAfterBuild" AfterTargets="Build" Condition="'$(RunGenerator)' != 'false'">
 		<Exec Command="dotnet &quot;$(TargetPath)&quot; &quot;$(MSBuildProjectDirectory)&quot;" />
 	</Target>
 </Project>

@@ -1,11 +1,13 @@
 import type { Context } from './context.ts';
-import { field, isUnavailable, postJson, unavailable } from './http.ts';
-import { createGuidVerifier, sha512HexChallenge } from './pkce.ts';
+import type { GenerateExternalTokenWithAppIdOnlyDTO, ShiftEntityResponse, TokenDTO } from './generated/identity.ts';
+import { IdentityAuthRoutes } from './generated/identity.ts';
+import { isUnavailable, postJson, unavailable } from './http.ts';
+import { pascalKeys } from './lib/casing.ts';
+import { createGuidVerifier, sha512HexChallenge } from './lib/pkce.ts';
 import { refused, sessionFromToken } from './protocol.ts';
 import type { RedirectResult } from './types.ts';
 
 const AUTH_CODE_PAGE = '/Identity/Auth/AuthCode';
-const EXCHANGE = '/api/Auth/TokenWithAppIdOnly';
 
 export async function signInWithPage(context: Context, options?: { returnUrl?: string }): Promise<void> {
   const returnUrl = options?.returnUrl ?? '/';
@@ -31,10 +33,12 @@ export async function handleRedirect(context: Context, url?: string): Promise<Re
   if (!code) return { kind: 'refused', reason: 'noCode' };
   if (!verifier) return { kind: 'refused', reason: 'noPendingSignIn' };
 
-  const response = await postJson(context, EXCHANGE, { AuthCode: code, AppId: appId, CodeVerifier: verifier });
+  const body: GenerateExternalTokenWithAppIdOnlyDTO = { authCode: code, appId, codeVerifier: verifier };
+  const response = await postJson(context, '/' + IdentityAuthRoutes.tokenWithAppIdOnly, pascalKeys(body));
   if (isUnavailable(response.status)) return unavailable(response);
   context.storage.removeItem(context.redirectKey);
-  const session = response.status === 200 ? sessionFromToken(field(response.body, 'entity'), context.now(), 'app') : null;
+  const entity = (response.body as ShiftEntityResponse<TokenDTO> | null)?.entity;
+  const session = response.status === 200 ? sessionFromToken(entity, context.now(), 'app') : null;
   if (!session) return refused('invalidCode', response.body);
 
   context.startSession(session);

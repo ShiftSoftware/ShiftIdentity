@@ -34,7 +34,7 @@ steps:
     inputs:
       command: 'custom'
       workingDir: $(packageDir)
-      customCommand: 'test'
+      customCommand: 'run test:unit'
 
   - task: Npm@1
     displayName: 'Build the project'

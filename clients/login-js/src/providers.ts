@@ -1,39 +1,43 @@
 import type { Context } from './context.ts';
-import { field, getJson, isUnavailable, postJson, unavailable } from './http.ts';
+import type {
+  AuthOutcome, CompleteProviderSignInRequest, SignInProviders, StartProviderSignInRequest
+} from './generated/identity.ts';
+import { IdentityV2Routes } from './generated/identity.ts';
+import { getJson, isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { continueWith } from './login.ts';
-import { createVerifier, sha256Challenge } from './pkce.ts';
+import { createVerifier, sha256Challenge } from './lib/pkce.ts';
 import { failureName, refused } from './protocol.ts';
 import type { Provider, ProviderReturn, Providers, Refused, Unavailable } from './types.ts';
 
-const V2 = '/api/identity/v2/';
 const PROVIDERS: Record<Provider, string> = {
   microsoft: 'https://login.microsoftonline.com/',
   google: 'https://accounts.google.com/'
 };
 
 export async function getProviders(context: Context): Promise<Providers> {
-  const response = await getJson(context, V2 + 'providers');
-  const domains = field(response.body, 'microsoftDomains');
+  const response = await getJson(context, v2(IdentityV2Routes.providers));
+  const body = response.status === 200 ? response.body as Partial<SignInProviders> | null : null;
+  const domains = body?.microsoftDomains;
   return {
-    microsoft: response.status === 200 && field(response.body, 'microsoft') === true,
-    google: response.status === 200 && field(response.body, 'google') === true,
-    microsoftDomains: response.status === 200 && Array.isArray(domains) ? domains.filter((domain) => typeof domain === 'string') : []
+    microsoft: body?.microsoft === true,
+    google: body?.google === true,
+    microsoftDomains: Array.isArray(domains) ? domains.filter((domain) => typeof domain === 'string') : []
   };
 }
 
 export async function signInWithProvider(context: Context, provider: Provider, options?: { returnUrl?: string }): Promise<{ kind: 'redirecting' } | Refused | Unavailable> {
   if (!(provider in PROVIDERS)) throw new TypeError('LoginJS: provider must be "microsoft" or "google".');
   const verifier = createVerifier();
-  const body: Record<string, string> = { codeChallenge: await sha256Challenge(verifier) };
-  if (context.language) body.language = context.language;
-  const response = await postJson(context, V2 + 'providers/' + provider + '/start', body);
+  const request: Partial<StartProviderSignInRequest> = { codeChallenge: await sha256Challenge(verifier) };
+  if (context.language) request.language = context.language;
+  const response = await postJson(context, v2(IdentityV2Routes.providersStart, { provider }), request);
   if (isUnavailable(response.status)) return unavailable(response);
-  const url = field(response.body, 'url');
-  if (response.status !== 200 || field(response.body, 'kind') !== 'providerRedirect' || typeof url !== 'string' || !url.startsWith(PROVIDERS[provider])) {
-    return field(response.body, 'kind') === 'refused' ? refused(failureName(field(response.body, 'code')), response.body) : refused('invalidGrant', response.body);
+  const body = response.body as AuthOutcome | null;
+  if (response.status !== 200 || body?.kind !== 'providerRedirect' || typeof body.url !== 'string' || !body.url.startsWith(PROVIDERS[provider])) {
+    return body?.kind === 'refused' ? refused(failureName(body.code), body) : refused('invalidGrant', body);
   }
   context.storage.setItem(context.providerKey, JSON.stringify({ provider, verifier, returnUrl: options?.returnUrl ?? '' }));
-  context.navigate(url);
+  context.navigate(body.url);
   return { kind: 'redirecting' };
 }
 
@@ -54,7 +58,7 @@ export async function handleProviderReturn(context: Context, url?: string): Prom
   if (started.provider !== provider || typeof started.verifier !== 'string') {
     return { kind: 'refused', reason: 'noPendingSignIn', provider, returnUrl };
   }
-  const result = await continueWith(context, 'providers/' + provider + '/complete',
-    { handle: fragment.get(provider), codeVerifier: started.verifier }, started.verifier);
+  const request: CompleteProviderSignInRequest = { handle: fragment.get(provider) ?? '', codeVerifier: started.verifier };
+  const result = await continueWith(context, v2(IdentityV2Routes.providersComplete, { provider }), request, started.verifier);
   return { ...result, provider, returnUrl };
 }
