@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login JS playground</title>
+<style>
+  body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", sans-serif; background: #fafaf8; color: #17191e; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  p.hint { margin: 0 0 28px; color: #5d6370; }
+  section { margin-top: 26px; }
+  h2 { margin: 0 0 10px; font-size: 15px; }
+  label { display: block; font-size: 13px; color: #5d6370; margin-bottom: 4px; }
+  input { font: inherit; padding: 8px 10px; border: 1px solid #c9c9c1; border-radius: 8px; width: 220px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #c9c9c1; background: #fff; cursor: pointer; }
+  button.primary { background: #2f54d0; border-color: #2f54d0; color: #fff; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #2f54d0; outline-offset: 2px; }
+  pre { margin: 0; padding: 14px 16px; background: #f2f2ee; border-radius: 10px; overflow-x: auto; font: 13px/1.55 ui-monospace, Consolas, monospace; min-height: 1.5em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Login JS playground</h1>
+  <p class="hint">Against <code id="identity"></code> as app <code id="app"></code>.</p>
+
+  <section>
+    <h2>Headless sign-in</h2>
+    <form id="sign-in" class="row">
+      <div><label for="username">Username</label><input id="username" autocomplete="username" value="SuperUser"></div>
+      <div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" value="1"></div>
+      <button class="primary" type="submit">signIn</button>
+    </form>
+    <form id="mfa" class="row" style="margin-top:12px">
+      <div><label for="code">MFA code</label><input id="code" inputmode="numeric" autocomplete="one-time-code"></div>
+      <button type="submit">completeMfa</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Other calls</h2>
+    <div class="row">
+      <button id="page" type="button">signInWithPage</button>
+      <button id="token" type="button">getToken</button>
+      <button id="sign-out" type="button">signOut</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Last result</h2>
+    <pre id="result" aria-live="polite"></pre>
+  </section>
+
+  <section>
+    <h2>getUser()</h2>
+    <pre id="user"></pre>
+  </section>
+</main>
+<script type="module">
+  import { create } from '/dist/index.js';
+
+  const params = new URLSearchParams(location.search);
+  const identityUrl = params.get('identity') ?? 'http://localhost:5105';
+  const appId = params.get('app') ?? 'loginjs-dev';
+  const auth = create({ identityUrl, appId, storageKey: 'loginjs-playground.session' });
+  window.auth = auth;
+
+  const $ = (id) => document.getElementById(id);
+  $('identity').textContent = identityUrl;
+  $('app').textContent = appId;
+  const show = (value) => { $('result').textContent = JSON.stringify(value, null, 2); };
+  const showUser = (user) => { $('user').textContent = JSON.stringify(user, null, 2); };
+  const run = async (call) => { try { show(await call()); } catch (error) { show({ error: error.message }); } };
+
+  showUser(auth.getUser());
+  auth.onUserChange(showUser);
+
+  $('sign-in').addEventListener('submit', (event) => {
+    event.preventDefault();
+    run(() => auth.signIn({ username: $('username').value, password: $('password').value }));
+  });
+  $('mfa').addEventListener('submit', (event) => {
+    event.preventDefault();
+    run(() => auth.completeMfa($('code').value));
+  });
+  $('page').addEventListener('click', () => run(() => auth.signInWithPage({ returnUrl: '/signed-in' })));
+  $('token').addEventListener('click', () => run(() => auth.getToken()));
+  $('sign-out').addEventListener('click', () => run(async () => { await auth.signOut(); return 'signed out'; }));
+
+  if (location.pathname === '/Auth/Token') {
+    run(async () => {
+      const result = await auth.handleRedirect();
+      if (result.kind === 'signedIn') history.replaceState(null, '', result.returnUrl);
+      return result;
+    });
+  }
+</script>
+</body>
+</html>

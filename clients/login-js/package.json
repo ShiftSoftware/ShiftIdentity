@@ -1,0 +1,58 @@
+{
+  "name": "shift-login-js",
+  "version": "0.2.0",
+  "description": "Sign-in for ShiftIdentity from any JavaScript app.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShiftSoftware/login-js.git"
+  },
+  "homepage": "https://github.com/ShiftSoftware/login-js#readme",
+  "bugs": {
+    "url": "https://github.com/ShiftSoftware/login-js/issues"
+  },
+  "keywords": [
+    "shiftidentity",
+    "authentication",
+    "login",
+    "sign-in",
+    "mfa",
+    "pkce",
+    "token-refresh"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "jsdelivr": "./dist/index.js",
+  "unpkg": "./dist/index.js",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./auth-pages": {
+      "types": "./dist/auth-pages/index.d.ts",
+      "default": "./dist/auth-pages/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc --noEmit && node --test \"test/unit/*.test.js\"",
+    "test:identity": "node --test --test-concurrency=1 \"test/identity/*.test.js\"",
+    "test:browser": "tsc && node --test --test-concurrency=1 \"test/browser/*.test.js\"",
+    "dev": "tsc && node playground/server.js",
+    "purge": "node automation/purge-cdn.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2"
+  }
+}

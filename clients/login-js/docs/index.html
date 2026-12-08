@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login JS · API</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fafaf8; --panel: #ffffff; --sunk: #f2f2ee;
+    --ink: #17191e; --ink-2: #3d424d; --muted: #5d6370; --line: #e3e3dd; --line-strong: #c9c9c1;
+    --accent: #2f54d0; --accent-soft: #eaeefb;
+    --ok: #146c4a; --ok-bg: #e3f3eb; --step: #8a5200; --step-bg: #fbefd9;
+    --stop: #a8202c; --stop-bg: #fbe6e7; --wait: #4f5563; --wait-bg: #ebecef;
+    --sans: "IBM Plex Sans", system-ui, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111317; --panel: #171a1f; --sunk: #1d2127;
+      --ink: #e9ebef; --ink-2: #c3c8d1; --muted: #99a0ad; --line: #2a2f37; --line-strong: #3d434d;
+      --accent: #8ea9ff; --accent-soft: #1e2a47;
+      --ok: #6fd3a5; --ok-bg: #143327; --step: #f0bd6a; --step-bg: #3a2c12;
+      --stop: #ff9aa2; --stop-bg: #3d1a1e; --wait: #b9bfca; --wait-bg: #262a31;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scrollbar-color: var(--line-strong) transparent; }
+  body { margin: 0; font: 16px/1.65 var(--sans); background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  ::selection { background: var(--accent-soft); color: var(--ink); }
+  a { color: var(--accent); text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: text-decoration-color .15s; }
+  a:hover { text-decoration-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  code, pre, .mono { font-family: var(--mono); font-size: .86em; }
+  :not(pre) > code { background: var(--sunk); padding: .1em .38em; border-radius: 5px; }
+  pre { margin: 14px 0 0; padding: 16px 18px; background: var(--sunk); border-radius: 10px; overflow-x: auto; line-height: 1.6; }
+  pre .c { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 13px; font-weight: 500; color: var(--muted); }
+  td:first-child { white-space: nowrap; }
+
+  .layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); max-width: 1220px; margin: 0 auto; }
+  nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 36px 24px 40px 28px; border-right: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
+  .brand svg { flex: none; }
+  .ver { margin: 4px 0 0 34px; font-size: 13px; color: var(--muted); }
+  nav h2 { margin: 26px 0 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+  nav a { display: block; padding: 3px 0 3px 12px; margin-left: -12px; border-radius: 6px; font-size: 14px; color: var(--muted); text-decoration: none; }
+  nav a.fnl { font-family: var(--mono); font-size: 13px; }
+  nav a:hover { color: var(--ink); }
+  nav a[aria-current] { color: var(--accent); background: var(--accent-soft); }
+
+  main { padding: 64px 64px 120px; min-width: 0; }
+  .prose { max-width: 70ch; }
+  h1 { margin: 0; font-size: clamp(2.4rem, 4vw, 3.2rem); line-height: 1.08; letter-spacing: -.03em; font-weight: 700; }
+  .lead { margin: 18px 0 0; font-size: 19px; line-height: 1.55; color: var(--ink-2); max-width: 62ch; }
+  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 26px; font-size: 14px; color: var(--muted); }
+  .status strong { color: var(--step); font-weight: 600; }
+  section { scroll-margin-top: 24px; }
+  .part { margin-top: 96px; }
+  .part > h2 { margin: 0; font-size: 28px; letter-spacing: -.02em; line-height: 1.2; }
+  .part > .intro { margin: 10px 0 0; color: var(--ink-2); max-width: 68ch; }
+  h3 { margin: 56px 0 0; font-size: 19px; letter-spacing: -.01em; }
+  h3 + p { margin-top: 8px; }
+
+  .o { display: inline-block; font-family: var(--mono); font-size: 12.5px; font-weight: 500; line-height: 1; padding: 5px 8px; border-radius: 6px; white-space: nowrap; }
+  .o.ok { color: var(--ok); background: var(--ok-bg); }
+  .o.step { color: var(--step); background: var(--step-bg); }
+  .o.stop { color: var(--stop); background: var(--stop-bg); }
+  .o.wait { color: var(--wait); background: var(--wait-bg); }
+
+  .arch { display: grid; grid-template-columns: 1fr minmax(120px, .8fr) 1.15fr minmax(120px, .8fr) 1fr; align-items: center; margin-top: 30px; }
+  .node { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .node strong { display: block; font-size: 15px; }
+  .node p, .node ul { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
+  .node ul { padding-left: 18px; }
+  .node.core { border-color: var(--accent); box-shadow: 0 10px 30px -18px rgba(47, 84, 208, .55); }
+  .node.core strong { color: var(--accent); }
+  .link { position: relative; text-align: center; font-family: var(--mono); font-size: 12px; color: var(--muted); padding: 0 10px 12px; }
+  .link::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 1.5px; background: var(--line-strong); }
+  .link::before { content: ""; position: absolute; right: 4px; bottom: -4px; border: 5px solid transparent; border-left: 8px solid var(--line-strong); border-right: 0; }
+
+  .glance { margin-top: 26px; }
+  .glance td:nth-child(2) { color: var(--ink-2); }
+  .glance .grp td { padding-top: 22px; font-size: 13px; font-weight: 600; color: var(--ink-2); border-bottom-color: var(--line-strong); }
+  .glance tr:first-child.grp td { padding-top: 6px; }
+  .kind { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+
+  .figure { margin-top: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow-x: auto; }
+  .figure-inner { padding: 22px 22px 26px; min-width: 640px; }
+  .caption { margin: 12px 0 0; font-size: 14px; color: var(--muted); max-width: 70ch; }
+
+  .seq { --lanes: 3; }
+  .seq-heads, .seq-row { display: grid; grid-template-columns: repeat(var(--lanes), 1fr); }
+  .seq-heads span { justify-self: center; font-size: 13.5px; font-weight: 600; padding: 7px 14px; border-radius: 8px; background: var(--sunk); }
+  .seq-heads span.core { color: var(--accent); background: var(--accent-soft); }
+  .seq-body { position: relative; padding: 4px 0 6px; }
+  .seq-lines { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--lanes), 1fr); }
+  .seq-lines i { background: linear-gradient(var(--line-strong), var(--line-strong)) center / 1px 100% no-repeat; }
+  .seq-row { position: relative; margin-top: 16px; }
+  .msg { --span: 1; position: relative; margin-inline: calc(100% / var(--span) / 2); padding: 0 12px 7px; text-align: center; font-family: var(--mono); font-size: 12.5px; line-height: 1.35; color: var(--ink); border-bottom: 1.5px solid var(--ink-2); }
+  .msg .t { background: var(--panel); padding: 0 6px; }
+  .msg small { display: block; font-family: var(--sans); font-size: 12px; color: var(--muted); }
+  .msg::after { content: ""; position: absolute; right: -2px; bottom: -5.5px; border: 4.5px solid transparent; border-left: 8px solid var(--ink-2); border-right: 0; }
+  .msg.back { border-bottom-style: dashed; border-bottom-color: var(--muted); }
+  .msg.back::after { right: auto; left: -2px; border-left: 0; border-right: 8px solid var(--muted); }
+  .note { justify-self: center; max-width: 92%; padding: 5px 11px; border-radius: 7px; font-size: 12.5px; line-height: 1.4; text-align: center; background: var(--panel); border: 1px solid var(--line-strong); color: var(--ink-2); }
+  .alt { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--step); font-weight: 500; }
+  .alt::before, .alt::after { content: ""; flex: 1; border-top: 1px dashed var(--line-strong); }
+  .alt::before { flex: 0 0 18px; }
+
+  .ladder { list-style: none; margin: 0; padding: 0; }
+  .ladder > li { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1.1fr); gap: 0 16px; padding-bottom: 22px; }
+  .ladder > li:not(:last-child)::before { content: ""; position: absolute; left: 16px; top: 30px; bottom: 0; width: 1.5px; background: var(--line-strong); }
+  .ladder .dot { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--sunk); color: var(--ink-2); }
+  .ladder .q { padding-top: 5px; font-weight: 600; font-size: 15px; }
+  .ladder .q span { display: block; font-weight: 400; font-size: 13.5px; color: var(--muted); }
+  .ladder .ans { display: grid; gap: 8px; padding-top: 3px; }
+  .ladder .ans div { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-2); }
+  .ladder .ans b { font-weight: 500; min-width: 78px; color: var(--muted); }
+  .ladder .ans svg { flex: none; color: var(--line-strong); }
+
+  .states { width: 100%; height: auto; display: block; font-family: var(--sans); }
+  .states .nd rect { stroke-width: 1.5; }
+  .states .nd text { font-size: 15px; font-weight: 600; text-anchor: middle; }
+  .states .lbl { font-family: var(--mono); font-size: 12.5px; fill: var(--ink); text-anchor: middle; }
+  .states .sub { font-size: 12.5px; fill: var(--muted); text-anchor: middle; }
+  .states .edge { fill: none; stroke: var(--ink-2); stroke-width: 1.5; }
+  .states .tip { fill: var(--ink-2); }
+
+  .fn { margin-top: 64px; padding-top: 30px; border-top: 1px solid var(--line); scroll-margin-top: 8px; }
+  .fn-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+  .fn-head h3 { margin: 0; font-family: var(--mono); font-size: 19px; font-weight: 500; letter-spacing: 0; }
+  .fn-head h3 b { font-weight: 600; }
+  .fn-head .kind { padding: 2px 9px; border: 1px solid var(--line-strong); border-radius: 999px; }
+  .fn > p { margin: 12px 0 0; max-width: 70ch; color: var(--ink-2); }
+  .fn h4 { margin: 24px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .outs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; align-items: baseline; font-size: 14.5px; color: var(--ink-2); }
+
+  .install { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 22px; }
+  .install h3 { margin: 0; font-size: 14px; color: var(--ink-2); }
+  .install pre { margin-top: 8px; }
+
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; }
+    nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 24px 20px; }
+    nav .groups { display: flex; flex-wrap: wrap; gap: 0 28px; }
+    main { padding: 40px 20px 80px; }
+    .arch { grid-template-columns: 1fr; gap: 0; }
+    .link { padding: 16px 0 16px 0; text-align: left; padding-left: 28px; }
+    .link::after { left: 14px; right: auto; top: 0; bottom: 0; width: 1.5px; height: auto; }
+    .link::before { left: 9.5px; right: auto; bottom: -2px; border: 5px solid transparent; border-top: 8px solid var(--line-strong); border-bottom: 0; }
+    .install { grid-template-columns: 1fr; }
+    .ladder > li { grid-template-columns: 34px minmax(0, 1fr); }
+    .ladder .ans { grid-column: 2; padding-top: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav aria-label="Contents">
+    <div class="brand">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor"/></svg>
+      Login JS
+    </div>
+    <p class="ver">v0.1.0</p>
+    <div class="groups">
+      <div>
+        <h2>Guide</h2>
+        <a href="#overview">Overview</a>
+        <a href="#glance">API at a glance</a>
+        <a href="#install">Install</a>
+      </div>
+      <div>
+        <h2>Workflows</h2>
+        <a href="#flow-headless">Headless sign-in</a>
+        <a href="#flow-redirect">Sign-in through the page</a>
+        <a href="#flow-token">Getting a token</a>
+        <a href="#flow-states">User states</a>
+      </div>
+      <div>
+        <h2>Functions</h2>
+        <a class="fnl" href="#create">create</a>
+        <a class="fnl" href="#getUser">getUser</a>
+        <a class="fnl" href="#onUserChange">onUserChange</a>
+        <a class="fnl" href="#signIn">signIn</a>
+        <a class="fnl" href="#completeMfa">completeMfa</a>
+        <a class="fnl" href="#signInWithPage">signInWithPage</a>
+        <a class="fnl" href="#handleRedirect">handleRedirect</a>
+        <a class="fnl" href="#getToken">getToken</a>
+        <a class="fnl" href="#signOut">signOut</a>
+      </div>
+      <div>
+        <h2>Reference</h2>
+        <a href="#user">The user object</a>
+        <a href="#outcomes">Outcomes</a>
+      </div>
+    </div>
+  </nav>
+
+  <main>
+    <section id="overview">
+      <h1>Login JS</h1>
+      <p class="lead">Sign-in for ShiftIdentity from any JavaScript app. It keeps the signed-in user, signs in with your
+        own form or through Identity's login page, refreshes tokens, and tells your app when the user changes.</p>
+      <p class="status"><span><strong>v0.1.0, not published yet.</strong> Tested against TIQ Identity's Development host.</span><span>Not yet on npm or a CDN.</span></p>
+
+      <div class="arch" role="img" aria-label="Your app calls Login JS; Login JS talks to ShiftIdentity">
+        <div class="node">
+          <strong>Your app</strong>
+          <p>Plain JS, React, Vue, Blazor, a PWA</p>
+        </div>
+        <div class="link">getUser<br>onUserChange<br>signIn<br>getToken</div>
+        <div class="node core">
+          <strong>Login JS</strong>
+          <ul><li>The signed-in user</li><li>Session in <code>localStorage</code></li><li>Token refresh</li></ul>
+        </div>
+        <div class="link">v2/login<br>refresh<br>code exchange</div>
+        <div class="node">
+          <strong>ShiftIdentity</strong>
+          <ul><li>v2 sign-in API</li><li>Login page</li></ul>
+        </div>
+      </div>
+      <p class="caption">Your app never talks to Identity about sign-in itself. It reads the user from Login JS and
+        listens for changes; every framework binds to it the same way.</p>
+    </section>
+
+    <section id="glance" class="part">
+      <h2>API at a glance</h2>
+      <p class="intro">Nine functions: <code>create</code> makes a client, and the client has the other eight.</p>
+      <table class="glance">
+        <tr class="grp"><td colspan="3">Setup</td></tr>
+        <tr><td><a class="mono" href="#create">LoginJS.create(options)</a></td><td>Makes one client for your app.</td><td class="kind">returns client</td></tr>
+        <tr class="grp"><td colspan="3">User</td></tr>
+        <tr><td><a class="mono" href="#getUser">getUser()</a></td><td>The signed-in user, or <code>null</code>.</td><td class="kind">sync</td></tr>
+        <tr><td><a class="mono" href="#onUserChange">onUserChange(listener)</a></td><td>Runs your listener whenever the user changes.</td><td class="kind">returns unsubscribe</td></tr>
+        <tr class="grp"><td colspan="3">Sign in</td></tr>
+        <tr><td><a class="mono" href="#signIn">signIn(credentials)</a></td><td>Signs in with your own form.</td><td class="kind">async</td></tr>
+        <tr><td><a class="mono" href="#completeMfa">completeMfa(code)</a></td><td>Finishes a sign-in that needs an MFA code.</td><td class="kind">async</td></tr>
+        <tr><td><a class="mono" href="#signInWithPage">signInWithPage(options)</a></td><td>Sends the user to Identity's login page.</td><td class="kind">navigates</td></tr>
+        <tr><td><a class="mono" href="#handleRedirect">handleRedirect()</a></td><td>Finishes the sign-in on your callback page.</td><td class="kind">async</td></tr>
+        <tr class="grp"><td colspan="3">Session</td></tr>
+        <tr><td><a class="mono" href="#getToken">getToken()</a></td><td>A fresh access token for your API calls.</td><td class="kind">async</td></tr>
+        <tr><td><a class="mono" href="#signOut">signOut()</a></td><td>Signs out on this device.</td><td class="kind">async</td></tr>
+      </table>
+    </section>
+
+    <section id="install" class="part">
+      <h2>Install</h2>
+      <p class="intro">Login JS is written in TypeScript and ships as ES modules with type declarations, with no runtime dependencies. It is published on npm as <code>shift-login-js</code>, and jsDelivr serves every published version.</p>
+      <div class="install">
+        <div>
+          <h3>npm</h3>
+<pre><code>npm install shift-login-js
+
+import LoginJS from 'shift-login-js';</code></pre>
+        </div>
+        <div>
+          <h3>Script tag</h3>
+<pre><code>&lt;script type="module"&gt;
+  import LoginJS from 'https://cdn.jsdelivr.net/npm/shift-login-js@latest/dist/index.js';
+&lt;/script&gt;
+</code></pre>
+        </div>
+      </div>
+<pre><code>const auth = LoginJS.create({
+  identityUrl: 'https://identity.example.com',
+  appId: 'my-app',
+  storageKey: 'my-app.session'
+});
+
+auth.onUserChange(user =&gt; render(user));</code></pre>
+    </section>
+
+    <section class="part" id="workflows">
+      <h2>Workflows</h2>
+      <p class="intro">How the functions work together. The arrows show who calls whom; dashed arrows are answers.</p>
+
+      <section id="flow-headless">
+        <h3>Headless sign-in</h3>
+        <p class="prose">Your app draws the form. Login JS sends the credentials to Identity, asks for the MFA code
+          when the account needs one, stores the session and tells every listener.</p>
+        <div class="figure"><div class="figure-inner seq">
+          <div class="seq-heads"><span>Your app</span><span class="core">Login JS</span><span>ShiftIdentity</span></div>
+          <div class="seq-body">
+            <div class="seq-lines" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="seq-row"><div class="msg" style="grid-column:1/3;--span:2">signIn({ username, password })</div></div>
+            <div class="seq-row"><div class="msg" style="grid-column:2/4;--span:2">POST v2/login</div></div>
+            <div class="seq-row"><div class="alt">if the account uses MFA</div></div>
+            <div class="seq-row"><div class="msg back" style="grid-column:2/4;--span:2">MFA required</div></div>
+            <div class="seq-row"><div class="msg back" style="grid-column:1/3;--span:2"><span class="o step">mfaRequired</span></div></div>
+            <div class="seq-row"><div class="msg" style="grid-column:1/3;--span:2">completeMfa(code)</div></div>
+            <div class="seq-row"><div class="msg" style="grid-column:2/4;--span:2">POST v2/login/mfa</div></div>
+            <div class="seq-row"><div class="alt" style="color:var(--muted)">with or without MFA</div></div>
+            <div class="seq-row"><div class="msg back" style="grid-column:2/4;--span:2">session<small>access and refresh tokens, user</small></div></div>
+            <div class="seq-row"><div class="note" style="grid-column:2">stores the session</div></div>
+            <div class="seq-row"><div class="msg back" style="grid-column:1/3;--span:2">onUserChange(user)</div></div>
+            <div class="seq-row"><div class="msg back" style="grid-column:1/3;--span:2"><span class="o ok">signedIn</span></div></div>
+          </div>
+        </div></div>
+        <p class="caption">If the account must change its password or enrol in MFA, <code>signIn</code> answers
+          <span class="o step">stepRequired</span> and the app sends the user to the page instead.</p>
+      </section>
+
+      <section id="flow-redirect">
+        <h3>Sign-in through Identity's page</h3>
+        <p class="prose">The app hands the whole sign-in to Identity's login page, branded for the app. The page sends
+          back a one-time code, never a token. The code works once, for five minutes, only for this app, and only with
+          the secret Login JS kept on the device.</p>
+        <div class="figure"><div class="figure-inner seq" style="--lanes:4">
+          <div class="seq-heads"><span>Your app</span><span class="core">Login JS</span><span>Login page</span><span>ShiftIdentity</span></div>
+          <div class="seq-body">
+            <div class="seq-lines" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <div class="seq-row"><div class="msg" style="grid-column:1/3;--span:2">signInWithPage()</div></div>
+            <div class="seq-row"><div class="note" style="grid-column:2">keeps a secret, sends its hash</div></div>
+            <div class="seq-row"><div class="msg" style="grid-column:2/4;--span:2">open page<small>appId, hash, return address</small></div></div>
+            <div class="seq-row"><div class="note" style="grid-column:3">user signs in: password, Microsoft, Google, MFA</div></div>
+            <div class="seq-row"><div class="msg" style="grid-column:3/5;--span:2">create one-time code</div></div>
+            <div class="seq-row"><div class="msg back" style="grid-column:1/4;--span:3"><span class="t">back to your callback page with <code>?code=</code></span></div></div>
+            <div class="seq-row"><div class="msg" style="grid-column:1/3;--span:2">handleRedirect()</div></div>
+            <div class="seq-row"><div class="msg" style="grid-column:2/5;--span:3"><span class="t">exchange code + secret</span></div></div>
+            <div class="seq-row"><div class="msg back" style="grid-column:2/5;--span:3"><span class="t">session</span></div></div>
+            <div class="seq-row"><div class="note" style="grid-column:2">stores the session</div></div>
+            <div class="seq-row"><div class="msg back" style="grid-column:1/3;--span:2"><span class="o ok">signedIn</span> + returnUrl</div></div>
+          </div>
+        </div></div>
+      </section>
+
+      <section id="flow-token">
+        <h3>Getting a token</h3>
+        <p class="prose">Call <code>getToken()</code> before each API request. It asks these questions in order and
+          stops at the first answer.</p>
+        <div class="figure"><div class="figure-inner">
+          <ol class="ladder">
+            <li>
+              <span class="dot"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></span>
+              <div class="q">Is there a stored session?<span>Read from <code>localStorage</code></span></div>
+              <div class="ans">
+                <div><b>No</b><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M0 5h18m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="o stop">signInRequired</span></div>
+              </div>
+            </li>
+            <li>
+              <span class="dot"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2.5"/></svg></span>
+              <div class="q">More than 60 seconds left on the token?<span>No network call</span></div>
+              <div class="ans">
+                <div><b>Yes</b><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M0 5h18m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="o ok">tokenAvailable</span></div>
+              </div>
+            </li>
+            <li>
+              <span class="dot"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.7-4.4L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.7 4.4L20 16"/><path d="M20 20v-4h-4"/></svg></span>
+              <div class="q">Refresh with Identity<span>One refresh at a time, even with many callers</span></div>
+              <div class="ans">
+                <div><b>Renewed</b><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M0 5h18m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="o ok">tokenAvailable</span></div>
+                <div><b>Refused</b><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M0 5h18m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>session cleared, <span class="o stop">signInRequired</span></div>
+                <div><b>Unreachable</b><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M0 5h18m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span>old token still valid: <span class="o ok">tokenAvailable</span><br>otherwise: <span class="o wait">temporarilyUnavailable</span></span></div>
+              </div>
+            </li>
+          </ol>
+        </div></div>
+        <p class="caption">After a failed refresh it waits before trying again, longer each time, so a down server is
+          not flooded. The session is kept until Identity actually refuses it.</p>
+      </section>
+
+      <section id="flow-states">
+        <h3>User states</h3>
+        <p class="prose">What <code>getUser()</code> returns over time. Every move between states calls the
+          <code>onUserChange</code> listeners.</p>
+        <div class="figure"><div class="figure-inner">
+          <svg class="states" viewBox="0 0 860 300" role="img" aria-label="Signed out goes to Awaiting MFA with signIn, to Signed in with completeMfa, or straight to Signed in with signIn or handleRedirect. Signed in goes back to Signed out with signOut or a refused refresh.">
+            <defs>
+              <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path class="tip" d="M0 1 10 5 0 9z"/></marker>
+            </defs>
+            <path class="edge" d="M110 122 C110 36 750 36 750 118" marker-end="url(#tip)"/>
+            <text class="lbl" x="430" y="44">signIn() · handleRedirect()</text>
+            <path class="edge" d="M750 178 C750 266 110 266 110 182" marker-end="url(#tip)"/>
+            <text class="lbl" x="430" y="270">signOut() · refresh refused</text>
+            <text class="sub" x="430" y="289">session cleared</text>
+            <path class="edge" d="M190 150 H346" marker-end="url(#tip)"/>
+            <text class="lbl" x="268" y="140">signIn()</text>
+            <text class="sub" x="268" y="170">mfaRequired</text>
+            <path class="edge" d="M510 150 H666" marker-end="url(#tip)"/>
+            <text class="lbl" x="588" y="140">completeMfa()</text>
+            <text class="sub" x="588" y="170">signedIn</text>
+            <g class="nd"><rect x="30" y="122" width="160" height="56" rx="12" style="fill:var(--wait-bg);stroke:var(--line-strong)"/><text x="110" y="155" style="fill:var(--ink)">Signed out</text></g>
+            <g class="nd"><rect x="350" y="122" width="160" height="56" rx="12" style="fill:var(--step-bg);stroke:var(--step)"/><text x="430" y="155" style="fill:var(--step)">Awaiting MFA</text></g>
+            <g class="nd"><rect x="670" y="122" width="160" height="56" rx="12" style="fill:var(--ok-bg);stroke:var(--ok)"/><text x="750" y="155" style="fill:var(--ok)">Signed in</text></g>
+          </svg>
+        </div></div>
+        <p class="caption"><code>getUser()</code> is <code>null</code> while signed out or awaiting MFA. A silent refresh
+          stays in Signed in; it calls the listeners only if the user's details changed. Sign-in and sign-out in another
+          tab move this tab too.</p>
+      </section>
+    </section>
+
+    <section class="part" id="functions">
+      <h2>Functions</h2>
+      <p class="intro">Each function and what it answers.</p>
+
+      <article class="fn" id="create">
+        <div class="fn-head"><h3>LoginJS.<b>create</b>(options)</h3><span class="kind">returns client</span></div>
+        <p>Makes one client for your app. Call it once and share the client across the app.</p>
+        <h4>Options</h4>
+        <table>
+          <tr><th>Name</th><th>Type</th><th>Meaning</th></tr>
+          <tr><td><code>identityUrl</code></td><td>string</td><td>Address of the ShiftIdentity server.</td></tr>
+          <tr><td><code>appId</code></td><td>string</td><td>Your app's id in Identity. Needed only for sign-in through the page.</td></tr>
+          <tr><td><code>storageKey</code></td><td>string, default <code>loginjs.session</code></td><td>The <code>localStorage</code> key where the session is kept.</td></tr>
+          <tr><td><code>pageUrl</code></td><td>string, default <code>identityUrl</code></td><td>Where Identity's login page is, when it is not on the API's address.</td></tr>
+          <tr><td><code>storage</code>, <code>fetch</code>, <code>now</code>, <code>navigate</code></td><td>functions</td><td>Replace the browser's own, for tests and other runtimes.</td></tr>
+        </table>
+      </article>
+
+      <article class="fn" id="getUser">
+        <div class="fn-head"><h3><b>getUser</b>()</h3><span class="kind">sync</span></div>
+        <p>Returns the signed-in <a href="#user">user</a>, or <code>null</code> when no one is signed in. It reads the
+          stored session and never calls the server.</p>
+<pre><code>const user = auth.getUser();
+if (user) greet(user.fullName);</code></pre>
+      </article>
+
+      <article class="fn" id="onUserChange">
+        <div class="fn-head"><h3><b>onUserChange</b>(listener)</h3><span class="kind">returns unsubscribe</span></div>
+        <p>Calls <code>listener(user)</code> whenever the user changes: sign-in, sign-out, a refresh that changes the
+          user's details, or a sign-in or sign-out in another tab. <code>user</code> is <code>null</code> after
+          sign-out. Use it to re-render in any framework.</p>
+<pre><code>const unsubscribe = auth.onUserChange(user =&gt; setUser(user));
+<span class="c">// when the component goes away</span>
+unsubscribe();</code></pre>
+      </article>
+
+      <article class="fn" id="signIn">
+        <div class="fn-head"><h3><b>signIn</b>({ username, password })</h3><span class="kind">async</span></div>
+        <p>Signs in with your own form. See <a href="#flow-headless">Headless sign-in</a>.</p>
+        <h4>Resolves with</h4>
+        <div class="outs">
+          <span class="o ok">signedIn</span><span>Done. <code>user</code> holds the signed-in user.</span>
+          <span class="o step">mfaRequired</span><span>Ask for the code and call <a href="#completeMfa">completeMfa</a>.</span>
+          <span class="o step">stepRequired</span><span>The account needs a step only the page does. <code>step</code> is <code>passwordChange</code>, <code>mfaEnrollment</code>, <code>mfaRecovery</code> or <code>emailVerification</code>; use <a href="#signInWithPage">signInWithPage</a>.</span>
+          <span class="o stop">refused</span><span><code>reason</code> is the server's: <code>invalidProof</code> (wrong password or user, or a wrong MFA code, which can be retried), <code>attemptsExhausted</code> (10 failures in 15 minutes), <code>accountUnavailable</code>, <code>passwordSignInDisabled</code>, <code>noPendingSignIn</code>. When the server says more, <code>serverMessage</code> and <code>passwordFailure</code> carry it.</span>
+          <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. Try again later. <code>cause</code> says why: <code>network</code> (no answer; browsers hide whether it was the network or CORS), <code>timeout</code> (no answer in 30 seconds) or <code>server</code> (an error answer, with its HTTP <code>status</code>).</span>
+        </div>
+<pre><code>const result = await auth.signIn({ username, password });
+if (result.kind === 'mfaRequired') showCodeField();</code></pre>
+      </article>
+
+      <article class="fn" id="completeMfa">
+        <div class="fn-head"><h3><b>completeMfa</b>(code)</h3><span class="kind">async</span></div>
+        <p>Finishes a sign-in that answered <span class="o step">mfaRequired</span>, with the code from the user's
+          authenticator app or a recovery code. Resolves with the same outcomes as <a href="#signIn">signIn</a>.</p>
+      </article>
+
+      <article class="fn" id="signInWithPage">
+        <div class="fn-head"><h3><b>signInWithPage</b>({ returnUrl })</h3><span class="kind">navigates</span></div>
+        <p>Sends the browser to Identity's login page, branded for your <code>appId</code>. The page handles every step
+          and sends the user back to your callback page. See <a href="#flow-redirect">Sign-in through Identity's page</a>.</p>
+        <h4>Options</h4>
+        <table>
+          <tr><th>Name</th><th>Type</th><th>Meaning</th></tr>
+          <tr><td><code>returnUrl</code></td><td>string</td><td>Where to take the user in your app after sign-in.</td></tr>
+        </table>
+      </article>
+
+      <article class="fn" id="handleRedirect">
+        <div class="fn-head"><h3><b>handleRedirect</b>(url?)</h3><span class="kind">async</span></div>
+        <p>Call it on your callback page, which Identity opens at <code>&lt;your app's RedirectUri&gt;/Auth/Token</code>. It reads the one-time code from the address (or from <code>url</code>), exchanges it for a session,
+          stores it, and tells you where to go next.</p>
+        <h4>Resolves with</h4>
+        <div class="outs">
+          <span class="o ok">signedIn</span><span>With <code>user</code> and <code>returnUrl</code>.</span>
+          <span class="o stop">refused</span><span><code>noCode</code>, <code>noPendingSignIn</code>, or <code>invalidCode</code> when the code is used, expired or from another device, with the server's <code>serverMessage</code>.</span>
+        </div>
+<pre><code>const result = await auth.handleRedirect();
+if (result.kind === 'signedIn') location.replace(result.returnUrl);</code></pre>
+      </article>
+
+      <article class="fn" id="getToken">
+        <div class="fn-head"><h3><b>getToken</b>()</h3><span class="kind">async</span></div>
+        <p>Returns an access token to send to your API. Call it before each request; it refreshes when needed and never
+          throws for network problems. See <a href="#flow-token">Getting a token</a>. Sessions from the page renew
+          through <code>api/Auth/Refresh</code>, because ShiftIdentity's <code>v2/refresh</code> does not accept them yet.</p>
+        <h4>Resolves with</h4>
+        <div class="outs">
+          <span class="o ok">tokenAvailable</span><span><code>token</code> and <code>expiresAt</code> (ms since 1970).</span>
+          <span class="o stop">signInRequired</span><span>No session, or it has ended. <code>reason</code> says why. With <code>reason: 'challenge'</code> and a <code>step</code>, Identity wants a step first, such as a password change an administrator asked for: the session is kept, and the next call renews it once the step is done.</span>
+          <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. The session is kept; <code>retryAfter</code> is in seconds, and <code>cause</code> and <code>status</code> say why, as for <code>signIn</code>.</span>
+        </div>
+<pre><code>const t = await auth.getToken();
+if (t.kind === 'tokenAvailable') {
+  fetch('/api/orders', { headers: { Authorization: 'Bearer ' + t.token } });
+}</code></pre>
+      </article>
+
+      <article class="fn" id="signOut">
+        <div class="fn-head"><h3><b>signOut</b>()</h3><span class="kind">async</span></div>
+        <p>Clears the stored session and calls the <a href="#onUserChange">onUserChange</a> listeners with
+          <code>null</code>. ShiftIdentity has no sign-out route yet, so the refresh token stays valid on the server until it expires.</p>
+      </article>
+    </section>
+
+    <section class="part" id="user">
+      <h2>The user object</h2>
+      <p class="intro">What <code>getUser()</code>, <code>onUserChange</code> and a <span class="o ok">signedIn</span> outcome give you.</p>
+      <table style="margin-top:18px">
+        <tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+        <tr><td><code>id</code></td><td>string</td><td>The user's id.</td></tr>
+        <tr><td><code>username</code></td><td>string</td><td>Sign-in name.</td></tr>
+        <tr><td><code>fullName</code></td><td>string</td><td>Display name.</td></tr>
+        <tr><td><code>emails</code></td><td>array</td><td>The user's email addresses.</td></tr>
+        <tr><td><code>phones</code></td><td>array</td><td>The user's phone numbers.</td></tr>
+        <tr><td><code>companyType</code></td><td>number or null</td><td>The user's company type.</td></tr>
+        <tr><td><code>accessTrees</code></td><td>string[]</td><td>The user's TypeAuth access trees from the access token, for permission checks in the browser.</td></tr>
+      </table>
+    </section>
+
+    <section class="part" id="outcomes">
+      <h2>Outcomes</h2>
+      <p class="intro">Async functions resolve with an object whose <code>kind</code> says what happened, so one
+        <code>switch</code> handles every case. They reject only for programming errors, never for a wrong password or
+        a network problem. The colour says what your app does next.</p>
+      <table style="margin-top:18px">
+        <tr><th>kind</th><th>What to do</th><th>From</th></tr>
+        <tr><td><span class="o ok">signedIn</span></td><td>Continue; the user is signed in.</td><td class="mono">signIn · completeMfa · handleRedirect</td></tr>
+        <tr><td><span class="o ok">tokenAvailable</span></td><td>Send the request.</td><td class="mono">getToken</td></tr>
+        <tr><td><span class="o step">mfaRequired</span></td><td>Ask for the MFA code.</td><td class="mono">signIn</td></tr>
+        <tr><td><span class="o step">stepRequired</span></td><td>Send the user to the login page.</td><td class="mono">signIn · completeMfa</td></tr>
+        <tr><td><span class="o stop">refused</span></td><td>Show the reason; let the user try again.</td><td class="mono">signIn · completeMfa · handleRedirect</td></tr>
+        <tr><td><span class="o stop">signInRequired</span></td><td>Sign the user in again.</td><td class="mono">getToken</td></tr>
+        <tr><td><span class="o wait">temporarilyUnavailable</span></td><td>Wait and retry; nothing is lost.</td><td class="mono">signIn · completeMfa · getToken</td></tr>
+      </table>
+    </section>
+  </main>
+</div>
+<script>
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll('nav a[href^="#"]'));
+  var observer = new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      if (!entry.isIntersecting) return;
+      navLinks.forEach(function (link) {
+        if (link.getAttribute('href') === '#' + entry.target.id) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
+      });
+    });
+  }, { rootMargin: '0px 0px -75% 0px' });
+  navLinks.forEach(function (link) {
+    var target = document.getElementById(link.getAttribute('href').slice(1));
+    if (target) observer.observe(target);
+  });
+</script>
+</body>
+</html>
