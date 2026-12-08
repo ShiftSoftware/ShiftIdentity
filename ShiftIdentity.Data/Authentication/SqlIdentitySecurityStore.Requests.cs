@@ -55,7 +55,7 @@ public sealed partial class SqlIdentitySecurityStore
         catch (SqlException e) { throw new IdentitySecurityUnavailableException("Identity lookup recheck unavailable.", e); }
     }
 
-    public async Task<bool> ConsumeIngressAsync(string key, DateTimeOffset now, int limit, TimeSpan window, CancellationToken ct,
+    public async Task<bool> ConsumeIngressAsync(string key, int limit, TimeSpan window, CancellationToken ct,
         string? refusalAudit = null)
     {
         db.ChangeTracker.Clear();
@@ -68,14 +68,14 @@ public sealed partial class SqlIdentitySecurityStore
             onFirstRefusal = context => context.Set<AuthenticationAuditEvent>().Add(new()
             {
                 Outcome = refusalAudit,
-                CreatedAt = now,
+                CreatedAt = Clock.GetUtcNow(),
             });
         }
 
         try
         {
             // The package's throttle: its own transaction and the SQL Server lock on the key. The key is a digest (AuthThrottleKeys).
-            return await AuthThrottle.ConsumeAsync(db, key, now, limit, window, ct, onFirstRefusal);
+            return await Throttle.ConsumeAsync(key, limit, window, ct, onFirstRefusal);
         }
         catch (AuthThrottleUnavailableException e)
         {

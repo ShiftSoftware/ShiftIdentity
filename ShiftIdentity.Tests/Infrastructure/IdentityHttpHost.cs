@@ -77,7 +77,15 @@ public sealed class IdentityHttpHost : IDisposable
         if (registerContext) services.TryAddSingleton(new ShiftSoftware.ShiftIdentity.Core.ShiftIdentityConfiguration
         { FactorProtection = fixture.FactorProtection });
         if (registerContext) services.AddScoped(_ => fixture.CreateContext(interceptors));
-        services.AddScoped<IIdentitySecurityStore, SqlIdentitySecurityStore>();
+        services.AddScoped<IIdentitySecurityStore>(sp =>
+        {
+            var store = ActivatorUtilities.CreateInstance<SqlIdentitySecurityStore>(sp);
+
+            // The store's request limits read the same clock as the identity services.
+            store.Clock = fixture.Clock;
+
+            return store;
+        });
         if (fixture.EmailSink is { } sink) services.TryAddSingleton<ISecurityEmailSink>(sink);
         services.AddScoped(sp => new IdentityAdmissionServices(
             sp.GetRequiredService<IIdentitySecurityStore>(), client, fixture.Options, fixture.Clock,

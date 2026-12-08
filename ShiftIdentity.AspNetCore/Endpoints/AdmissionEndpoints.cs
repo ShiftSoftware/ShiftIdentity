@@ -68,7 +68,7 @@ internal static class AdmissionEndpoints
                 var key = AuthThrottleKeys.For(admission.Options.OperationKey, "link", ip);
                 try
                 {
-                    if (!await admission.Store.ConsumeIngressAsync(key, admission.Clock.GetUtcNow(), admission.DeliveryLimits.LinkRequestsPerIpPer15Minutes,
+                    if (!await admission.Store.ConsumeIngressAsync(key, admission.DeliveryLimits.LinkRequestsPerIpPer15Minutes,
                         TimeSpan.FromMinutes(15), context.HttpContext.RequestAborted))
                         return Result(new AuthenticationRefused(AuthenticationFailure.AttemptsExhausted));
                 }

@@ -36,4 +36,12 @@
 		<None Include="Images\icon.png" Pack="true" PackagePath="\" />
 	</ItemGroup>
 
+	<!-- The classes that read the time have an internal Clock property: the system clock, unless a test sets its own.
+	     ShiftIdentity.Data's store passes its own clock on to the throttle. -->
+	<ItemGroup>
+		<InternalsVisibleTo Include="ShiftIdentity.Auth.Tests" />
+		<InternalsVisibleTo Include="ShiftIdentity.Tests.LongRunning" />
+		<InternalsVisibleTo Include="ShiftSoftware.ShiftIdentity.Data" />
+	</ItemGroup>
+
 </Project>

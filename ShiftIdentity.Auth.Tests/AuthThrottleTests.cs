@@ -14,6 +14,7 @@ public sealed class AuthThrottleTests : IAsyncLifetime
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly SqliteConnection connection = new("DataSource=:memory:");
+    private readonly TestClock clock = new(Now);
 
     public async ValueTask InitializeAsync()
     {
@@ -26,11 +27,29 @@ public sealed class AuthThrottleTests : IAsyncLifetime
 
     private ThrottleDb NewDb() => new(new DbContextOptionsBuilder<ThrottleDb>().UseSqlite(connection).Options);
 
+    // Each call sets the clock to the time the test names, then counts a request at that time.
     private async Task<bool> Consume(string key, DateTimeOffset now, int limit = 2, Action<DbContext>? onFirstRefusal = null)
     {
+        clock.Now = now;
+
         await using var db = NewDb();
-        return await AuthThrottle.ConsumeAsync(db, key, now, limit, Window, Ct, onFirstRefusal);
+
+        return await Throttle(db).ConsumeAsync(key, limit, Window, Ct, onFirstRefusal);
     }
+
+    private async Task<bool> Exhausted(string key, DateTimeOffset now)
+    {
+        clock.Now = now;
+
+        await using var db = NewDb();
+
+        return await Throttle(db).ExhaustedAsync(key, 2, Window, Ct);
+    }
+
+    private AuthThrottle Throttle(DbContext db) => new(db)
+    {
+        Clock = clock,
+    };
 
     private async Task<AuthThrottleBucket?> Bucket(string key)
     {
@@ -106,13 +125,12 @@ public sealed class AuthThrottleTests : IAsyncLifetime
     [Fact]
     public async Task Exhausted_reads_the_budget_without_counting()
     {
-        await using var db = NewDb();
-        Assert.False(await AuthThrottle.ExhaustedAsync(db, "a", Now, 2, Window, Ct));
+        Assert.False(await Exhausted("a", Now));
         Assert.True(await Consume("a", Now));
-        Assert.False(await AuthThrottle.ExhaustedAsync(db, "a", Now, 2, Window, Ct));
+        Assert.False(await Exhausted("a", Now));
         Assert.True(await Consume("a", Now));
-        Assert.True(await AuthThrottle.ExhaustedAsync(db, "a", Now, 2, Window, Ct));
-        Assert.False(await AuthThrottle.ExhaustedAsync(db, "a", Now + Window, 2, Window, Ct));
+        Assert.True(await Exhausted("a", Now));
+        Assert.False(await Exhausted("a", Now + Window));
         Assert.Equal(2, (await Bucket("a"))!.Count);
     }
 
@@ -142,10 +160,11 @@ public sealed class AuthThrottleTests : IAsyncLifetime
         }
 
         await using var db = NewDb();
-        Assert.Equal(3, await AuthThrottle.DeleteOlderThanAsync(db, Now.AddHours(-24), Ct, batchSize: 3));
+        var throttle = new AuthThrottle(db);
+        Assert.Equal(3, await throttle.DeleteOlderThanAsync(Now.AddHours(-24), Ct, batchSize: 3));
         Assert.Equal(new[] { "current", "old-0", "old-1" }, await db.Set<AuthThrottleBucket>().Select(x => x.Key).OrderBy(x => x).ToArrayAsync(Ct));
-        Assert.Equal(2, await AuthThrottle.DeleteOlderThanAsync(db, Now.AddHours(-24), Ct));
-        Assert.Equal(0, await AuthThrottle.DeleteOlderThanAsync(db, Now.AddHours(-24), Ct));
+        Assert.Equal(2, await throttle.DeleteOlderThanAsync(Now.AddHours(-24), Ct));
+        Assert.Equal(0, await throttle.DeleteOlderThanAsync(Now.AddHours(-24), Ct));
         Assert.Equal("current", (await db.Set<AuthThrottleBucket>().SingleAsync(Ct)).Key);
     }
 
@@ -167,7 +186,7 @@ public sealed class AuthThrottleTests : IAsyncLifetime
         // The row changes under a reader that has already loaded it: its save must fail.
         var interceptor = new ChangeRowOnSave(connection);
         await using var racing = new ThrottleDb(new DbContextOptionsBuilder<ThrottleDb>().UseSqlite(connection).AddInterceptors(interceptor).Options);
-        var e = await Assert.ThrowsAsync<AuthThrottleUnavailableException>(() => AuthThrottle.ConsumeAsync(racing, "a", Now, 5, Window, Ct));
+        var e = await Assert.ThrowsAsync<AuthThrottleUnavailableException>(() => Throttle(racing).ConsumeAsync("a", 5, Window, Ct));
         Assert.IsType<DbUpdateConcurrencyException>(e.InnerException);
         Assert.Empty(racing.ChangeTracker.Entries());
     }
@@ -176,15 +195,16 @@ public sealed class AuthThrottleTests : IAsyncLifetime
     public async Task It_refuses_a_key_too_long_a_context_with_pending_changes_and_an_open_transaction()
     {
         await using var db = NewDb();
-        await Assert.ThrowsAsync<ArgumentException>(() => AuthThrottle.ConsumeAsync(db, new string('k', 65), Now, 2, Window, Ct));
-        await Assert.ThrowsAsync<ArgumentException>(() => AuthThrottle.ExhaustedAsync(db, "", Now, 2, Window, Ct));
+        var throttle = Throttle(db);
+        await Assert.ThrowsAsync<ArgumentException>(() => throttle.ConsumeAsync(new string('k', 65), 2, Window, Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => throttle.ExhaustedAsync("", 2, Window, Ct));
 
         db.Add(new RefusalAudit());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => AuthThrottle.ConsumeAsync(db, "a", Now, 2, Window, Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => throttle.ConsumeAsync("a", 2, Window, Ct));
         db.ChangeTracker.Clear();
 
         await using (await db.Database.BeginTransactionAsync(Ct))
-            await Assert.ThrowsAsync<InvalidOperationException>(() => AuthThrottle.ConsumeAsync(db, "a", Now, 2, Window, Ct));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => throttle.ConsumeAsync("a", 2, Window, Ct));
         Assert.Null(await Bucket("a"));
     }
 
@@ -195,8 +215,9 @@ public sealed class AuthThrottleTests : IAsyncLifetime
         await using var db = NewDb();
         var own = await db.Set<RefusalAudit>().SingleAsync(Ct);
 
-        Assert.True(await AuthThrottle.ConsumeAsync(db, "a", Now, 1, Window, Ct, Audit));
-        Assert.False(await AuthThrottle.ConsumeAsync(db, "a", Now, 1, Window, Ct, Audit));
+        var throttle = Throttle(db);
+        Assert.True(await throttle.ConsumeAsync("a", 1, Window, Ct, Audit));
+        Assert.False(await throttle.ConsumeAsync("a", 1, Window, Ct, Audit));
 
         var entry = Assert.Single(db.ChangeTracker.Entries());
         Assert.Same(own, entry.Entity);

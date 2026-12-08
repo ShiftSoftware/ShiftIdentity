@@ -150,14 +150,13 @@ public sealed class SqliteSecurityStoreTests : IAsyncLifetime
     [Fact]
     public async Task The_delivery_limit_counts_without_the_named_lock()
     {
-        var now = DateTimeOffset.UtcNow;
         var window = TimeSpan.FromMinutes(1);
 
-        Assert.True(await store.ConsumeIngressAsync("key", now, 2, window, Ct));
-        Assert.True(await store.ConsumeIngressAsync("key", now, 2, window, Ct));
-        Assert.False(await store.ConsumeIngressAsync("key", now, 2, window, Ct));
-        Assert.True(await store.ConsumeIngressAsync("another-key", now, 2, window, Ct));
-        Assert.True(await store.IngressExhaustedAsync("key", now, 2, window, Ct));
+        Assert.True(await store.ConsumeIngressAsync("key", 2, window, Ct));
+        Assert.True(await store.ConsumeIngressAsync("key", 2, window, Ct));
+        Assert.False(await store.ConsumeIngressAsync("key", 2, window, Ct));
+        Assert.True(await store.ConsumeIngressAsync("another-key", 2, window, Ct));
+        Assert.True(await store.IngressExhaustedAsync("key", 2, window, Ct));
     }
 
     private static DeviceAuthorization Device(byte[] userCode) => new()
