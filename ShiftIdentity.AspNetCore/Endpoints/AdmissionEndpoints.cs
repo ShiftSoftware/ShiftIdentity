@@ -59,22 +59,6 @@ internal static class AdmissionEndpoints
         {
             context.HttpContext.Response.Headers.CacheControl = "no-store";
             context.HttpContext.Response.Headers["Referrer-Policy"] = "no-referrer";
-            if (context.HttpContext.Request.Path.Value is "/api/identity/v2/security-link/open" or "/api/identity/v2/password-reset/complete" or "/api/identity/v2/email-verification/complete"
-                or "/api/identity/v2/providers/microsoft/callback" or "/api/identity/v2/providers/microsoft/complete"
-                or "/api/identity/v2/providers/google/callback" or "/api/identity/v2/providers/google/complete")
-            {
-                var admission = context.HttpContext.RequestServices.GetRequiredService<IdentityAdmissionServices>();
-                var ip = context.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-                var key = AuthThrottleKeys.For(admission.Options.OperationKey, "link", ip);
-                try
-                {
-                    if (!await admission.Store.ConsumeIngressAsync(key, admission.Clock.GetUtcNow(), admission.DeliveryLimits.LinkRequestsPerIpPer15Minutes,
-                        TimeSpan.FromMinutes(15), context.HttpContext.RequestAborted))
-                        return Result(new AuthenticationRefused(AuthenticationFailure.AttemptsExhausted));
-                }
-                catch (ShiftSoftware.ShiftIdentity.Data.Authentication.IdentitySecurityUnavailableException)
-                { return Result(new AuthenticationRefused(AuthenticationFailure.Unavailable)); }
-            }
             return await next(context);
         });
         group.MapPost(IdentityV2Routes.Login, async (PasswordLoginRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
@@ -155,11 +139,14 @@ internal static class AdmissionEndpoints
             Result(await AccountSecurityService.TurnOffAccountMfaAsync(services, context.Request.Headers.Authorization.ToString(),
                 request with { UserID = LinkTarget(services, request.UserID, request.UserKey), UserKey = null }, ct)));
         group.MapPost(IdentityV2Routes.SecurityLinkOpen, async (OpenSecurityLinkRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.OpenSecurityLinkAsync(services, request, ct)));
+            Result(await AccountSecurityService.OpenSecurityLinkAsync(services, request, ct)))
+            .AddEndpointFilter(ThrottleLinkRequests);
         group.MapPost(IdentityV2Routes.PasswordResetComplete, async (CompletePasswordResetRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.CompletePasswordResetAsync(services, request, ct)));
+            Result(await AccountSecurityService.CompletePasswordResetAsync(services, request, ct)))
+            .AddEndpointFilter(ThrottleLinkRequests);
         group.MapPost(IdentityV2Routes.EmailVerificationComplete, async (CompleteEmailVerificationRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.CompleteEmailVerificationAsync(services, request, ct)));
+            Result(await AccountSecurityService.CompleteEmailVerificationAsync(services, request, ct)))
+            .AddEndpointFilter(ThrottleLinkRequests);
         group.MapGet(IdentityV2Routes.Providers, (IdentityAdmissionServices services) =>
             Results.Ok(new SignInProviders(services.Microsoft is not null, services.Google is not null,
                 services.TrustedTenants.Any ? services.TrustedTenants.Domains : null)));
@@ -182,7 +169,7 @@ internal static class AdmissionEndpoints
             // A confirmation popup goes back to its own page, which reports to the dashboard that opened it and closes.
             if (outcome is ProviderConfirmationReturned confirmation) return Results.Redirect(enabled.ConfirmationReturnUrl(confirmation.Failure));
             return Results.Redirect(enabled.ReturnUrl((outcome as ProviderProven)?.Handle, (outcome as AuthenticationRefused)?.Code));
-        });
+        }).AddEndpointFilter(ThrottleLinkRequests);
         group.MapGet(IdentityV2Routes.ProvidersLinks, async (HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AuthService.ReadProviderLinksAsync(services, context.Request.Headers.Authorization, null, ct)));
         group.MapGet(IdentityV2Routes.ProvidersLinksByUserKey, async (string userKey, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
@@ -190,9 +177,30 @@ internal static class AdmissionEndpoints
         // The handle's operation names its provider, so every provider completes the same way.
         group.MapPost(IdentityV2Routes.ProvidersComplete, async (CompleteProviderSignInRequest request,
             IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AuthService.CompleteProviderSignInAsync(services, request, ct)));
+            Result(await AuthService.CompleteProviderSignInAsync(services, request, ct)))
+            .AddEndpointFilter(ThrottleLinkRequests);
         // Device sign-in for screens: authorize, token, lookup, approve and deny.
         group.MapDeviceAuthorizationEndpoints();
+    }
+
+    // The routes an emailed link or a provider's return opens share one limit per address.
+    private static async ValueTask<object?> ThrottleLinkRequests(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        var admission = http.RequestServices.GetRequiredService<IdentityAdmissionServices>();
+        var address = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var key = AuthThrottleKeys.For(admission.Options.OperationKey, "link", address);
+        try
+        {
+            if (!await admission.Store.ConsumeIngressAsync(key, admission.Clock.GetUtcNow(), admission.DeliveryLimits.LinkRequestsPerIpPer15Minutes,
+                TimeSpan.FromMinutes(15), http.RequestAborted))
+                return Result(new AuthenticationRefused(AuthenticationFailure.AttemptsExhausted));
+        }
+        catch (ShiftSoftware.ShiftIdentity.Data.Authentication.IdentitySecurityUnavailableException)
+        {
+            return Result(new AuthenticationRefused(AuthenticationFailure.Unavailable));
+        }
+        return await next(context);
     }
 
     private static long LinkTarget(IdentityAdmissionServices services, long id, string? key)
