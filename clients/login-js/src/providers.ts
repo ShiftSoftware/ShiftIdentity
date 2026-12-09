@@ -25,11 +25,18 @@ export async function getProviders(context: Context): Promise<Providers> {
   };
 }
 
-export async function signInWithProvider(context: Context, provider: Provider, options?: { returnUrl?: string }): Promise<{ kind: 'redirecting' } | Refused | Unavailable> {
+export async function signInWithProvider(context: Context, provider: Provider, options?: { returnUrl?: string; callbackUrl?: string }): Promise<{ kind: 'redirecting' } | Refused | Unavailable> {
   if (!(provider in PROVIDERS)) throw new TypeError('LoginJS: provider must be "microsoft" or "google".');
   const verifier = createVerifier();
   const request: Partial<StartProviderSignInRequest> = { codeChallenge: await sha256Challenge(verifier) };
   if (context.language) request.language = context.language;
+  // An app's sign-in comes back to the app's page; Identity's own pages (no appId) get it back on Identity's login page.
+  if (context.appId) {
+    const callbackUrl = options?.callbackUrl ?? globalThis.location?.href.split('#')[0];
+    if (typeof callbackUrl !== 'string' || !callbackUrl) throw new TypeError('LoginJS: signInWithProvider needs callbackUrl outside a browser page.');
+    request.appId = context.appId;
+    request.callbackUrl = callbackUrl;
+  }
   const response = await postJson(context, v2(IdentityV2Routes.providersStart, { provider }), request);
   if (isUnavailable(response.status)) return unavailable(response);
   const body = response.body as AuthOutcome | null;

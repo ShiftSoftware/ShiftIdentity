@@ -71,6 +71,27 @@ public sealed partial class SqlIdentitySecurityStore
         db.Set<AuthProviderLink>().Remove(link);
     }
 
+    public async Task<string?> ReadPublicAppRedirectAsync(string appId, CancellationToken ct)
+    {
+        try
+        {
+            var redirects = await db.Set<Entities.App>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(x => x.AppId == appId && !x.IsDeleted && x.AppSecret == null)
+                .Select(x => new { x.AppId, x.RedirectUri })
+                .Take(2)
+                .ToListAsync(ct);
+
+            // The database compares without case; an app is named by its exact AppId, as the app-code exchange names it.
+            return redirects is [var app] && app.AppId == appId ? app.RedirectUri : null;
+        }
+        catch (SqlException e)
+        {
+            throw new IdentitySecurityUnavailableException("Identity store unavailable.", e);
+        }
+    }
+
     public async Task<IReadOnlyList<AuthProviderLink>> ReadProviderLinksAsync(long userID, CancellationToken ct)
     {
         try

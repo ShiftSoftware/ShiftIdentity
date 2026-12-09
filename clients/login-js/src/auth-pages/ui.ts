@@ -39,7 +39,7 @@ export function translateStatic(root: ParentNode = state.root) {
 }
 
 function duration(name: string) {
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const value = getComputedStyle(state.host).getPropertyValue(name).trim();
   const number = parseFloat(value);
   if (Number.isNaN(number)) return 0;
   return value.endsWith('ms') ? number : number * 1000;
@@ -57,7 +57,7 @@ export function show(name: string, { back = false, keepTrail = false } = {}) {
   const from = state.view;
   if (!keepTrail && !back && from !== name && STEPPED.includes(name) && from && ['signIn', 'access'].includes(from)) {
     state.trail.push(from);
-    history.pushState({ authScreen: name }, '');
+    if (!state.app) history.pushState({ authScreen: name }, '');
   }
   if (!STEPPED.includes(name)) state.trail = [];
   state.view = name;

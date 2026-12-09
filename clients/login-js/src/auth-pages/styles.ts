@@ -1,0 +1,552 @@
+export const AUTH_PAGES_CSS = `
+.login-js-auth {
+  --primary: #eb0a1e;
+  --text: #212121;
+  --text-2: color-mix(in srgb, var(--text) 68%, #fff);
+  --surface: #ffffff;
+  --background: #f6f6f7;
+  --line: color-mix(in srgb, var(--text) 10%, transparent);
+  --tint: color-mix(in srgb, var(--text) 5%, transparent);
+  --danger: #b3261e;
+  --danger-surface: #fff5f3;
+  --info: #0b57d0;
+  --info-surface: #eef3fd;
+  --success: #1e7d3a;
+  --font: var(--language-font,) "Login Arabic", Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Arabic", Tahoma, Helvetica, Arial, sans-serif;
+  --tap: 300ms;
+  --fade: 125ms;
+  --settle: 400ms;
+  --ease: cubic-bezier(.2, 0, 0, 1);
+  --ease-out: cubic-bezier(.2, 0, 0, 1);
+  --ease-in: cubic-bezier(.2, 0, 0, 1);
+  --slide: 400ms;
+  --slide-ease: cubic-bezier(.2, 0, 0, 1);
+  --pad-x: 2.5rem;
+  --dir: 1;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  .login-js-auth {
+    --text: #f2f2f2;
+    --text-2: #a8a8ad;
+    --surface: #1c1c1e;
+    --background: #121214;
+    --line: #2e2e32;
+    --danger: #ffb4ab;
+    --danger-surface: color-mix(in srgb, #b3261e 22%, #1c1c1e);
+    --info: #a8c7fa;
+    --info-surface: color-mix(in srgb, #0b57d0 22%, #1c1c1e);
+    --success: #7dd99a;
+    color-scheme: dark;
+  }
+}
+
+.login-js-auth, .login-js-auth *, .login-js-auth *::before, .login-js-auth *::after { box-sizing: border-box; }
+
+.login-js-auth:lang(ar), .login-js-auth:lang(ku), .login-js-auth:lang(ckb) { line-height: 1.75; }
+.login-js-auth[dir="rtl"] { --dir: -1; }
+.login-js-auth[dir="rtl"] :where(*:not(.field.code input)) { letter-spacing: 0 !important; }
+
+.login-js-auth {
+  margin: 0;
+  min-height: 100dvh;
+  font: 400 1rem/1.5 var(--font);
+  color: var(--text);
+  background:
+    radial-gradient(1100px 520px at 90% -12%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 60%),
+    radial-gradient(900px 480px at -5% 0%, color-mix(in srgb, var(--text) 6%, transparent), transparent 60%),
+    var(--background);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+.login-js-auth .stage {
+  min-height: 100dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1.25rem;
+  padding: 1.5rem 1rem;
+}
+
+.login-js-auth .card {
+  position: relative;
+  width: min(27rem, calc(100vw - 2rem));
+  padding: 2rem var(--pad-x) 2.25rem;
+  border-radius: 1.25rem;
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
+  border: 1px solid var(--line);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .10), 0 2px 6px rgba(0, 0, 0, .04);
+  overflow: clip;
+  visibility: hidden;
+}
+
+.login-js-auth .card.ready { visibility: visible; }
+.login-js-auth .card.failed { animation: login-js-nudge 420ms var(--ease-out); }
+
+@keyframes login-js-nudge { 20% { translate: -6px 0; } 45% { translate: 5px 0; } 70% { translate: -3px 0; } 100% { translate: 0 0; } }
+
+.login-js-auth .card-head {
+  display: grid;
+  grid-template-columns: 2.5rem 1fr 2.5rem;
+  align-items: center;
+  min-height: 2.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.login-js-auth .brand {
+  grid-column: 2;
+  display: grid;
+  justify-items: center;
+  gap: .375rem;
+}
+
+.login-js-auth .brand-logo { height: 1.75rem; max-width: 12rem; object-fit: contain; }
+.login-js-auth .brand-name { font-size: .8125rem; font-weight: 500; letter-spacing: .01em; color: var(--text-2); }
+
+.login-js-auth .icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color var(--tap) var(--ease), scale var(--tap) var(--ease), opacity var(--fade) var(--ease), visibility 0s;
+}
+
+.login-js-auth .icon-button svg { width: 1.375rem; height: 1.375rem; fill: currentColor; }
+.login-js-auth .icon-button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.login-js-auth .icon-button:active { scale: .92; }
+
+.login-js-auth .back { grid-column: 1; grid-row: 1; opacity: 0; visibility: hidden; transition-delay: 0s, 0s, 0s, var(--fade); }
+.login-js-auth .back.shown { opacity: 1; visibility: visible; transition-delay: 0s; }
+.login-js-auth[dir="rtl"] .back svg { scale: -1 1; }
+
+.login-js-auth .language { grid-column: 3; grid-row: 1; justify-self: end; position: relative; }
+
+.login-js-auth .pill-button {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  height: 2.25rem;
+  padding: 0 .625rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--text-2);
+  font: 500 .75rem/1 var(--font);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color var(--tap) var(--ease), scale var(--tap) var(--ease);
+}
+
+.login-js-auth .pill-button svg { width: 1rem; height: 1rem; fill: currentColor; }
+.login-js-auth .pill-button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.login-js-auth .pill-button:active { scale: .97; }
+
+.login-js-auth .menu {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + .5rem);
+  z-index: 5;
+  min-width: 11rem;
+  margin: 0;
+  padding: .375rem;
+  list-style: none;
+  border-radius: .75rem;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
+  border: 1px solid var(--line);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .18);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-.375rem) scale(.97);
+  transform-origin: top right;
+  transition: opacity var(--fade) var(--ease), transform var(--settle) var(--ease-out), visibility 0s var(--settle);
+}
+
+.login-js-auth .language.open .menu { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+
+.login-js-auth .menu button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: .625rem .75rem;
+  border: 0;
+  border-radius: .5rem;
+  background: transparent;
+  color: var(--text);
+  font: 400 .9375rem/1.2 var(--font);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--tap) var(--ease);
+}
+
+.login-js-auth .menu button:hover, .login-js-auth .menu button:focus-visible { background: color-mix(in srgb, var(--text) 7%, transparent); outline: none; }
+.login-js-auth .menu button[aria-selected="true"]::after { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: var(--primary); }
+
+.login-js-auth .viewport {
+  position: relative;
+  margin-inline: calc(var(--pad-x) * -1);
+  padding-inline: var(--pad-x);
+  transition: height var(--slide) var(--slide-ease);
+}
+
+.login-js-auth .view {
+  display: grid;
+  gap: 1rem;
+  opacity: 0;
+  visibility: hidden;
+  position: absolute;
+  inset: 0 var(--pad-x) auto;
+  pointer-events: none;
+}
+
+.login-js-auth .view.current { position: relative; inset: auto; opacity: 1; visibility: visible; pointer-events: auto; }
+.login-js-auth .view.backward { --dir: -1; }
+.login-js-auth[dir="rtl"] .view.backward { --dir: 1; }
+.login-js-auth .view.entering { animation: login-js-slide-in var(--slide) var(--slide-ease) both; }
+.login-js-auth .view.leaving { opacity: 1; visibility: visible; animation: login-js-slide-out var(--slide) var(--slide-ease) both; }
+
+@keyframes login-js-slide-in { from { translate: calc(var(--dir) * (100% + var(--pad-x))) 0; } to { translate: 0 0; } }
+@keyframes login-js-slide-out { from { translate: 0 0; } to { translate: calc(var(--dir) * -1 * (100% + var(--pad-x))) 0; } }
+
+.login-js-auth .view > * { margin: 0; }
+
+.login-js-auth a { transition: color var(--tap) var(--ease), background-color var(--tap) var(--ease), opacity var(--tap) var(--ease); }
+
+.login-js-auth h1 {
+  font-family: var(--language-heading-font,) var(--font);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -.015em;
+  text-align: center;
+  outline: none;
+}
+
+.login-js-auth .lead, .login-js-auth .hint, .login-js-auth .caution { text-align: center; color: var(--text-2); font-size: .9375rem; line-height: 1.6; }
+.login-js-auth .hint { font-size: .8125rem; }
+.login-js-auth .caution { font-size: .8125rem; padding: .75rem 1rem; border-radius: .75rem; background: var(--tint); text-align: start; }
+.login-js-auth .lead strong { color: var(--text); font-weight: 500; }
+
+.login-js-auth form { display: grid; gap: 1.75rem; }
+
+.login-js-auth .field { position: relative; display: grid; gap: .375rem; }
+.login-js-auth .field > span { font-size: .8125rem; font-weight: 500; color: var(--text-2); padding-inline: .25rem; }
+
+.login-js-auth .field input {
+  width: 100%;
+  height: 3rem;
+  padding: 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: .625rem;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--text);
+  font: 400 1rem/1 var(--font);
+  outline: none;
+  transition: border-color var(--tap) var(--ease), box-shadow var(--fade) var(--ease), background-color var(--tap) var(--ease);
+}
+
+.login-js-auth .field input:hover { border-color: color-mix(in srgb, var(--text) 22%, transparent); }
+.login-js-auth .field input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 14%, transparent); background: var(--surface); }
+.login-js-auth .field input[aria-invalid="true"] { border-color: var(--danger); }
+.login-js-auth .field input[aria-invalid="true"]:focus { box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 16%, transparent); }
+
+.login-js-auth .field > .field-error {
+  position: absolute;
+  top: calc(100% + .25rem);
+  inset-inline: .25rem;
+  font-size: .8125rem;
+  line-height: 1.2;
+  color: var(--danger);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  translate: 0 -.375rem;
+  pointer-events: none;
+  transition: opacity var(--fade) var(--ease), translate var(--settle) var(--ease-out);
+}
+
+.login-js-auth .field > .field-error.shown { opacity: 1; translate: 0 0; }
+.login-js-auth .field input:disabled { opacity: .6; }
+.login-js-auth .field.password input { padding-inline-end: 3rem; }
+
+.login-js-auth .field.code input {
+  height: 3.5rem;
+  text-align: center;
+  font: 500 1.5rem/1 ui-monospace, "SF Mono", Consolas, monospace;
+  letter-spacing: .4em;
+  padding-inline-start: calc(1rem + .4em);
+}
+
+.login-js-auth .field.device-code input { letter-spacing: .2em; text-transform: uppercase; }
+
+.login-js-auth .reveal {
+  position: absolute;
+  inset-inline-end: .375rem;
+  bottom: .375rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent center / 1.25rem no-repeat;
+  color: var(--text-2);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background-color var(--tap) var(--ease);
+}
+
+.login-js-auth .reveal:hover { background-color: color-mix(in srgb, var(--text) 8%, transparent); }
+.login-js-auth .reveal svg { width: 1.25rem; height: 1.25rem; fill: currentColor; }
+.login-js-auth .reveal[aria-pressed="true"] .eye, .login-js-auth .reveal:not([aria-pressed="true"]) .eye-off { display: none; }
+
+.login-js-auth button.primary, .login-js-auth button.secondary, .login-js-auth .provider {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .625rem;
+  min-height: 3rem;
+  padding: 0 1.375rem;
+  border-radius: 999px;
+  font: 500 .9375rem/1.2 var(--font);
+  cursor: pointer;
+  transition: background-color var(--tap) var(--ease), box-shadow var(--fade) var(--ease), scale var(--tap) var(--ease), opacity var(--fade) var(--ease);
+}
+
+.login-js-auth button.primary {
+  border: 0;
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.login-js-auth button.primary:hover { background: color-mix(in srgb, var(--primary) 88%, #000); box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 35%, transparent); }
+.login-js-auth button.secondary, .login-js-auth .provider { border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+.login-js-auth button.secondary:hover, .login-js-auth .provider:hover { background: color-mix(in srgb, var(--text) 5%, var(--surface)); }
+.login-js-auth button.primary:active, .login-js-auth button.secondary:active, .login-js-auth .provider:active { scale: .97; }
+.login-js-auth button:disabled { cursor: default; }
+.login-js-auth button.primary:disabled:not(.busy) { opacity: .55; box-shadow: none; }
+.login-js-auth .provider svg { width: 1.125rem; height: 1.125rem; }
+
+.login-js-auth button.busy::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, .28) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: login-js-sheen 1.1s var(--ease) infinite;
+}
+
+.login-js-auth button.busy::after {
+  content: "";
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  animation: login-js-spin .7s linear infinite;
+  order: -1;
+}
+
+@keyframes login-js-sheen { to { transform: translateX(100%); } }
+@keyframes login-js-spin { to { transform: rotate(1turn); } }
+
+.login-js-auth button.link {
+  justify-self: center;
+  padding: .375rem .75rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--primary);
+  font: 500 .875rem/1.4 var(--font);
+  cursor: pointer;
+  transition: background-color var(--tap) var(--ease);
+}
+
+.login-js-auth button.link:hover { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+
+.login-js-auth :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.login-js-auth [tabindex="-1"]:focus-visible { outline: none; }
+
+.login-js-auth .divider { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .75rem; color: var(--text-2); font-size: .8125rem; padding-block: .25rem .75rem; }
+.login-js-auth .divider::before, .login-js-auth .divider::after { content: ""; height: 1px; background: var(--line); }
+.login-js-auth .providers { display: grid; gap: .625rem; }
+.login-js-auth .provider[hidden] { display: none; }
+
+.login-js-auth .collapsible {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition: grid-template-rows var(--settle) var(--ease), opacity var(--fade) var(--ease), visibility 0s var(--settle);
+}
+
+.login-js-auth .collapsible > div { min-height: 0; overflow: hidden; }
+.login-js-auth .collapsible.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
+
+.login-js-auth .notice-slot:empty { display: none; }
+.login-js-auth .view > .notice-slot, .login-js-auth form > .notice-slot { margin-block: -.5rem; }
+.login-js-auth .notice-region.open > div { padding-block: .5rem; }
+
+.login-js-auth .notice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: .75rem;
+  padding: .875rem 1rem;
+  border-radius: .75rem;
+  background: var(--danger-surface);
+  color: var(--danger);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+
+.login-js-auth .notice.info { background: var(--info-surface); color: var(--info); }
+.login-js-auth .notice.success { background: color-mix(in srgb, var(--success) 12%, var(--surface)); color: var(--success); }
+.login-js-auth .notice-icon { width: 1.25rem; height: 1.25rem; fill: currentColor; margin-top: .0625rem; }
+.login-js-auth .notice-body { display: grid; gap: .25rem; }
+.login-js-auth .notice-title { font-weight: 500; }
+.login-js-auth .notice-text { color: color-mix(in srgb, currentColor 82%, var(--text)); }
+.login-js-auth .notice-reference { font: 500 .75rem/1.4 ui-monospace, Consolas, monospace; opacity: .8; }
+.login-js-auth .notice-title:empty, .login-js-auth .notice-text:empty, .login-js-auth .notice-reference:empty, .login-js-auth .notice-link:empty { display: none; }
+.login-js-auth .notice-link { color: inherit; font-weight: 500; }
+
+.login-js-auth .choices { display: grid; gap: .625rem; }
+
+.login-js-auth .choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: .875rem;
+  padding: .875rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--surface);
+  color: var(--text);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--tap) var(--ease), border-color var(--tap) var(--ease), scale var(--tap) var(--ease);
+}
+
+.login-js-auth .choice:hover { background: color-mix(in srgb, var(--text) 4%, var(--surface)); border-color: color-mix(in srgb, var(--primary) 30%, transparent); }
+.login-js-auth .choice:active { scale: .985; }
+.login-js-auth .choice-icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .5rem; background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); transition: background-color var(--tap) var(--ease), color var(--tap) var(--ease); }
+.login-js-auth .choice:hover .choice-icon { background: var(--primary); color: #fff; }
+.login-js-auth .choice-icon svg { width: 1.375rem; height: 1.375rem; fill: currentColor; }
+.login-js-auth .choice-text { display: grid; gap: .125rem; }
+.login-js-auth .choice-text strong { font-weight: 500; font-size: .9375rem; }
+.login-js-auth .choice-text small { color: var(--text-2); font-size: .8125rem; line-height: 1.45; }
+
+.login-js-auth .hero-icon {
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: .75rem;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--primary);
+}
+
+.login-js-auth .hero-icon svg { width: 1.75rem; height: 1.75rem; fill: currentColor; }
+.login-js-auth .hero-icon.success { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); }
+.login-js-auth .hero-icon.danger { background: var(--danger-surface); color: var(--danger); }
+.login-js-auth .view.current .hero-icon { animation: login-js-pop 520ms var(--ease-out) both 60ms; }
+@keyframes login-js-pop { from { scale: .6; opacity: 0; } 60% { scale: 1.06; } }
+
+.login-js-auth .qr {
+  justify-self: center;
+  width: 11rem;
+  height: 11rem;
+  padding: .625rem;
+  border-radius: .75rem;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, .08);
+}
+
+.login-js-auth .qr svg { width: 100%; height: 100%; display: block; }
+.login-js-auth .setup-key { display: grid; gap: .375rem; justify-items: center; }
+.login-js-auth .caption { font-size: .8125rem; color: var(--text-2); }
+.login-js-auth .key-row { display: flex; align-items: center; gap: .25rem; padding: .25rem .25rem .25rem .875rem; border-radius: 999px; background: var(--tint); }
+.login-js-auth .key-row code { font: 500 .875rem/1.4 ui-monospace, Consolas, monospace; letter-spacing: .06em; word-break: break-all; }
+.login-js-auth .key-row .icon-button { width: 2.125rem; height: 2.125rem; }
+.login-js-auth .key-row .icon-button svg { width: 1.125rem; height: 1.125rem; }
+.login-js-auth .key-row .icon-button.copied { color: var(--success); }
+
+.login-js-auth .strength { display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem; margin-top: -.375rem; padding-inline: .25rem; }
+.login-js-auth .strength i { height: .25rem; border-radius: 999px; background: var(--line); transition: background-color var(--fade) var(--ease); }
+.login-js-auth .strength[data-level="1"] i:nth-child(-n+1), .login-js-auth .strength[data-level="2"] i:nth-child(-n+2) { background: #e3a008; }
+.login-js-auth .strength[data-level="3"] i:nth-child(-n+3), .login-js-auth .strength[data-level="4"] i { background: var(--success); }
+
+.login-js-auth .actions { display: grid; grid-template-columns: 1fr 1fr; gap: .625rem; }
+
+.login-js-auth .consent-apps { display: flex; align-items: center; justify-content: center; gap: .625rem; }
+.login-js-auth .app-badge {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: .75rem;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.25rem;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+.login-js-auth .app-badge.user { border-radius: 50%; background: var(--text); color: var(--surface); box-shadow: none; }
+.login-js-auth .consent-line { display: flex; gap: .3rem; }
+.login-js-auth .consent-line i { width: .375rem; height: .375rem; border-radius: 50%; background: var(--text-2); opacity: .35; animation: login-js-dots 1.4s var(--ease) infinite; }
+.login-js-auth .consent-line i:nth-child(2) { animation-delay: .2s; }
+.login-js-auth .consent-line i:nth-child(3) { animation-delay: .4s; }
+@keyframes login-js-dots { 40% { opacity: 1; transform: scale(1.25); } }
+
+.login-js-auth .device-code-display {
+  justify-self: center;
+  padding: .75rem 1.25rem;
+  border-radius: .75rem;
+  background: var(--tint);
+  font: 600 1.75rem/1 ui-monospace, Consolas, monospace;
+  letter-spacing: .18em;
+  direction: ltr;
+}
+
+.login-js-auth .spinner {
+  justify-self: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  border: 3px solid color-mix(in srgb, var(--primary) 18%, transparent);
+  border-top-color: var(--primary);
+  animation: login-js-spin .8s linear infinite;
+}
+
+.login-js-auth [data-screen="working"] h1 { font-size: 1.125rem; font-weight: 500; color: var(--text-2); }
+
+.login-js-auth .footnote { margin: 0; font-size: .75rem; color: var(--text-2); opacity: .8; text-align: center; min-height: 1em; }
+
+@media (max-width: 30rem) {
+  .login-js-auth .stage { place-content: start center; padding-top: 1rem; }
+  .login-js-auth .card { --pad-x: 1.25rem; padding: 1.5rem var(--pad-x) 1.75rem; border-radius: 1.125rem; width: calc(100vw - 1.5rem); }
+  .login-js-auth h1 { font-size: 1.375rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-js-auth, .login-js-auth *, .login-js-auth *::before, .login-js-auth *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; transition-delay: 0s !important; }
+  .login-js-auth button.busy::before, .login-js-auth .consent-line i { animation: none !important; }
+}
+`;

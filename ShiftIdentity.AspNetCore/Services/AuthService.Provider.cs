@@ -24,15 +24,34 @@ public partial class AuthService
     // (so one provider's return cannot complete at another's callback). Nothing in it is readable on the way.
     // Confirmation names the administrator confirmation a popup sign-in proves, instead of a login screen's sign-in.
     // Language is the culture of the login screen, for the notice sent when this sign-in links a new provider account.
+    // CallbackUrl is the app page the browser returns to instead of the login screen.
     private sealed record ProviderState(string Challenge, string Nonce, string Verifier, long ExpiresAt, string Client,
-        SignInProvider Provider = SignInProvider.Microsoft, Guid? Confirmation = null, string? Language = null);
+        SignInProvider Provider = SignInProvider.Microsoft, Guid? Confirmation = null, string? Language = null,
+        string? CallbackUrl = null);
 
-    /// <summary>Starts a provider sign-in for the login screen's challenge. Nothing is stored until the provider returns.</summary>
-    internal static AuthOutcome StartProviderSignIn(IdentityAdmissionServices services, SignInProvider provider,
-        StartProviderSignInRequest request, string redirectUri)
+    /// <summary>
+    /// Starts a provider sign-in for the login screen's challenge, or for an app page's when the request names an app and
+    /// a page on the origin of the app's configured redirect. Nothing is stored until the provider returns.
+    /// </summary>
+    internal static Task<AuthOutcome> StartProviderSignInAsync(IdentityAdmissionServices services, SignInProvider provider,
+        StartProviderSignInRequest request, string redirectUri, CancellationToken ct) => AtBoundary(async () =>
     {
         if (services.Provider(provider) is not { } signIn) return Refuse(AuthenticationFailure.ClientDenied);
         if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge)) return Refuse(AuthenticationFailure.InvalidRequest);
+        if (request.AppId is null != request.CallbackUrl is null) return Refuse(AuthenticationFailure.InvalidRequest);
+
+        string? callbackUrl = null;
+
+        if (request.AppId is not null)
+        {
+            if (!ValidAppID(request.AppId) || AppPageUrl(request.CallbackUrl) is not { } page) return Refuse(AuthenticationFailure.InvalidRequest);
+
+            var appRedirect = await services.Store.ReadPublicAppRedirectAsync(request.AppId, ct);
+
+            if (!SameOrigin(page, appRedirect)) return Refuse(AuthenticationFailure.ClientDenied);
+
+            callbackUrl = page.AbsoluteUri;
+        }
 
         var secrets = ProviderAuthorization.Create();
 
@@ -43,12 +62,34 @@ public partial class AuthService
             services.Clock.GetUtcNow().AddMinutes(10).ToUnixTimeSeconds(),
             services.Client.ID,
             provider,
-            Language: SecurityEmailTemplate.WellFormedLanguage(request.Language));
+            Language: SecurityEmailTemplate.WellFormedLanguage(request.Language),
+            CallbackUrl: callbackUrl);
 
         var protectedState = services.FactorProtector.CreateProtector(ProviderStatePurpose).Protect(JsonSerializer.Serialize(state));
 
         return new ProviderRedirect(signIn.AuthorizeUrl(protectedState, secrets.Nonce, secrets.Challenge, redirectUri));
+    });
+
+    /// <summary>The app page a provider sign-in returns to, from its state; null for the login screen or an unreadable state.</summary>
+    internal static string? ProviderCallbackUrl(IdentityAdmissionServices services, SignInProvider provider, string? state) =>
+        ReadProviderState(services, state) is { Confirmation: null } payload && payload.Provider == provider ? payload.CallbackUrl : null;
+
+    // An absolute http(s) address with no credentials and no fragment: the return appends its own fragment.
+    private static Uri? AppPageUrl(string? value)
+    {
+        if (value is not { Length: > 0 and <= 1000 } || value.Any(char.IsControl) || value.Contains('#')) return null;
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var page)) return null;
+        if (page.Scheme != Uri.UriSchemeHttps && page.Scheme != Uri.UriSchemeHttp) return null;
+        if (page.UserInfo.Length > 0) return null;
+
+        return page;
     }
+
+    private static bool SameOrigin(Uri page, string? appRedirect) =>
+        Uri.TryCreate(appRedirect, UriKind.Absolute, out var redirect) &&
+        string.Equals(page.Scheme, redirect.Scheme, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(page.IdnHost, redirect.IdnHost, StringComparison.OrdinalIgnoreCase) &&
+        page.Port == redirect.Port;
 
     /// <summary>
     /// The provider's authorize URL for an administrator confirmation's popup. The state names the confirmation and carries
@@ -257,7 +298,7 @@ public partial class AuthService
 
     private static ProviderState? ReadProviderState(IdentityAdmissionServices services, string? state)
     {
-        if (state is not { Length: > 0 and <= 2048 }) return null;
+        if (state is not { Length: > 0 and <= 4096 }) return null;
         try
         {
             var payload = JsonSerializer.Deserialize<ProviderState>(services.FactorProtector.CreateProtector(ProviderStatePurpose).Unprotect(state));

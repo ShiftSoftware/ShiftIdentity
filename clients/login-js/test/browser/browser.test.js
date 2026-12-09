@@ -90,3 +90,21 @@ test('sign-in through Identity\'s page comes back signed in', async () => {
   assert.equal(await page.evaluate(() => localStorage.getItem('loginjs-playground.session.redirect')), null);
   await context.close();
 });
+
+test('auth pages mounted in an app sign in, hand back the return address and unmount', async () => {
+  const page = await browser.newPage();
+  await page.goto('http://localhost:5300/auth-pages?identity=' + IDENTITY);
+  const form = page.locator('#auth form[data-form="signIn"]');
+  await form.locator('input[name=username]').fill(USERNAME);
+  await form.locator('input[name=password]').fill(PASSWORD);
+  await form.locator('button[type=submit]').click();
+
+  await page.waitForSelector('#signed-in:not([hidden])', { timeout: 30000 });
+  assert.equal(await page.locator('#return-url').textContent(), '/orders');
+  assert.equal(await page.locator('.login-js-auth').count(), 0);
+  assert.equal(await page.title(), 'Login JS auth pages in an app');
+  assert.equal(new URL(page.url()).pathname, '/auth-pages');
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('loginjs-playground.session')));
+  assert.ok(stored.accessToken);
+  await page.close();
+});

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login JS auth pages in an app</title>
+</head>
+<body>
+  <p id="signed-in" hidden>Signed in. Going to <code id="return-url"></code>.</p>
+  <div id="auth"></div>
+  <script type="module">
+    import { create } from '/dist/index.js';
+    import { mountAuthPages } from '/dist/auth-pages/index.js';
+
+    const params = new URLSearchParams(location.search);
+    const auth = create({
+      identityUrl: params.get('identity') ?? 'http://localhost:5105',
+      appId: params.get('app') ?? 'test-client',
+      storageKey: 'loginjs-playground.session'
+    });
+
+    let unmount = null;
+    let pending = null;
+    const done = (returnUrl) => {
+      if (!unmount) {
+        pending = returnUrl;
+        return;
+      }
+      unmount();
+      document.getElementById('return-url').textContent = returnUrl;
+      document.getElementById('signed-in').hidden = false;
+    };
+    unmount = await mountAuthPages({
+      root: document.getElementById('auth'),
+      client: auth,
+      config: { title: 'Playground app' },
+      returnUrl: '/orders',
+      onSignedIn: done
+    });
+    if (pending !== null) done(pending);
+  </script>
+</body>
+</html>

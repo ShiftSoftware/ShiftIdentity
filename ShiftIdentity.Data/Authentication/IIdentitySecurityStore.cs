@@ -86,6 +86,8 @@ public interface IIdentitySecurityStore
     void AddProviderLink(AuthProviderLink link);
     /// <summary>Removes a link in the open admission; the transition's commit writes it.</summary>
     void RemoveProviderLink(AuthProviderLink link);
+    /// <summary>The configured redirect of the one public app with this AppId, or null. Evidence only.</summary>
+    Task<string?> ReadPublicAppRedirectAsync(string appId, CancellationToken cancellationToken);
     /// <summary>An account's provider links, for display.</summary>
     Task<IReadOnlyList<AuthProviderLink>> ReadProviderLinksAsync(long userID, CancellationToken cancellationToken);
     /// <summary>

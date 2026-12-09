@@ -1,7 +1,7 @@
 # Login JS
 
 Sign-in for ShiftIdentity from any JavaScript app: read the signed-in user, sign in (headless or through Identity's
-login page), sign out, listen for user changes, and get a fresh access token. It ships on npm as
+login page), sign out, listen for user changes, get a fresh access token, and call APIs with it (`auth.fetch`). It ships on npm as
 `@shift-software/login-js` (0.2.0 and earlier as `shift-login-js`), and jsDelivr serves it from there. The API is
 documented in `docs/index.html`; open it in a browser.
 
@@ -51,7 +51,28 @@ restyle it with CSS or use its own markup. The script finds the page's parts by 
 ```
 
 It reads the host's `identity-auth.json` (title, logo, colour, fonts, languages) and takes the Identity API from the
-host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin. Arabic, Kurdish and Russian texts are in
+host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin.
+
+An app (React, Blazor or any other) mounts the same pages into an element of its own by passing its client:
+
+```js
+const unmount = await mountAuthPages({
+  root: document.getElementById('sign-in'),
+  client: auth,
+  config: { title: 'My app' },
+  returnUrl: '/orders',
+  onSignedIn: (returnUrl) => { unmount(); router.navigate(returnUrl); }
+});
+```
+
+When `root` has no page parts, the default markup and its styles are drawn inside it, scoped to `.login-js-auth`. In an
+app the pages keep the language, title and history of the document as they are; `screen` opens `login` (the default),
+`device`, `requestReset` or `requestVerification`, and `config` is an object or the address of a JSON file. Without
+`onSignedIn` a sign-in goes to `returnUrl`. `unmount()` removes what was drawn and every listener. Microsoft and Google
+sign-in return to the page that started them, so the app must be registered in Identity as a public app whose redirect
+is on the same origin as that page.
+
+Arabic, Kurdish and Russian texts are in
 `src/auth-pages/i18n/`, kept in step with the Identity resources in ShiftFrameworkLocalization.
 
 ## Generated from the server
@@ -81,6 +102,7 @@ One file per job:
 | `src/account.ts` | Password reset and email verification: the emails, and the pages their links open. |
 | `src/device.ts` | `readDevice`, `approveDevice`, `denyDevice` (signing in a TV or kiosk with a code). |
 | `src/app-code.ts` | `createAppCode`: the code Identity's sign-in page hands back to an app. |
+| `src/fetch.ts` | `auth.fetch`: a request with a fresh access token, renewed and sent again once when the API answers `401`. |
 | `src/token-dto-store.ts` | `tokenDtoStore`: keeps the session where ShiftIdentity's Blazor apps read it. |
 | `src/redirect.ts` | `signInWithPage` and `handleRedirect` (Identity's AuthCode page and the code exchange). |
 | `src/refresh.ts` | `getToken`: one refresh at a time, back-off, sign-out on refusal. |
@@ -92,7 +114,7 @@ One file per job:
 | `src/lib/` | General helpers: key casing by System.Text.Json's rule (`casing.ts`), PKCE verifiers and challenges (`pkce.ts`), a JWT's payload (`jwt.ts`) and reading a cookie (`cookie.ts`). |
 | `src/generated/` | The server's types, enums and routes (see above). |
 | `src/types.ts`, `src/context.ts` | The public types, and the state a client's parts share. |
-| `src/auth-pages/` | `mountAuthPages`: the flows (`index.ts`), screens, notices and fields (`ui.ts`), config, languages and fonts (`settings.ts`), and the translations. |
+| `src/auth-pages/` | `mountAuthPages`: the flows (`index.ts`), screens, notices and fields (`ui.ts`), config, languages and fonts (`settings.ts`), the default markup and styles (`markup.ts`, `styles.ts`), and the translations. |
 
 ## Tests
 
@@ -112,7 +134,8 @@ The server's own rules (lockout, policies, concurrency) are tested in C# by Shif
 tests check only that Login JS talks to a real server correctly.
 
 `npm run dev` serves the playground on `http://localhost:5300` to try each call by hand. With `LOGINJS_IDENTITY_URL` set
-it passes every other path to that Identity, so open it with `?identity=http://localhost:5300`.
+it passes every other path to that Identity, so open it with `?identity=http://localhost:5300`. `/auth-pages` mounts the
+auth pages into an app's element.
 
 ## Release
 
@@ -133,7 +156,6 @@ jsDelivr needs no setup: every npm version is at `https://cdn.jsdelivr.net/npm/@
 - The page flow needs a ShiftIdentity host with the v2 app-code addresses (`v2/app-code` and `v2/app-code/token`).
   An older host answers `404`, and the page flow is refused.
 - There is no sign-out route, so `signOut()` clears this device only.
-- Microsoft and Google sign-in work through the page flow only.
 
 ## Security
 

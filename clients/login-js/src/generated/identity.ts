@@ -387,6 +387,8 @@ export interface SignInProviders {
 export interface StartProviderSignInRequest {
   codeChallenge: string;
   language: string | null;
+  appId: string | null;
+  callbackUrl: string | null;
 }
 
 export interface TokenDTO {
