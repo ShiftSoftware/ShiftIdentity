@@ -79,7 +79,7 @@ for (const [casing, answers] of Object.entries(wire).filter(([name]) => name !==
     assert.equal(device.state, 'pending');
     assert.equal(device.clientName, 'Service Screen');
     assert.deepEqual(await auth.getProviders(), { microsoft: true, google: true, microsoftDomains: ['example.test'] });
-    assert.deepEqual(await auth.signInWithProvider('microsoft', { callbackUrl: 'https://app.test/' }), { kind: 'redirecting' });
+    assert.deepEqual(await auth.signInWithProvider('microsoft'), { kind: 'redirecting' });
   });
 
   test(`${casing}: the app-code handoff`, async () => {

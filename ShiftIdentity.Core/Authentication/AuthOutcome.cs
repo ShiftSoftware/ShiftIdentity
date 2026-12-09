@@ -169,11 +169,7 @@ public sealed record SignInProviders(bool Microsoft, bool Google = false, IReadO
 public sealed record StartProviderSignInRequest(
     [property: Required, StringLength(43, MinimumLength = 43)] string CodeChallenge,
     // The culture of the app that asks. A notice about this sign-in is written in it. A malformed value is ignored.
-    string? Language = null,
-    // An app's page that the provider's return goes to instead of Identity's login page, on the origin of the app's
-    // configured redirect. Both or neither.
-    [property: MaxLength(255)] string? AppId = null,
-    [property: MaxLength(1000)] string? CallbackUrl = null);
+    string? Language = null);
 
 /// <summary>Completes a provider sign-in with the handle the provider's return carried and this browser's verifier.</summary>
 [TypeScriptModel]

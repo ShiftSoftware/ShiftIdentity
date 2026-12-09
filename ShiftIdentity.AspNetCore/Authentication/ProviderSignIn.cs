@@ -48,13 +48,10 @@ internal abstract class ProviderSignIn(SignInProvider provider, string clientId,
         "/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/provider-confirmation.html#" +
         (failure is null ? "result=ok" : "error=" + failure) + "&provider=" + Name;
 
-    /// <summary>
-    /// The login screen, or the app page the sign-in started from, that the browser returns to: a handle to complete with,
-    /// or why there is none. Both travel in the fragment.
-    /// </summary>
-    public string ReturnUrl(string? handle, AuthenticationFailure? failure, string? callbackUrl = null)
+    /// <summary>The login screen the browser returns to: a handle to complete with, or why there is none. Both travel in the fragment.</summary>
+    public string ReturnUrl(string? handle, AuthenticationFailure? failure)
     {
-        var login = callbackUrl ?? (string.IsNullOrWhiteSpace(frontEndUrl) ? "" : frontEndUrl.Trim().TrimEnd('/')) + "/" + Core.Constants.IdentityRoutePreifix + "/login";
+        var login = (string.IsNullOrWhiteSpace(frontEndUrl) ? "" : frontEndUrl.Trim().TrimEnd('/')) + "/" + Core.Constants.IdentityRoutePreifix + "/login";
         return handle is not null
             ? login + "#" + Name + "=" + Uri.EscapeDataString(handle)
             : login + "#" + Name + "-error=" + (failure ?? AuthenticationFailure.InvalidGrant);

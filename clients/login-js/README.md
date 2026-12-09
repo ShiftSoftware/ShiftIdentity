@@ -69,8 +69,8 @@ When `root` has no page parts, the default markup and its styles are drawn insid
 app the pages keep the language, title and history of the document as they are; `screen` opens `login` (the default),
 `device`, `requestReset` or `requestVerification`, and `config` is an object or the address of a JSON file. Without
 `onSignedIn` a sign-in goes to `returnUrl`. `unmount()` removes what was drawn and every listener. Microsoft and Google
-sign-in return to the page that started them, so the app must be registered in Identity as a public app whose redirect
-is on the same origin as that page.
+go through Identity's login page, which returns to the app's `RedirectUri/Auth/Token` with a code; mount the pages there
+too and they finish the sign-in, or call `handleRedirect` there yourself.
 
 Arabic, Kurdish and Russian texts are in
 `src/auth-pages/i18n/`, kept in step with the Identity resources in ShiftFrameworkLocalization.
@@ -156,6 +156,7 @@ jsDelivr needs no setup: every npm version is at `https://cdn.jsdelivr.net/npm/@
 - The page flow needs a ShiftIdentity host with the v2 app-code addresses (`v2/app-code` and `v2/app-code/token`).
   An older host answers `404`, and the page flow is refused.
 - There is no sign-out route, so `signOut()` clears this device only.
+- Microsoft and Google sign-in work through the page flow only.
 
 ## Security
 

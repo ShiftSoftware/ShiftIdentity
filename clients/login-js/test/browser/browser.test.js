@@ -108,3 +108,27 @@ test('auth pages mounted in an app sign in, hand back the return address and unm
   assert.ok(stored.accessToken);
   await page.close();
 });
+
+test('auth pages mounted in an app catch the return from Identity\'s page', async () => {
+  const context = await browser.newContext();
+  await context.route('https://client.invalid/**', (route) =>
+    route.fulfill({ status: 302, headers: { location: 'http://localhost:5300/auth-pages' + new URL(route.request().url()).search + '&identity=' + IDENTITY } }));
+  const page = await context.newPage();
+  await page.goto(PLAYGROUND);
+  await page.click('#page');
+  await page.waitForURL(/\/Identity\/login/, { timeout: 30000 });
+  await page.locator('input[type=text]').first().fill(USERNAME);
+  await page.locator('input[type=password]').first().fill(PASSWORD);
+  await page.locator('button[type=submit]').first().click();
+
+  const allow = page.getByRole('button', { name: /allow/i });
+  const back = page.waitForURL(/localhost:5300\/auth-pages/, { timeout: 30000 });
+  await Promise.race([back, allow.click({ timeout: 30000 }).catch(() => {})]);
+  await back;
+
+  await page.waitForSelector('#signed-in:not([hidden])', { timeout: 30000 });
+  assert.equal(await page.locator('#return-url').textContent(), '/signed-in');
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('loginjs-playground.session')));
+  assert.ok(stored.accessToken);
+  await context.close();
+});

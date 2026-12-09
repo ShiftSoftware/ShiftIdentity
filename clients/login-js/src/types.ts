@@ -133,7 +133,7 @@ export interface LoginClient {
   recoverAuthenticator(details: { username: string; password: string; recoveryCode: string }): Promise<SignInResult>;
   cancelStep(): Promise<void>;
   getProviders(): Promise<Providers>;
-  signInWithProvider(provider: Provider, options?: { returnUrl?: string; callbackUrl?: string }): Promise<{ kind: 'redirecting' } | Refused | Unavailable>;
+  signInWithProvider(provider: Provider, options?: { returnUrl?: string }): Promise<{ kind: 'redirecting' } | Refused | Unavailable>;
   handleProviderReturn(url?: string): Promise<ProviderReturn | null>;
   requestPasswordReset(identifier: string): Promise<EmailResult>;
   requestEmailVerification(identifier: string): Promise<EmailResult>;

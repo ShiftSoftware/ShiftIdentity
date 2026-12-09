@@ -380,6 +380,8 @@ async function startLogin() {
   const view = state.query.get('view');
   const link = state.query.get('securityLink');
 
+  if (state.app && state.query.get('AuthCode')) return catchPageReturn();
+
   if (!providerReturn && state.client.getUser()) {
     const token = await state.client.getToken();
     if (token.kind === 'tokenAvailable') return finishSignIn(true);
@@ -669,8 +671,24 @@ function emailResult(screen: string, result: any) {
   notice(screen, { title: result.reason === 'attemptsExhausted' ? TOO_MANY : NOT_COMPLETED });
 }
 
+async function catchPageReturn() {
+  showWorking('Signing in…');
+  const result = await state.client.handleRedirect();
+  if (result.kind === 'signedIn') {
+    state.providerReturnUrl = result.returnUrl;
+    return finishSignIn(true);
+  }
+  await showSignIn();
+  notice('signIn', { title: NOT_COMPLETED });
+}
+
 async function startProvider(button: HTMLElement) {
   clearNotices('signIn');
+  if (state.app) {
+    button.classList.add('busy');
+    (button as HTMLButtonElement).disabled = true;
+    return state.client.signInWithPage({ returnUrl: localReturnPath(state.returnUrl) });
+  }
   const provider = button.dataset.provider as Provider;
   const returnUrl = state.route === 'authCode' ? location.pathname.replace(/^\/+/, '') + location.search
     : state.app ? state.returnUrl : state.query.get('ReturnUrl') ?? '';
