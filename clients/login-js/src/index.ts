@@ -15,7 +15,7 @@ import { createUserState } from './user.ts';
 export type * from './types.ts';
 export { tokenDtoStore };
 
-export const version = '0.2.1';
+export const version = '0.3.0';
 
 export function create(options: Options): LoginClient {
   const { identityUrl, appId, language, storageKey = 'loginjs.session' } = options ?? ({} as Options);
