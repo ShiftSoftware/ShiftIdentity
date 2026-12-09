@@ -12,7 +12,6 @@
 		<ProjectReference Include="..\..\ShiftIdentity.AspNetCore\ShiftIdentity.AspNetCore.csproj" />
 	</ItemGroup>
 
-	<!-- Runs only when the generator or an assembly it reads has changed since the last run. -->
 	<Target Name="RunSelfAfterBuild" AfterTargets="Build"
 		Inputs="$(TargetPath);@(ReferencePath)" Outputs="$(IntermediateOutputPath)LoginJsGenerator.ran">
 		<Exec Command="dotnet &quot;$(TargetPath)&quot; &quot;$(MSBuildProjectDirectory)&quot;" />

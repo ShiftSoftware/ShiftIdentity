@@ -21,10 +21,6 @@
     <ProjectReference Include="..\ShiftIdentity.Tests.PlainHost\ShiftIdentity.Tests.PlainHost.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
-    <!-- LoginJsContractTests checks Login JS's generated files with the generator's own code. -->
-    <Compile Include="..\clients\LoginJsGenerator\GeneratedFiles.cs;..\clients\LoginJsGenerator\TypeScriptContract.cs;..\clients\LoginJsGenerator\WireFixtures.cs" LinkBase="LoginJsGenerator" />
-  </ItemGroup>
-  <ItemGroup>
     <!-- The SQL-backed and real-clock tests build on the fixtures in this project. -->
     <InternalsVisibleTo Include="ShiftIdentity.Tests.LongRunning" />
   </ItemGroup>

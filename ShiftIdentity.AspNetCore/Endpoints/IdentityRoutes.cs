@@ -2,7 +2,6 @@ using ShiftSoftware.ShiftIdentity.Core;
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 
-/// <summary>The api/identity/v2 routes, relative to <see cref="Base"/>.</summary>
 [TypeScriptModel]
 internal static class IdentityV2Routes
 {
@@ -63,7 +62,6 @@ internal static class IdentityV2Routes
     public const string DeviceDeny = "device/deny";
 }
 
-/// <summary>The api/Auth routes that every Shift app uses after signing in.</summary>
 [TypeScriptModel]
 internal static class IdentityAuthRoutes
 {

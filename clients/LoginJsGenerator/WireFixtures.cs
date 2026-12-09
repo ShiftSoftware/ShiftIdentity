@@ -26,7 +26,6 @@ static class WireFixtures
         var missing = kinds.Except(outcomes.Values.Select(outcome => outcome.GetType())).Select(kind => kind.Name).ToList();
         if (missing.Count > 0) throw new InvalidOperationException("WireFixtures has no sample of " + string.Join(", ", missing) + ".");
 
-        // Each answer is the result the endpoint itself returns, so its status code and body are the server's.
         var answers = outcomes.Select(outcome => (outcome.Key, AdmissionEndpoints.Result(outcome.Value)))
             .Append(("providers", Results.Ok(new SignInProviders(true, true, ["example.test"]))))
             .Append(("legacyToken", ShiftIdentityAuthEndpoints.CompatibleTokenResult(new SessionIssued(Token("app")), "")))
@@ -53,7 +52,6 @@ static class WireFixtures
 
     static int StatusOf(IResult result) => ((IStatusCodeHttpResult)result).StatusCode ?? StatusCodes.Status200OK;
 
-    // Serialized as the type the endpoint declares, so an AuthOutcome carries its kind.
     static JsonNode? BodyOf(IResult result, JsonSerializerOptions options)
     {
         var declaredType = result.GetType().GetInterfaces()

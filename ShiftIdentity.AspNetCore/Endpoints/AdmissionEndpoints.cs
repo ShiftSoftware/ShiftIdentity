@@ -61,7 +61,6 @@ internal static class AdmissionEndpoints
             context.HttpContext.Response.Headers["Referrer-Policy"] = "no-referrer";
             return await next(context);
         });
-        // The routes an emailed link or a provider's return opens.
         var links = group.MapGroup("").AddEndpointFilter(ThrottleLinkRequests);
         group.MapPost(IdentityV2Routes.Login, async (PasswordLoginRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AuthService.BeginLoginAsync(services, request, ct)));
@@ -181,7 +180,6 @@ internal static class AdmissionEndpoints
         group.MapDeviceAuthorizationEndpoints();
     }
 
-    // The routes an emailed link or a provider's return opens share one limit per address.
     private static async ValueTask<object?> ThrottleLinkRequests(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var http = context.HttpContext;

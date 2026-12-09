@@ -17,7 +17,6 @@ internal sealed class OperationAuthenticationHandler(
     internal const string PurposeClaim = "identity_operation_purpose";
     internal const string HeaderPrefix = "Operation ";
 
-    /// <summary>The operation handle of a request this handler has authenticated.</summary>
     internal static string HandleOf(HttpRequest request) => request.Headers.Authorization.ToString()[HeaderPrefix.Length..];
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()

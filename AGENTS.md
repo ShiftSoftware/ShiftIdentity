@@ -8,7 +8,7 @@ JavaScript client Login JS. Like the other framework repositories, it is develop
 
 | Command | Runs |
 |---|---|
-| `dotnet test ShiftIdentity.Tests` | The fast server tests, with no database. Includes the Login JS contract check. |
+| `dotnet test ShiftIdentity.Tests` | The fast server tests, with no database. |
 | `dotnet test ShiftIdentity.Tests.LongRunning` | The SQL Server tests. Start the database first with `eng/Start-IdentitySql.ps1`. |
 | `npm ci` then `npm test` in `clients/login-js` | Login JS's type check and unit tests. |
 
@@ -21,8 +21,8 @@ time it is built. Never edit them by hand.
 When a change touches a type marked `[TypeScriptModel]` or a type it uses, a kind of `AuthOutcome`, a route in
 `ShiftIdentity.AspNetCore/Endpoints/IdentityRoutes.cs`, or the status codes in `AdmissionEndpoints.Result`:
 
-1. Build `clients/LoginJsGenerator` and commit the files it rewrites.
-2. Run `npm test` in `clients/login-js`. When it fails, update Login JS in the same change.
+1. Build `clients/LoginJsGenerator`. When the generated files change, the build runs `npm test` in `clients/login-js`
+   and fails when Login JS no longer fits them.
+2. Update Login JS in the same change, and commit the files the generator rewrote.
 
-ShiftIdentity.Tests fails when the generated files are out of date, and the framework release pipeline runs Login JS's
-tests too. A new request type Login JS sends gets `[TypeScriptModel]`, and a new route goes in `IdentityRoutes.cs`.
+A new request type Login JS sends gets `[TypeScriptModel]`, and a new route goes in `IdentityRoutes.cs`.

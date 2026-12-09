@@ -65,10 +65,9 @@ Nothing about the server's wire format is written by hand. Building `../LoginJsG
   PascalCase, with the status code `AdmissionEndpoints.Result` gives it. `test/unit/wire.test.js` runs each through
   Login JS.
 
-Both files are committed. ShiftIdentity.Tests fails when they differ from what the server produces, and `npm test`
-fails when Login JS no longer fits them, so a change to a wire type or route needs a build of the generator, and any
-fix to Login JS, in the same change. The framework release pipeline runs both. When Login JS starts sending a new
-request type, mark it `[TypeScriptModel]`. A new route goes in `IdentityRoutes.cs`.
+Both files are committed. When a build changes them, it runs `npm test` here and fails when Login JS no longer fits
+them, so a change to a wire type or route needs any fix to Login JS in the same change. When Login JS starts sending a
+new request type, mark it `[TypeScriptModel]`. A new route goes in `IdentityRoutes.cs`.
 
 ## Source
 

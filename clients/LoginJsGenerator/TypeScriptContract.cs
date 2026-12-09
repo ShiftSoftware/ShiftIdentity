@@ -8,13 +8,10 @@ using ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 
-// Writes every [TypeScriptModel] type, and every type it reaches, as TypeScript. A marked static class of string
-// constants, such as the routes, becomes a TypeScript object of the same constants.
 static class TypeScriptContract
 {
     static readonly Assembly[] MarkedAssemblies = [typeof(AuthOutcome).Assembly, typeof(IdentityV2Routes).Assembly];
 
-    // ShiftEntityResponse is ShiftEntity's, so it cannot carry the attribute.
     static readonly Type[] UnmarkedTypes = [typeof(ShiftEntityResponse<>)];
 
     public static string Generate()
@@ -50,7 +47,6 @@ static class TypeScriptContract
 
     static string Camel(string name) => JsonNamingPolicy.CamelCase.ConvertName(name);
 
-    // Declares each type it is given, then each type those reach, once, sorted by name.
     sealed class TypeWriter
     {
         readonly Dictionary<string, Type> typesByName = new(StringComparer.Ordinal);
@@ -60,7 +56,6 @@ static class TypeScriptContract
 
         public void Add(Type type) => NameOf(type);
 
-        // The name the TypeScript uses for the type. The first time, it also queues the type to be declared.
         string NameOf(Type type)
         {
             if (type.IsConstructedGenericType) type = type.GetGenericTypeDefinition();
@@ -101,7 +96,6 @@ static class TypeScriptContract
             return DeclareInterface(type);
         }
 
-        // An enum is sent as its number, or as its name by a host with a string enum converter.
         string DeclareEnum(Type type)
         {
             var name = NameOf(type);

@@ -5,7 +5,6 @@ using Xunit;
 
 namespace ShiftIdentity.Tests;
 
-/// <summary>The routes an emailed link or a provider's return opens count against one limit per address.</summary>
 [Trait("Category", "Http")]
 public sealed class LinkThrottleTests
 {
