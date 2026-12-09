@@ -15,12 +15,16 @@ internal sealed class OperationAuthenticationHandler(
 {
     internal const string SchemeName = "IdentityOperation";
     internal const string PurposeClaim = "identity_operation_purpose";
+    internal const string HeaderPrefix = "Operation ";
+
+    /// <summary>The operation handle of a request this handler has authenticated.</summary>
+    internal static string HandleOf(HttpRequest request) => request.Headers.Authorization.ToString()[HeaderPrefix.Length..];
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         var header = Request.Headers.Authorization.ToString();
-        if (!header.StartsWith("Operation ", StringComparison.Ordinal)) return AuthenticateResult.NoResult();
-        if (!OperationCredential.TryRead(header[10..], admission.Options.OperationKey, out var id, out var digest))
+        if (!header.StartsWith(HeaderPrefix, StringComparison.Ordinal)) return AuthenticateResult.NoResult();
+        if (!OperationCredential.TryRead(HandleOf(Request), admission.Options.OperationKey, out var id, out var digest))
             return AuthenticateResult.Fail("Invalid operation.");
         try
         {
