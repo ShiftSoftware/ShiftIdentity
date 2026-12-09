@@ -13,13 +13,12 @@ using static ShiftSoftware.ShiftIdentity.AspNetCore.Authentication.AdmissionRule
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 
-// This result is translated to the deployed AuthCodeModel envelope, never sent as a v2 wire outcome.
-internal sealed record AppCodeIssued(AuthCodeModel Code) : AuthOutcome;
-
 public partial class AuthService
 {
+    // v2/app-code and the deployed api/Auth/AuthCode run this. The deployed address sends its DTO through
+    // DeployedAppCodeRequest and answers with DeployedAppCode.
     internal static Task<AuthOutcome> CreateAppCodeAsync(IdentityAdmissionServices services, string? authorization,
-        GenerateAuthCodeDTO request, CancellationToken ct) => AtBoundary(async () =>
+        CreateAppCodeRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
         if (request is null || !ValidAppID(request.AppId) || !ValidAppChallenge(request.CodeChallenge) ||
             !RelativeReturnUrl(request.ReturnUrl)) return Refuse(AuthenticationFailure.InvalidRequest);
@@ -54,22 +53,26 @@ public partial class AuthService
             };
             unit.AddOperation(op);
             unit.Audit("AppCodeCreated", now, op.ID);
-            return Task.FromResult<AuthOutcome>(new AppCodeIssued(new()
-            {
-                Code = op.ID, UserID = op.UserID, AppId = op.ClientID, AppDisplayName = unit.App!.DisplayName,
-                RedirectUri = unit.App.RedirectUri, ReturnUrl = request.ReturnUrl!, Expire = op.ExpiresAt.UtcDateTime
-            }));
+            return Task.FromResult<AuthOutcome>(new AppCodeIssued(
+                op.ID,
+                op.ExpiresAt,
+                op.ClientID,
+                unit.App!.DisplayName,
+                unit.App.RedirectUri,
+                request.ReturnUrl));
         }, ct);
     });
 
+    // v2/app-code/token and the deployed api/Auth/TokenWithAppIdOnly run this. The deployed address sends its DTO
+    // through DeployedExchangeRequest.
     internal static Task<AuthOutcome> ExchangeAppCodeAsync(IdentityAdmissionServices services,
-        GenerateExternalTokenWithAppIdOnlyDTO request, CancellationToken ct) => AtBoundary(async () =>
+        ExchangeAppCodeRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
         // Keep the deployed Guid verifier and SHA-512 challenge. Hash its exact text, including its casing.
-        if (request is null || request.AuthCode == Guid.Empty || !ValidAppID(request.AppId) ||
+        if (request is null || request.Code == Guid.Empty || !ValidAppID(request.AppId) ||
             request.CodeVerifier is not { Length: > 0 and <= 128 } || !Guid.TryParse(request.CodeVerifier, out _))
             return Refuse(AuthenticationFailure.InvalidRequest);
-        var reference = await services.Store.ReadOperationAsync(request.AuthCode, ct);
+        var reference = await services.Store.ReadOperationAsync(request.Code, ct);
         if (reference is null || reference.Purpose != AuthenticationOperationPurpose.AppExchange ||
             reference.ClientID != request.AppId || reference.Audience != request.AppId || !reference.External)
             return Refuse(AuthenticationFailure.InvalidGrant);
@@ -121,17 +124,83 @@ public partial class AuthService
         }, ct);
     });
 
+    /// <summary>
+    /// The deployed api/Auth/Refresh. A refresh token of the old format goes through the bridge. A signed one renews
+    /// the way v2/refresh renews it.
+    /// </summary>
     internal static Task<AuthOutcome> RenewCompatibleSessionAsync(IdentityAdmissionServices services,
         RenewSessionRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
-        if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
+        if (!Valid(request))
+        {
+            return Refuse(AuthenticationFailure.InvalidRequest);
+        }
+
         var proof = services.Tokens.ValidateRefresh(request.RefreshToken);
-        if (proof is null) return await ExchangeLegacyRefreshAsync(services, request, ct);
-        var client = new AuthenticationClient(proof.ClientID, proof.Audience, proof.External);
-        // Internal refresh remains bound to this authority; app exchanges carry their own signed destination.
-        if (proof.AppBinding is null && client != services.Client) return Refuse(AuthenticationFailure.InvalidGrant);
-        return await RenewSessionAsync(services with { Client = client }, request, ct, updateLastSeen: true);
+
+        if (proof is null)
+        {
+            return await ExchangeLegacyRefreshAsync(services, request, ct);
+        }
+
+        return await RenewProvenSessionAsync(services, proof, request, ct);
     });
+
+    /// <summary>
+    /// v2/refresh. Renews the session that the signed refresh token belongs to: an app's session into a session of the
+    /// same app, and Identity's own session into Identity's own session. It refuses a refresh token of the old format:
+    /// only the deployed address exchanges those.
+    /// </summary>
+    internal static Task<AuthOutcome> RenewSignedSessionAsync(IdentityAdmissionServices services,
+        RenewSessionRequest request, CancellationToken ct) => AtBoundary(async () =>
+    {
+        if (!Valid(request))
+        {
+            return Refuse(AuthenticationFailure.InvalidRequest);
+        }
+
+        var proof = services.Tokens.ValidateRefresh(request.RefreshToken);
+
+        if (proof is null)
+        {
+            return Refuse(AuthenticationFailure.InvalidGrant);
+        }
+
+        return await RenewProvenSessionAsync(services, proof, request, ct);
+    });
+
+    // A refresh request names no app, so the app comes from the signed token. Identity's own session stays bound to
+    // this authority. An app's session carries its own signed destination and app binding, and RenewSessionAsync
+    // checks both again against the app as it is now.
+    private static async Task<AuthOutcome> RenewProvenSessionAsync(IdentityAdmissionServices services, SessionProof proof,
+        RenewSessionRequest request, CancellationToken ct)
+    {
+        var client = new AuthenticationClient(proof.ClientID, proof.Audience, proof.External);
+
+        if (proof.AppBinding is null && client != services.Client)
+        {
+            return Refuse(AuthenticationFailure.InvalidGrant);
+        }
+
+        return await RenewSessionAsync(services with { Client = client }, request, ct);
+    }
+
+    // The deployed addresses keep their request and answer shapes. These turn them into the v2 shapes and back.
+    internal static CreateAppCodeRequest DeployedAppCodeRequest(GenerateAuthCodeDTO dto) =>
+        new(dto.AppId, dto.CodeChallenge, dto.ReturnUrl);
+
+    internal static ExchangeAppCodeRequest DeployedExchangeRequest(GenerateExternalTokenWithAppIdOnlyDTO dto) =>
+        new(dto.AppId, dto.AuthCode, dto.CodeVerifier);
+
+    internal static AuthCodeModel DeployedAppCode(AppCodeIssued issued) => new()
+    {
+        Code = issued.Code,
+        AppId = issued.AppId,
+        AppDisplayName = issued.AppDisplayName,
+        RedirectUri = issued.RedirectUri,
+        ReturnUrl = issued.ReturnUrl!,
+        Expire = issued.ExpiresAt.UtcDateTime,
+    };
 
     internal static bool AppSessionIsCurrent(IdentitySecurityTransaction unit, SessionProof proof) =>
         proof.AppBinding is null || (PublicApp(unit.App, new(proof.ClientID, proof.Audience, proof.External)) &&

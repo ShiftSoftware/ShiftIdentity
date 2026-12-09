@@ -1,8 +1,7 @@
 import type { Context } from './context.ts';
-import type { GenerateExternalTokenWithAppIdOnlyDTO, ShiftEntityResponse, TokenDTO } from './generated/identity.ts';
-import { IdentityAuthRoutes } from './generated/identity.ts';
-import { isUnavailable, postJson, unavailable } from './http.ts';
-import { pascalKeys } from './lib/casing.ts';
+import type { AuthOutcome, ExchangeAppCodeRequest } from './generated/identity.ts';
+import { IdentityV2Routes } from './generated/identity.ts';
+import { isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { createGuidVerifier, sha512HexChallenge } from './lib/pkce.ts';
 import { refused, sessionFromToken } from './protocol.ts';
 import type { RedirectResult } from './types.ts';
@@ -33,12 +32,14 @@ export async function handleRedirect(context: Context, url?: string): Promise<Re
   if (!code) return { kind: 'refused', reason: 'noCode' };
   if (!verifier) return { kind: 'refused', reason: 'noPendingSignIn' };
 
-  const body: GenerateExternalTokenWithAppIdOnlyDTO = { authCode: code, appId, codeVerifier: verifier };
-  const response = await postJson(context, '/' + IdentityAuthRoutes.tokenWithAppIdOnly, pascalKeys(body));
+  const body: ExchangeAppCodeRequest = { appId, code, codeVerifier: verifier };
+  const response = await postJson(context, v2(IdentityV2Routes.appCodeToken), body);
   if (isUnavailable(response.status)) return unavailable(response);
   context.storage.removeItem(context.redirectKey);
-  const entity = (response.body as ShiftEntityResponse<TokenDTO> | null)?.entity;
-  const session = response.status === 200 ? sessionFromToken(entity, context.now(), 'app') : null;
+  // Any other answer leaves the app without a session. That includes a step that the account now owes (kind
+  // "challenge"): signing in through the page again asks for the step.
+  const answer = response.body as AuthOutcome | null;
+  const session = answer?.kind === 'session' && response.status === 200 ? sessionFromToken(answer.session, context.now()) : null;
   if (!session) return refused('invalidCode', response.body);
 
   context.startSession(session);

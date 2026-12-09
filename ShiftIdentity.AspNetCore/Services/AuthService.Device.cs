@@ -30,7 +30,7 @@ public partial class AuthService
         if (services.Device is not { } device || !device.Clients.ContainsKey(request.ClientId))
             return Refuse(AuthenticationFailure.ClientDenied);
         var now = services.Clock.GetUtcNow();
-        if (!await services.Store.ConsumeIngressAsync(DeviceKey(services, "device-authorize", address), now,
+        if (!await services.Store.ConsumeIngressAsync(DeviceKey(services, "device-authorize", address),
             services.DeliveryLimits.DeviceAuthorizationsPerIpPer15Minutes, DeviceThrottleWindow, ct))
             return Refuse(AuthenticationFailure.AttemptsExhausted);
         // A user code must be unique among the rows that still hold one. A collision is rare; draw again.
@@ -74,7 +74,7 @@ public partial class AuthService
             if (found is null)
             {
                 // A screen that holds its own code never comes here, so a legitimate device is never slowed by this.
-                return await services.Store.ConsumeIngressAsync(DeviceKey(services, "device-token", address), services.Clock.GetUtcNow(),
+                return await services.Store.ConsumeIngressAsync(DeviceKey(services, "device-token", address),
                     services.DeliveryLimits.DeviceUnknownCodesPerIpPer15Minutes, DeviceThrottleWindow, ct)
                     ? DeviceRefusal(AuthenticationFailure.InvalidGrant) : DeviceRefusal(AuthenticationFailure.AttemptsExhausted);
             }
@@ -292,17 +292,17 @@ public partial class AuthService
     {
         if (services.Device is null) return (null, "", Refuse(AuthenticationFailure.ClientDenied));
         var limits = services.DeliveryLimits;
-        if (!await services.Store.ConsumeIngressAsync(DeviceKey(services, "device-lookup", address), services.Clock.GetUtcNow(),
+        if (!await services.Store.ConsumeIngressAsync(DeviceKey(services, "device-lookup", address),
             limits.DeviceLookupsPerIpPer15Minutes, DeviceThrottleWindow, ct))
             return (null, "", Refuse(AuthenticationFailure.AttemptsExhausted));
         var failures = DeviceKey(services, "device-lookup-failure", address);
-        if (await services.Store.IngressExhaustedAsync(failures, services.Clock.GetUtcNow(), limits.DeviceLookupFailuresPerIpPer15Minutes, DeviceThrottleWindow, ct))
+        if (await services.Store.IngressExhaustedAsync(failures, limits.DeviceLookupFailuresPerIpPer15Minutes, DeviceThrottleWindow, ct))
             return (null, "", Refuse(AuthenticationFailure.AttemptsExhausted));
         var normalized = DeviceUserCode.Normalize(userCode);
         var found = normalized is null ? null : await services.Store.FindDeviceAuthorizationAsync(UserCodeDigest(services, normalized), ct);
         if (found?.UserCodeDigest is null)
         {
-            await services.Store.ConsumeIngressAsync(failures, services.Clock.GetUtcNow(), limits.DeviceLookupFailuresPerIpPer15Minutes, DeviceThrottleWindow, ct);
+            await services.Store.ConsumeIngressAsync(failures, limits.DeviceLookupFailuresPerIpPer15Minutes, DeviceThrottleWindow, ct);
             return (null, "", Refuse(AuthenticationFailure.InvalidGrant));
         }
         services.Observe?.Invoke("DeviceUserCode");

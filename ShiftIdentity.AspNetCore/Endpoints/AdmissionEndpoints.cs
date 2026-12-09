@@ -68,7 +68,7 @@ internal static class AdmissionEndpoints
                 var key = AuthThrottleKeys.For(admission.Options.OperationKey, "link", ip);
                 try
                 {
-                    if (!await admission.Store.ConsumeIngressAsync(key, admission.Clock.GetUtcNow(), admission.DeliveryLimits.LinkRequestsPerIpPer15Minutes,
+                    if (!await admission.Store.ConsumeIngressAsync(key, admission.DeliveryLimits.LinkRequestsPerIpPer15Minutes,
                         TimeSpan.FromMinutes(15), context.HttpContext.RequestAborted))
                         return Result(new AuthenticationRefused(AuthenticationFailure.AttemptsExhausted));
                 }
@@ -83,7 +83,21 @@ internal static class AdmissionEndpoints
             Result(await AuthService.CompleteLoginMfaAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
             .RequireAuthorization("IdentityLoginContinuation");
         group.MapPost(IdentityV2Routes.Refresh, async (RenewSessionRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AuthService.RenewSessionAsync(services, request, ct)));
+            Result(await AuthService.RenewSignedSessionAsync(services, request, ct)));
+        // The redirect sign-in. Identity's page creates a one-time code for an app with Identity's own access token,
+        // and the app exchanges the code for a session of its own. v2/refresh renews that session.
+        group.MapPost(IdentityV2Routes.AppCode, async (
+            CreateAppCodeRequest request,
+            HttpContext context,
+            IdentityAdmissionServices services,
+            CancellationToken ct) =>
+            Result(await AuthService.CreateAppCodeAsync(
+                services,
+                context.Request.Headers.Authorization.ToString(),
+                request,
+                ct)));
+        group.MapPost(IdentityV2Routes.AppCodeToken, async (ExchangeAppCodeRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
+            Result(await AuthService.ExchangeAppCodeAsync(services, request, ct)));
         group.MapPost(IdentityV2Routes.AdminConfirmation, async (StartPasswordChangeRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.BeginAdministratorConfirmationAsync(services, context.Request.Headers.Authorization.ToString(), request, ct)));
         group.MapPost(IdentityV2Routes.AdminConfirmationPassword, async (AdministratorPasswordProofRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>

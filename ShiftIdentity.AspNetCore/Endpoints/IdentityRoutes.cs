@@ -10,6 +10,8 @@ internal static class IdentityV2Routes
     public const string Login = "login";
     public const string LoginMfa = "login/mfa";
     public const string Refresh = "refresh";
+    public const string AppCode = "app-code";
+    public const string AppCodeToken = "app-code/token";
 
     public const string AdminConfirmation = "admin-confirmation";
     public const string AdminConfirmationPassword = "admin-confirmation/password";

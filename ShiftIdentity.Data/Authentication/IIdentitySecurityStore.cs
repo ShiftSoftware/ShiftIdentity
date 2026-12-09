@@ -45,11 +45,11 @@ public interface IIdentitySecurityStore
     /// <summary>Range-locked duplicate check for a proposed username or email; call only inside admission.</summary>
     Task<bool> IdentifierInUseAsync(string value, long exceptUserID, CancellationToken cancellationToken);
     /// <summary>
-    /// Counts one request against the bucket <paramref name="key"/>. Returns false when the bucket is full. When
+    /// Counts one request, now, against the bucket <paramref name="key"/>. Returns false when the bucket is full. When
     /// <paramref name="refusalAudit"/> is given, the first refused request in a window writes one audit row with that
     /// outcome, in the same transaction. The row names no user and does not contain the key.
     /// </summary>
-    Task<bool> ConsumeIngressAsync(string key, DateTimeOffset now, int limit, TimeSpan window, CancellationToken cancellationToken,
+    Task<bool> ConsumeIngressAsync(string key, int limit, TimeSpan window, CancellationToken cancellationToken,
         string? refusalAudit = null);
     Task<T> AdmitAsync<T>(long userID, Guid? operationID, AuthenticationClient client,
         Func<IdentitySecurityTransaction, Task<T>> transition, CancellationToken cancellationToken);
@@ -92,7 +92,7 @@ public interface IIdentitySecurityStore
     /// True when the bucket <paramref name="key"/> has reached <paramref name="limit"/> in its current window. A read only:
     /// unlike <see cref="ConsumeIngressAsync"/> it counts nothing, so a caller can check a failure budget before it tries.
     /// </summary>
-    Task<bool> IngressExhaustedAsync(string key, DateTimeOffset now, int limit, TimeSpan window, CancellationToken cancellationToken);
+    Task<bool> IngressExhaustedAsync(string key, int limit, TimeSpan window, CancellationToken cancellationToken);
     /// <summary>Adds a pending device sign-in in its own transaction. False when its user code is already in use (draw another).</summary>
     Task<bool> AddDeviceAuthorizationAsync(DeviceAuthorization authorization, CancellationToken cancellationToken);
     /// <summary>A device sign-in by its ID, for evidence only; admission reads it again under its lock.</summary>

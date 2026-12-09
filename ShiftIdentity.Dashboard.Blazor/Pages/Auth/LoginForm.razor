@@ -124,7 +124,7 @@
         </AuthForm>
         @if (AdmissionFlow?.ReturnToLoginRequired == true)
         { <MudAlert Class="auth-notice" Severity="Severity.Success" data-testid="recovery-completed">@Loc["Authenticator recovery completed. Sign in with your password and a new code from your authenticator."]</MudAlert> }
-        @if ((AdmissionContext is not null || ShiftIdentityDashboardBlazorOptions.StagedAuthority) && SecurityLink == "reset")
+        @if (SecurityLink == "reset")
         { <MudAlert Class="auth-notice" Severity="Severity.Success">@Loc["Password reset. Sign in with your new password."]</MudAlert> }
     }
     <AuthError @bind-Message="admissionError" TestId="admission-error" />
@@ -249,7 +249,7 @@
     }
     protected override async Task OnInitializedAsync()
     {
-        AdmissionFlow ??= AdmissionContext?.Flow ?? (ShiftIdentityDashboardBlazorOptions.StagedAuthority ? Services.GetRequiredService<AuthenticationFlow>() : null);
+        AdmissionFlow ??= AdmissionContext?.Flow ?? Services.GetRequiredService<AuthenticationFlow>();
         loginPath = NavManager.ToAbsoluteUri(NavManager.Uri).AbsolutePath;
         view = ReadView(NavManager.Uri);
         NavManager.LocationChanged += LocationChanged;
@@ -257,7 +257,7 @@
         {
             var authState = await authenticationStateTask;
             if ((authState.User.Identity?.IsAuthenticated ?? false) &&
-                !((AdmissionContext is not null || ShiftIdentityDashboardBlazorOptions.StagedAuthority) && SecurityLink is "reset" or "verification" or "cancelled") &&
+                !(SecurityLink is "reset" or "verification" or "cancelled") &&
                 await SessionSavedAsync()) NavManager.NavigateTo("/");
         }
         if (AdmissionFlow is not null)
@@ -387,8 +387,7 @@
             view = "login"; loginFailure = null;
             await AuthenticationStateProvider.GetAuthenticationStateAsync();
             await SessionCompleted.InvokeAsync(session);
-            if (AdmissionContext is not null || ShiftIdentityDashboardBlazorOptions.StagedAuthority)
-                NavManager.NavigateTo(ShiftSoftware.ShiftIdentity.Blazor.Services.AdmissionNavigation.LocalReturnPath(ReturnUrl ?? providerReturnUrl), forceLoad: true);
+            NavManager.NavigateTo(ShiftSoftware.ShiftIdentity.Blazor.Services.AdmissionNavigation.LocalReturnPath(ReturnUrl ?? providerReturnUrl), forceLoad: true);
         }
     }
     private async Task Login()

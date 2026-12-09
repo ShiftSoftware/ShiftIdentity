@@ -26,6 +26,7 @@ namespace ShiftSoftware.ShiftIdentity.Core.Authentication;
 [JsonDerivedType(typeof(ProviderLinksRead), "providerLinks")]
 [JsonDerivedType(typeof(DeviceAuthorizationStarted), "deviceAuthorizationStarted")]
 [JsonDerivedType(typeof(DeviceAuthorizationView), "deviceAuthorization")]
+[JsonDerivedType(typeof(AppCodeIssued), "appCode")]
 [TypeScriptModel]
 public abstract record AuthOutcome;
 
@@ -251,6 +252,37 @@ public sealed record CompleteMfaRequest(
 [TypeScriptModel]
 public sealed record RenewSessionRequest(
     [property: Required, MaxLength(16384)] string RefreshToken);
+
+/// <summary>
+/// A one-time code that moves the signed-in Identity session to an app (the redirect sign-in). The app exchanges it at
+/// <c>v2/app-code/token</c> before <see cref="ExpiresAt"/> (five minutes at most), with the verifier whose SHA-512 hash
+/// created it. <see cref="RedirectUri"/> is the app's registered address, and <see cref="ReturnUrl"/> is the relative
+/// address the request gave, or null.
+/// </summary>
+public sealed record AppCodeIssued(
+    Guid Code,
+    DateTimeOffset ExpiresAt,
+    string AppId,
+    string AppDisplayName,
+    string RedirectUri,
+    string? ReturnUrl) : AuthOutcome;
+
+/// <summary>
+/// Asks for a redirect code for an app, with Identity's own access token as the Bearer. <see cref="CodeChallenge"/> is
+/// the SHA-512 hex of the app's verifier, a Guid in text form. <see cref="ReturnUrl"/>, when given, must be relative.
+/// </summary>
+[TypeScriptModel]
+public sealed record CreateAppCodeRequest(
+    [property: Required, MaxLength(255)] string AppId,
+    [property: Required, StringLength(128, MinimumLength = 128)] string CodeChallenge,
+    [property: MaxLength(4000)] string? ReturnUrl = null);
+
+/// <summary>Exchanges a redirect code for a session of the app, with the verifier whose hash created the code.</summary>
+[TypeScriptModel]
+public sealed record ExchangeAppCodeRequest(
+    [property: Required, MaxLength(255)] string AppId,
+    Guid Code,
+    [property: Required, MaxLength(128)] string CodeVerifier);
 
 public sealed record StartPasswordChangeRequest(
     [property: Required, StringLength(43, MinimumLength = 43)] string CodeChallenge);

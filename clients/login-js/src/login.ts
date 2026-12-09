@@ -100,7 +100,7 @@ export function interpret(context: Context, response: Response, verifier: string
 
   if (body?.kind === 'session' && response.status === 200) {
     context.pending = null;
-    const session = sessionFromToken(body.session, context.now(), 'v2');
+    const session = sessionFromToken(body.session, context.now());
     if (!session) return refused('invalidGrant', body);
     context.startSession(session);
     return { kind: 'signedIn', user: context.user.get()!, ...changes };

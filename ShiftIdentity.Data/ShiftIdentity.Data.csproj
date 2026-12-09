@@ -51,6 +51,8 @@
 		<!-- The user repository's hand-over of a verification send is internal too. The SQL Server tests ask for a send
 		     the way the User upsert hook does. -->
 		<InternalsVisibleTo Include="ShiftIdentity.Tests.LongRunning" />
+		<!-- The store's Clock is internal: the system clock, unless the test host sets the fixture's. -->
+		<InternalsVisibleTo Include="ShiftIdentity.Tests" />
 	</ItemGroup>
 
 	<ItemGroup>

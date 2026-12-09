@@ -1,7 +1,12 @@
+using ShiftSoftware.ShiftIdentity.Auth.Accounts;
+
 namespace ShiftSoftware.ShiftIdentity.Data.Authentication;
 
-/// <summary>Authoritative, non-temporal state. Not part of CRUD DTOs or replication.</summary>
-public sealed class UserSecurityState
+/// <summary>
+/// Authoritative, non-temporal state. Not part of CRUD DTOs or replication. Its <see cref="SecurityVersion"/> is the
+/// package's security version: raising it signs the user out everywhere.
+/// </summary>
+public sealed class UserSecurityState : IAuthSecurityState
 {
     public long UserID { get; set; }
     public long SecurityVersion { get; set; } = 1;

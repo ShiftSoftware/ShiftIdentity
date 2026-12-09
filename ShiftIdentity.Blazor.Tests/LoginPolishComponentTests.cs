@@ -439,7 +439,7 @@ public sealed class LoginPolishComponentTests
         context.Services.AddSingleton(http); context.Services.AddSingleton(store.Session);
         context.Services.AddSingleton(new AuthenticationFlow(new HttpClient(transport) { BaseAddress = new("https://identity.invalid/") }, store.Session));
         context.Services.AddShiftBlazor(options => options.ShiftConfiguration = c => c.BaseAddress = "https://identity.invalid");
-        context.Services.AddShiftIdentityDashboardBlazor(options => options.StagedAuthority = true);
+        context.Services.AddShiftIdentityDashboardBlazor(_ => { });
         context.Services.AddTransient(sp => new ShiftIdentityLocalizer(sp, typeof(ShiftSoftwareLocalization.Identity.Resource)));
         context.AddAuthorization(); context.JSInterop.Mode = JSRuntimeMode.Loose;
         return context;

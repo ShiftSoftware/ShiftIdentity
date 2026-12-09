@@ -1,9 +1,7 @@
 @attribute [Authorize]
 @layout Shared.DefaultLayout
 @attribute [Route($"{Constants.IdentityRoutePreifix}/{nameof(UserDataForm)}")]
-@inject ShiftModal ShiftModal
 @inject IDialogService DialogService
-@inject HttpClient Http
 @inject MessageService MessageService
 @inject ShiftIdentityDashboardBlazorOptions DashboardOptions
 @inject IServiceProvider Services
@@ -38,11 +36,7 @@ else
         else if (_mode == FormModes.View)
         {
             <MudButton OnClick="ChangePassword" Size="Size.Small" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Edit" Variant="Variant.Filled" data-testid="profile-change-password">@Loc["Change Password"]</MudButton>
-            @if (!DashboardOptions.StagedAuthority)
-            {
-                <MudButton OnClick="ManageAuthenticator" Size="Size.Small" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Edit" Variant="Variant.Filled" data-testid="profile-authenticator">@Loc["Enroll Two Factor"]</MudButton>
-            }
-            else if (authenticator is { RecoveryRequired: true })
+            @if (authenticator is { RecoveryRequired: true })
             {
                 <MudText Typo="Typo.body2" Class="ml-2 align-self-center" data-testid="profile-authenticator-status">@Loc["Authenticator recovery is required. Contact your administrator."]</MudText>
             }
@@ -78,7 +72,7 @@ else
                       @bind-Value="context.Item.Username"
                       For="@(() => context.Item.Username)" />
 
-        @if (DashboardOptions.StagedAuthority && AdmissionContext is null && context.Mode == FormModes.View)
+        @if (AdmissionContext is null && context.Mode == FormModes.View)
         {
             <ProviderLinksPanel />
         }
@@ -158,7 +152,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (DashboardOptions.StagedAuthority && AdmissionContext is null)
+        if (AdmissionContext is null)
             await ReadAuthenticatorAsync();
     }
 
@@ -171,17 +165,11 @@ else
 
     private async Task ChangePassword()
     {
-        if (DashboardOptions.StagedAuthority) await OpenSecurityDialogAsync<ChangePasswordForm>(SecurityDialog);
-        else await ShiftModal.Open<ChangePasswordForm>(null, ModalOpenMode.Popup, null);
+        await OpenSecurityDialogAsync<ChangePasswordForm>(SecurityDialog);
     }
 
     private async Task ManageAuthenticator()
     {
-        if (!DashboardOptions.StagedAuthority)
-        {
-            await ShiftModal.Open<TotpEnrollmentForm>(null, ModalOpenMode.Popup, null);
-            return;
-        }
         await OpenSecurityDialogAsync<TotpEnrollmentForm>(SecurityDialog);
         // Show the committed state once the dialog has closed, whichever way it closed.
         await ReadAuthenticatorAsync();
@@ -209,27 +197,12 @@ else
 
     private async Task SendEmailVerification()
     {
-        if (DashboardOptions.StagedAuthority)
-        {
-            var access = await Session.GetTokenAsync() is { Flow: AuthPurpose.None, Token: { Length: > 0 } token } ? token : null;
-            var result = access is null ? new AuthenticationRefused(AuthenticationFailure.InvalidGrant)
-                : await Services.GetRequiredService<AuthenticationFlow>().RequestCurrentEmailVerificationAsync(access);
-            if (result is SecurityDeliveryRequested)
-                MessageService.Success(Loc["Check your saved email inbox. Wait before requesting another link."]);
-            else
-                MessageService.Error(Loc["The send could not be confirmed. Check your inbox, wait and retry; sign in again if your session is no longer accepted."]);
-            return;
-        }
-        var response = await Http.GetAsync("usermanager/SendEmailVerificationLink");
-
-        if (response.IsSuccessStatusCode)
-        {
-            MessageService.Success(Loc["Email verification link sent successfully."]);
-        }
+        var access = await Session.GetTokenAsync() is { Flow: AuthPurpose.None, Token: { Length: > 0 } token } ? token : null;
+        var result = access is null ? new AuthenticationRefused(AuthenticationFailure.InvalidGrant)
+            : await Services.GetRequiredService<AuthenticationFlow>().RequestCurrentEmailVerificationAsync(access);
+        if (result is SecurityDeliveryRequested)
+            MessageService.Success(Loc["Check your saved email inbox. Wait before requesting another link."]);
         else
-        {
-            var result = await response.Content.ReadFromJsonAsync <ShiftEntityResponse<UserDataDTO>>();
-            MessageService.Error(result!.Message!.Body!);
-        }
+            MessageService.Error(Loc["The send could not be confirmed. Check your inbox, wait and retry; sign in again if your session is no longer accepted."]);
     }
 }

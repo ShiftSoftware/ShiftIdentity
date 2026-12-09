@@ -15,8 +15,8 @@ public sealed class AuthTokenValidationOptions
     /// </summary>
     public IList<string> PublicKeysBase64 { get; } = new List<string>();
 
-    /// <summary>The audience a token must name, or null to accept any audience.</summary>
-    public string? Audience { get; set; }
+    /// <summary>The audience a token must name, or null to accept any audience; a blank value (an empty setting) counts as null.</summary>
+    public string? Audience { get; set => field = string.IsNullOrWhiteSpace(value) ? null : value; }
 }
 
 /// <summary>Builds the token checks every scheme and validator of the package shares.</summary>

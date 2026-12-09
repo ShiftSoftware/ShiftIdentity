@@ -36,7 +36,7 @@ public sealed class DeviceSignInComponentTests
         if (signedIn) store.Writes.Add(AuthenticationFlowTests.Session().Session);
         context.Services.AddSingleton(http); context.Services.AddSingleton(store); context.Services.AddSingleton(store.Session);
         context.Services.AddShiftBlazor(options => options.ShiftConfiguration = config => config.BaseAddress = "https://identity.invalid");
-        context.Services.AddShiftIdentityDashboardBlazor(x => x.StagedAuthority = true);
+        context.Services.AddShiftIdentityDashboardBlazor(_ => { });
         // The dashboard registration adds its own flow on the identity API root; the test's flow uses the scripted transport.
         context.Services.AddScoped(_ => new AuthenticationFlow(http, store.Session));
         context.Services.AddTransient(sp => new ShiftIdentityLocalizer(sp, typeof(ShiftSoftwareLocalization.Identity.Resource)));

@@ -1,5 +1,6 @@
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
 
@@ -13,28 +14,15 @@ namespace ShiftSoftware.ShiftIdentity.Data.Authentication;
 /// </summary>
 public static class IdentitySecurityModel
 {
+    private const string LookupCollation = "Latin1_General_100_BIN2";
+
     public static void ConfigureIdentitySecurity(this ModelBuilder builder)
     {
-        if (builder.Model.FindEntityType(typeof(UserSecurityState))?.FindPrimaryKey() is not null) return;
-        builder.Entity<UserSecurityState>(e =>
-        {
-            e.ToTable("UserSecurityStates", "ShiftIdentity", t =>
-                t.HasCheckConstraint("CK_UserSecurityState_Version", "[SecurityVersion] >= 1 AND [FactorGeneration] >= 1 AND [FailedProofs] >= 0 AND [TotpProtectionVersion] IN (0,1)"));
-            e.HasKey(x => x.UserID);
-            e.HasOne<User>().WithOne(x => x.SecurityState).HasForeignKey<UserSecurityState>(x => x.UserID).OnDelete(DeleteBehavior.Restrict);
-            e.Property(x => x.RowVersion).IsRowVersion();
-            e.Property(x => x.TotpProtectionVersion).HasDefaultValue(0);
-            e.Property(x => x.ContactRevision).HasDefaultValue(1L);
-            e.Property(x => x.RecoveryEmailProvenance).HasDefaultValue(RecoveryEmailProvenance.Unknown);
-            e.Property(x => x.DeliveryCount).HasDefaultValue(0);
-            e.Property(x => x.UsernameLookupKey).HasMaxLength(255).UseCollation("Latin1_General_100_BIN2");
-            e.Property(x => x.EmailLookupKey).HasMaxLength(255).UseCollation("Latin1_General_100_BIN2");
-            e.HasIndex(x => x.UsernameLookupKey).HasDatabaseName("IX_UserSecurityStates_UsernameLookupKey").IsUnique().HasFilter("[UsernameLookupKey] IS NOT NULL");
-            e.HasIndex(x => x.EmailLookupKey).HasDatabaseName("IX_UserSecurityStates_EmailLookupKey").IsUnique().HasFilter("[EmailLookupKey] IS NOT NULL");
-            e.ToTable(t => t.HasCheckConstraint("CK_UserSecurityState_Lookup", "([UsernameLookupKey] IS NULL AND [EmailLookupKey] IS NULL) OR ([UsernameLookupKey] IS NOT NULL AND DATALENGTH([UsernameLookupKey]) > 0 AND ([EmailLookupKey] IS NULL OR DATALENGTH([EmailLookupKey]) > 0))"));
-            e.Property(x => x.RecoveryEmail).HasMaxLength(255);
-            e.ToTable(t => t.HasCheckConstraint("CK_UserSecurityState_ContactDelivery", "[ContactRevision] >= 1 AND [DeliveryCount] >= 0 AND [RecoveryEmailProvenance] BETWEEN 0 AND 4"));
-        });
+        if (builder.Model.FindEntityType(typeof(UserSecurityState))?.FindPrimaryKey() is not null)
+            return;
+
+        builder.Entity<UserSecurityState>(ConfigureSecurityState);
+
         builder.Entity<AuthenticationOperation>(e =>
         {
             e.ToTable("AuthenticationOperations", "ShiftIdentity", t =>
@@ -134,5 +122,49 @@ public static class IdentitySecurityModel
             e.HasIndex(x => new { x.ExpiresAt, x.State });
             e.HasIndex(x => x.UserID);
         });
+    }
+
+    private static void ConfigureSecurityState(EntityTypeBuilder<UserSecurityState> e)
+    {
+        e.ToTable("UserSecurityStates", "ShiftIdentity", t => t.HasCheckConstraint(
+            "CK_UserSecurityState_Version",
+            "[SecurityVersion] >= 1 AND [FactorGeneration] >= 1 AND [FailedProofs] >= 0 AND [TotpProtectionVersion] IN (0,1)"));
+
+        e.HasKey(x => x.UserID);
+
+        e.HasOne<User>()
+            .WithOne(x => x.SecurityState)
+            .HasForeignKey<UserSecurityState>(x => x.UserID)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        e.Property(x => x.RowVersion).IsRowVersion();
+        e.Property(x => x.TotpProtectionVersion).HasDefaultValue(0);
+        e.Property(x => x.ContactRevision).HasDefaultValue(1L);
+        e.Property(x => x.RecoveryEmailProvenance).HasDefaultValue(RecoveryEmailProvenance.Unknown);
+        e.Property(x => x.DeliveryCount).HasDefaultValue(0);
+        e.Property(x => x.UsernameLookupKey).HasMaxLength(255).UseCollation(LookupCollation);
+        e.Property(x => x.EmailLookupKey).HasMaxLength(255).UseCollation(LookupCollation);
+
+        e.HasIndex(x => x.UsernameLookupKey)
+            .HasDatabaseName("IX_UserSecurityStates_UsernameLookupKey")
+            .IsUnique()
+            .HasFilter("[UsernameLookupKey] IS NOT NULL");
+
+        e.HasIndex(x => x.EmailLookupKey)
+            .HasDatabaseName("IX_UserSecurityStates_EmailLookupKey")
+            .IsUnique()
+            .HasFilter("[EmailLookupKey] IS NOT NULL");
+
+        e.ToTable(t => t.HasCheckConstraint(
+            "CK_UserSecurityState_Lookup",
+            "([UsernameLookupKey] IS NULL AND [EmailLookupKey] IS NULL)"
+            + " OR ([UsernameLookupKey] IS NOT NULL AND DATALENGTH([UsernameLookupKey]) > 0"
+            + " AND ([EmailLookupKey] IS NULL OR DATALENGTH([EmailLookupKey]) > 0))"));
+
+        e.Property(x => x.RecoveryEmail).HasMaxLength(255);
+
+        e.ToTable(t => t.HasCheckConstraint(
+            "CK_UserSecurityState_ContactDelivery",
+            "[ContactRevision] >= 1 AND [DeliveryCount] >= 0 AND [RecoveryEmailProvenance] BETWEEN 0 AND 4"));
     }
 }

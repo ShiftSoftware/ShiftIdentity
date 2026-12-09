@@ -6,7 +6,6 @@
 @inject ODataQuery odataQuery
 @inject IDialogService DialogService
 @inject ShiftIdentityLocalizer Loc
-@inject ShiftIdentityDashboardBlazorOptions DashboardOptions
 @inject ITypeAuthService TypeAuthService
 @inject IServiceProvider Services
 
@@ -165,9 +164,9 @@ else
                     }
                 </section>
 
-                @* Device sign-in exists only with the staged authority. Off by default; an account made for a device gets it.
+                @* Device sign-in is off by default; an account made for a device gets it.
                    An account that signs in only with Microsoft never gets it; one that already has it can still turn it off. *@
-                @if (DashboardOptions.StagedAuthority && (!MicrosoftOnly(context.Item) || context.Item.AllowDeviceSignIn))
+                @if (!MicrosoftOnly(context.Item) || context.Item.AllowDeviceSignIn)
                 {
                     <section class="user-security-group" aria-label="@Loc["Device sign-in"]" data-testid="user-security-device">
                         <div class="user-security-group-heading">
@@ -213,7 +212,7 @@ else
                                 @Loc["This user cannot sign in until they recover their authenticator app with a recovery code from an administrator."]
                             </MudText>
                         }
-                        else if (DashboardOptions.StagedAuthority && context.Item.AllowDeviceSignIn)
+                        else if (context.Item.AllowDeviceSignIn)
                         {
                             <MudText Typo="Typo.caption" Class="mud-text-secondary" data-testid="user-authenticator-device-note">
                                 @Loc["Not asked for while device sign-in is allowed."]
@@ -237,12 +236,12 @@ else
                     </section>
                 }
 
-                @if (DashboardOptions.StagedAuthority && context.Mode == FormModes.View && !string.IsNullOrEmpty(context.Item.ID))
+                @if (context.Mode == FormModes.View && !string.IsNullOrEmpty(context.Item.ID))
                 {
                     <ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Pages.UserManager.ProviderLinksPanel UserKey="@context.Item.ID" />
                 }
 
-                @if (DashboardOptions.StagedAuthority && context.Mode == FormModes.View && !string.IsNullOrEmpty(context.Item.ID))
+                @if (context.Mode == FormModes.View && !string.IsNullOrEmpty(context.Item.ID))
                 {
                     <section class="user-security-group user-security-email" aria-label="@Loc["Email actions"]" data-testid="user-security-email">
                         <MudText Typo="Typo.subtitle2" Class="mb-3">@Loc["Email actions"]</MudText>
@@ -393,15 +392,14 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (DashboardOptions.StagedAuthority)
-            signInProviders = await new ShiftSoftware.ShiftIdentity.Blazor.Services.AuthenticationFlow(
-                Services.GetRequiredService<ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Services.StagedAuthorityHttpClient>(),
-                Services.GetRequiredService<ShiftSoftware.ShiftIdentity.Blazor.IdentitySession>()).ReadProvidersAsync();
+        signInProviders = await new ShiftSoftware.ShiftIdentity.Blazor.Services.AuthenticationFlow(
+            Services.GetRequiredService<ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Services.StagedAuthorityHttpClient>(),
+            Services.GetRequiredService<ShiftSoftware.ShiftIdentity.Blazor.IdentitySession>()).ReadProvidersAsync();
         if (AuthenticationStateTask is null) return;
         var user = (await AuthenticationStateTask).User;
         operatorKey = user.FindFirst("sub")?.Value ?? user.FindFirst("nameid")?.Value
             ?? user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-        if (DashboardOptions.StagedAuthority && TypeAuthService.CanAccess(ShiftIdentityActions.ManageMfaRecovery))
+        if (TypeAuthService.CanAccess(ShiftIdentityActions.ManageMfaRecovery))
             mfaMandatory = await ReadMfaMandatoryAsync();
     }
 
@@ -419,7 +417,7 @@ else
 
     // Issuing a recovery code is an identity authority action with its own permission, separate from Users write.
     private bool CanRecoverAuthenticator(FormModes mode) =>
-        DashboardOptions.StagedAuthority && mode == FormModes.View && !string.IsNullOrEmpty(Key?.ToString()) &&
+        mode == FormModes.View && !string.IsNullOrEmpty(Key?.ToString()) &&
         !string.Equals(operatorKey, Key?.ToString(), StringComparison.Ordinal) &&
         TypeAuthService.CanAccess(ShiftIdentityActions.ManageMfaRecovery);
 

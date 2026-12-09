@@ -15,6 +15,14 @@ namespace ShiftSoftware.ShiftIdentity.Data.Authentication;
 /// </summary>
 public sealed partial class SqlIdentitySecurityStore(ShiftIdentityDbContext db) : IIdentitySecurityStore
 {
+    /// <summary>Where the request limits read the time: the system clock, unless a test sets its own.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    private AuthThrottle Throttle => new(db)
+    {
+        Clock = Clock,
+    };
+
     /// <summary>True when this store works on the given context instance. The legacy writers must share one context.</summary>
     public bool Shares(DbContext context) => ReferenceEquals(db, context);
 
@@ -255,7 +263,7 @@ public sealed partial class SqlIdentitySecurityStore(ShiftIdentityDbContext db) 
             .OrderBy(x => x.CompletedAt).Select(x => x.ID).Take(100).ToListAsync(ct);
         if (tombstones.Count > 0) await db.Set<AuthenticationOperation>().Where(x => tombstones.Contains(x.ID)).ExecuteDeleteAsync(ct);
         // 100 at a time; a bucket a request restarted after the selection keeps its refreshed window.
-        await AuthThrottle.DeleteOlderThanAsync(db, retentionCutoff, ct, batchSize: 100);
+        await Throttle.DeleteOlderThanAsync(retentionCutoff, ct, batchSize: 100);
         return count;
     }
 }

@@ -1,4 +1,4 @@
-import type { AuthenticationRefused, ShiftEntityResponse, TokenDTO } from './generated/identity.ts';
+import type { AuthenticationRefused, TokenDTO } from './generated/identity.ts';
 import {
   AuthenticationFailure, AuthenticationOperationPurpose, AuthenticationStep, DeviceAuthorizationState,
   PasswordPolicyFailure
@@ -24,8 +24,8 @@ export const deviceStateName = (state: unknown): string => enumName(DeviceAuthor
 
 export function refused(reason: string, body: unknown): Refused {
   const result: Refused = { kind: 'refused', reason };
-  const answer = body as Partial<AuthenticationRefused & ShiftEntityResponse<unknown>> | null;
-  const message = answer?.error ?? answer?.message?.body;
+  const answer = body as Partial<AuthenticationRefused> | null;
+  const message = answer?.error;
   if (typeof message === 'string' && message) result.serverMessage = message;
   const passwordFailure = answer?.passwordFailure;
   if (passwordFailure !== undefined && passwordFailure !== null) result.passwordFailure = enumName(PasswordPolicyFailure, passwordFailure);
@@ -37,7 +37,7 @@ function isV2AccessToken(token: string, lifetime: number): boolean {
   return lifetime <= 900 && claims?.shift_schema === '2' && claims?.shift_purpose === 'access';
 }
 
-export function sessionFromToken(token: unknown, receivedAt: number, source: Session['source']): Session | null {
+export function sessionFromToken(token: unknown, receivedAt: number): Session | null {
   const dto = token as Partial<TokenDTO> | null | undefined;
   const accessToken = dto?.token;
   const refreshToken = dto?.refreshToken;
@@ -47,13 +47,13 @@ export function sessionFromToken(token: unknown, receivedAt: number, source: Ses
   if (typeof accessToken !== 'string' || !accessToken || typeof refreshToken !== 'string' || !refreshToken) return null;
   if (typeof accessLifetime !== 'number' || accessLifetime <= 0) return null;
   if (flow !== undefined && flow !== null && flow !== 0 && String(flow).toLowerCase() !== 'none') return null;
-  if (source === 'v2' && !isV2AccessToken(accessToken, accessLifetime)) return null;
+  if (!isV2AccessToken(accessToken, accessLifetime)) return null;
   return {
     accessToken,
     accessExpiresAt: receivedAt + accessLifetime * 1000,
     refreshToken,
     refreshExpiresAt: typeof refreshLifetime === 'number' ? receivedAt + refreshLifetime * 1000 : null,
     userData: dto?.userData ?? null,
-    source
+    source: 'v2'
   };
 }

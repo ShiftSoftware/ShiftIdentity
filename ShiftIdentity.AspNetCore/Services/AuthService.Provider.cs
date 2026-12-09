@@ -251,7 +251,7 @@ public partial class AuthService
         if (refusal is not null) return refusal;
         var links = await services.Store.ReadProviderLinksAsync(target, ct);
         return new ProviderLinksRead(links.Where(x => emailKey is not null && x.EmailLookupKey == emailKey)
-            .Select(x => new ProviderLinkView((SignInProvider)x.Provider, x.Email, x.PersonalAccount, x.CreatedAt, x.LastUsedAt))
+            .Select(x => new ProviderLinkView((SignInProvider)x.Provider, x.Email ?? "", x.PersonalAccount, x.CreatedAt, x.LastUsedAt))
             .ToList());
     });
 

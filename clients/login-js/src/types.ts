@@ -6,6 +6,8 @@ export interface Session {
   refreshToken: string;
   refreshExpiresAt: number | null;
   userData: unknown;
+  // 'app': a page-flow session that an earlier version of Login JS stored, or a token of the old format that
+  // tokenDtoStore read. It renews at v2/refresh like any other session, and the renewal gives a 'v2' session.
   source: 'v2' | 'app';
 }
 

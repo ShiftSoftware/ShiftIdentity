@@ -28,7 +28,7 @@ internal static partial class AccountSecurityService
             var purpose = verification ? AuthenticationOperationPurpose.EmailVerify : AuthenticationOperationPurpose.PasswordResetEmail;
             // A refused request is audited once per address and window, in the limit's own transaction. The row names no
             // user, identifier or address.
-            if (!await services.Store.ConsumeIngressAsync(digest, services.Clock.GetUtcNow(),
+            if (!await services.Store.ConsumeIngressAsync(digest,
                 services.DeliveryLimits.PublicPerIpPer15Minutes, TimeSpan.FromMinutes(15), ct,
                 refusalAudit: SecurityLinkAudit(purpose, "IngressLimited"))) return new SecurityDeliveryRequested();
             var lookup = await services.Store.ResolveSecurityEmailAsync(request.Identifier, ct);

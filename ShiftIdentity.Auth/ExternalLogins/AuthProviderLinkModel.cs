@@ -20,6 +20,14 @@ public sealed class AuthProviderLinkTable
     public string CheckConstraint { get; init; } = "CK_AuthProviderLink";
 
     /// <summary>
+    /// True: every link is tied to the account's email (<see cref="AuthProviderLink.HoldsFor(long, string?)"/>), and the
+    /// check refuses a link without an email lookup key. False, for a host whose accounts may have no email: a link holds
+    /// for its account alone (<see cref="AuthProviderLink.HoldsFor(long)"/>) and the email columns may be null; the check
+    /// still refuses an empty lookup key, so a link without an email has one spelling.
+    /// </summary>
+    public bool RequireEmail { get; init; } = true;
+
+    /// <summary>
     /// True when the context runs on SQL Server: the check constraint and binary collations on the identifiers.
     /// Otherwise neither, and the times are stored as UTC ticks so they sort by instant on any database.
     /// </summary>
@@ -48,9 +56,7 @@ public static class AuthProviderLinkModel
         {
             if (table.ForSqlServer)
             {
-                e.ToTable(table.Name, table.Schema, t => t.HasCheckConstraint(
-                    table.CheckConstraint,
-                    "[Provider] IN (1, 2) AND DATALENGTH([TenantID]) > 0 AND DATALENGTH([ObjectID]) > 0 AND DATALENGTH([EmailLookupKey]) > 0"));
+                e.ToTable(table.Name, table.Schema, t => t.HasCheckConstraint(table.CheckConstraint, CheckOf(table)));
             }
             else
             {
@@ -68,7 +74,13 @@ public static class AuthProviderLinkModel
             var tenant = e.Property(x => x.TenantID).HasMaxLength(64);
             var subject = e.Property(x => x.ObjectID).HasMaxLength(255);
             var emailKey = e.Property(x => x.EmailLookupKey).HasMaxLength(255);
-            e.Property(x => x.Email).HasMaxLength(255);
+            var email = e.Property(x => x.Email).HasMaxLength(255);
+
+            if (table.RequireEmail)
+            {
+                emailKey.IsRequired();
+                email.IsRequired();
+            }
 
             if (table.ForSqlServer)
             {
@@ -89,5 +101,15 @@ public static class AuthProviderLinkModel
         });
 
         return builder;
+    }
+
+    // ShiftIdentity's table, with the defaults, keeps the exact check it has always had.
+    private static string CheckOf(AuthProviderLinkTable table)
+    {
+        const string check = "[Provider] IN (1, 2) AND DATALENGTH([TenantID]) > 0 AND DATALENGTH([ObjectID]) > 0";
+
+        return table.RequireEmail
+            ? check + " AND DATALENGTH([EmailLookupKey]) > 0"
+            : check + " AND ([EmailLookupKey] IS NULL OR DATALENGTH([EmailLookupKey]) > 0)";
     }
 }

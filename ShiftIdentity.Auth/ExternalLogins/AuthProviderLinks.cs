@@ -55,7 +55,7 @@ public static class AuthProviderLinks
 
     /// <summary>
     /// Every link of an account, oldest first, not tracked. Stale links (made for an email the account no longer has)
-    /// are included: filter with <see cref="AuthProviderLink.HoldsFor"/> to list only those that sign in.
+    /// are included: filter with <see cref="AuthProviderLink.HoldsFor(long, string?)"/> to list only those that sign in.
     /// </summary>
     public static async Task<IReadOnlyList<AuthProviderLink>> ListAsync(DbContext db, long accountID, CancellationToken cancellationToken)
     {

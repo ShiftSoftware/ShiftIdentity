@@ -1,8 +1,6 @@
 using System.Data;
 using System.Data.Common;
-using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata;
 using ShiftSoftware.ShiftIdentity.Auth.Data;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Throttling;
@@ -11,7 +9,7 @@ namespace ShiftSoftware.ShiftIdentity.Auth.Throttling;
 /// Request budgets in fixed windows, kept in the host's database (<see cref="AuthThrottleModel.ConfigureAuthThrottle"/>)
 /// so every instance of the host counts against the same budget.
 /// </summary>
-public static class AuthThrottle
+public sealed class AuthThrottle
 {
     /// <summary>The longest key a bucket takes: the length of an <see cref="AuthThrottleKeys"/> digest.</summary>
     public const int MaxKeyLength = 64;
@@ -20,26 +18,42 @@ public static class AuthThrottle
     // newer version running side by side during a deployment still take the same lock for a bucket.
     private const string LockPrefix = "IdentityIngress:";
 
+    private readonly DbContext db;
+
+    /// <param name="db">The host's context, whose model has the throttle table.</param>
+    public AuthThrottle(DbContext db)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+
+        this.db = db;
+    }
+
     /// <summary>
-    /// Counts one request against the budget of <paramref name="key"/>: <paramref name="limit"/> requests in each
+    /// Where the time comes from: the system clock, unless a test sets its own or ShiftIdentity's store passes on its clock.
+    /// </summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    /// <summary>
+    /// Counts one request, now, against the budget of <paramref name="key"/>: <paramref name="limit"/> requests in each
     /// <paramref name="window"/>, the window starting at the first request after the previous one ended.
     /// </summary>
-    /// <param name="db">The host's context. It must have no pending changes and no open transaction: the count is saved in
-    /// a transaction of its own, so it holds whatever the request does next. Nothing the call tracks stays tracked.</param>
+    /// <remarks>
+    /// The context must have no pending changes and no open transaction: the count is saved in a transaction of its own,
+    /// so it holds whatever the request does next. Nothing the call tracks stays tracked.
+    /// </remarks>
     /// <param name="key">The bucket's key, from <see cref="AuthThrottleKeys"/>.</param>
-    /// <param name="now">The time of the request.</param>
     /// <param name="limit">The requests the budget allows in one window.</param>
     /// <param name="window">How long a window lasts.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <param name="onFirstRefusal">Called once per window, at the first refusal, to add a row of the host's (an audit
-    /// event) to <paramref name="db"/>; it is saved in the same transaction. The count then goes one past the limit, so
-    /// later refusals in that window write nothing and a flood adds one row per window, not one per request.</param>
+    /// event) to the context; it is saved in the same transaction. The count then goes one past the limit, so later
+    /// refusals in that window write nothing and a flood adds one row per window, not one per request.</param>
     /// <returns>True when the request is within the budget and was counted.</returns>
     /// <exception cref="AuthThrottleUnavailableException">The database could not be read or written.</exception>
-    public static async Task<bool> ConsumeAsync(DbContext db, string key, DateTimeOffset now, int limit, TimeSpan window,
-        CancellationToken cancellationToken, Action<DbContext>? onFirstRefusal = null)
+    public async Task<bool> ConsumeAsync(string key, int limit, TimeSpan window, CancellationToken cancellationToken,
+        Action<DbContext>? onFirstRefusal = null)
     {
-        Check(db, key, limit, window);
+        Check(key, limit, window);
 
         if (db.ChangeTracker.HasChanges())
             throw new InvalidOperationException("The throttle saves its count on its own: call it on a context with no pending changes.");
@@ -47,18 +61,15 @@ public static class AuthThrottle
         if (db.Database.CurrentTransaction is not null)
             throw new InvalidOperationException("The throttle saves its count in a transaction of its own: call it outside a transaction.");
 
-        var tracked = db.ChangeTracker.Entries().Select(x => x.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
+        var now = Clock.GetUtcNow();
+        var tracked = AuthDatabase.Tracked(db);
 
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
 
-            // Serialise creation as well as increments, across instances. sp_getapplock is SQL Server's; elsewhere the
-            // row version refuses a lost update and the primary key a second create.
-            if (AuthDatabase.IsSqlServer(db))
-                await db.Database.ExecuteSqlAsync(
-                    $"DECLARE @r int; EXEC @r = sys.sp_getapplock @Resource={LockPrefix + key}, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000; IF @r < 0 THROW 51000, 'Throttle lock unavailable.', 1;",
-                    cancellationToken);
+            // Serialise creation as well as increments, across instances.
+            await AuthDatabase.LockAsync(db, LockPrefix + key, cancellationToken);
 
             var buckets = db.Set<AuthThrottleBucket>();
             var bucket = await buckets.SingleOrDefaultAsync(x => x.Key == key, cancellationToken);
@@ -94,7 +105,7 @@ public static class AuthThrottle
                 onFirstRefusal(db);
             }
 
-            SetRowVersion(db, bucket);
+            AuthDatabase.SetRowVersion(db, bucket, nameof(AuthThrottleBucket.RowVersion));
 
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -107,8 +118,7 @@ public static class AuthThrottle
         }
         finally
         {
-            foreach (var entry in db.ChangeTracker.Entries().Where(x => !tracked.Contains(x.Entity)).ToArray())
-                entry.State = EntityState.Detached;
+            AuthDatabase.DetachNew(db, tracked);
         }
     }
 
@@ -117,10 +127,11 @@ public static class AuthThrottle
     /// can check a failure budget before it tries and count only a failure.
     /// </summary>
     /// <exception cref="AuthThrottleUnavailableException">The database could not be read.</exception>
-    public static async Task<bool> ExhaustedAsync(DbContext db, string key, DateTimeOffset now, int limit, TimeSpan window,
-        CancellationToken cancellationToken)
+    public async Task<bool> ExhaustedAsync(string key, int limit, TimeSpan window, CancellationToken cancellationToken)
     {
-        Check(db, key, limit, window);
+        Check(key, limit, window);
+
+        var now = Clock.GetUtcNow();
 
         try
         {
@@ -144,9 +155,8 @@ public static class AuthThrottle
     /// first, and returns how many it deleted. A bucket whose window a request restarted meanwhile is kept. Pass a
     /// cutoff older than the longest window in use.
     /// </summary>
-    public static async Task<int> DeleteOlderThanAsync(DbContext db, DateTimeOffset cutoff, CancellationToken cancellationToken, int batchSize = 100)
+    public async Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken cancellationToken, int batchSize = 100)
     {
-        ArgumentNullException.ThrowIfNull(db);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
 
         var buckets = db.Set<AuthThrottleBucket>();
@@ -166,9 +176,8 @@ public static class AuthThrottle
             .ExecuteDeleteAsync(cancellationToken);
     }
 
-    private static void Check(DbContext db, string key, int limit, TimeSpan window)
+    private static void Check(string key, int limit, TimeSpan window)
     {
-        ArgumentNullException.ThrowIfNull(db);
         ArgumentException.ThrowIfNullOrEmpty(key);
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
 
@@ -177,16 +186,5 @@ public static class AuthThrottle
 
         if (window <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(window), "The window must be longer than zero.");
-    }
-
-    // Off SQL Server the row version is not generated by the database (ConfigureAuthThrottle, or the host's own
-    // adaptation of the model): a new value on every write is what lets a concurrent writer's save fail.
-    private static void SetRowVersion(DbContext db, AuthThrottleBucket bucket)
-    {
-        var entry = db.Entry(bucket);
-        var property = entry.Metadata.FindProperty(nameof(AuthThrottleBucket.RowVersion));
-
-        if (property is { ValueGenerated: ValueGenerated.Never } && entry.State is EntityState.Added or EntityState.Modified)
-            bucket.RowVersion = RandomNumberGenerator.GetBytes(8);
     }
 }

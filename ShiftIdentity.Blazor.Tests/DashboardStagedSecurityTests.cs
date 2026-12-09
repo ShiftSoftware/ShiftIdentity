@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
 using Bunit;
@@ -17,6 +18,7 @@ using ShiftSoftware.ShiftIdentity.Core.DTOs;
 using ShiftSoftware.ShiftIdentity.Core.DTOs.User;
 using ShiftSoftware.ShiftIdentity.Core.Enums;
 using ShiftSoftware.ShiftIdentity.Core.Localization;
+using ShiftSoftware.ShiftIdentity.Dashboard.Blazor;
 using ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Extensions;
 using ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Pages.UserManager;
 using ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Services;
@@ -27,8 +29,8 @@ using Xunit;
 namespace ShiftIdentity.Blazor.Tests;
 
 /// <summary>
-/// The production dashboard's account screens under the staged-authority switch: an ordinary session changes its
-/// password and manages its authenticator through the staged flows, a forced step token from the deployed login
+/// The production dashboard's account screens, which always use the staged (v2) flows: an ordinary session changes its
+/// password and manages its authenticator through those flows, a forced step token from the deployed login
 /// keeps the deployed route, and the profile names the authenticator action from the authoritative state. The
 /// real components render against a scripted transport; the browser session is written only by a completed flow.
 /// </summary>
@@ -51,7 +53,7 @@ public sealed class DashboardStagedSecurityTests
                 _ => new AuthenticationRefused(AuthenticationFailure.InvalidRequest)
             })
         };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var cut = context.Render<ChangePasswordForm>();
         cut.WaitForAssertion(() => Assert.Contains("Confirm your current password", cut.Markup));
         var begin = Assert.Single(transport.Requests);
@@ -85,7 +87,7 @@ public sealed class DashboardStagedSecurityTests
             Staged = (route, _) => Task.FromResult<AuthOutcome>(route == "password-change" ? Pending(AuthenticationStep.Password, "first")
                 : route == "operations/cancel" ? new OperationCancelled() : new AuthenticationRefused(AuthenticationFailure.InvalidRequest))
         };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var cut = context.Render<ChangePasswordForm>();
         cut.WaitForAssertion(() => Assert.Contains("Confirm your current password", cut.Markup));
         // The profile's change owns its box, whose close button cancels the operation.
@@ -113,7 +115,7 @@ public sealed class DashboardStagedSecurityTests
             "mfa/confirm" => new MfaChanged(AuthenticationFlowTests.Session()),
             _ => new AuthenticationRefused(AuthenticationFailure.InvalidRequest)
         });
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var cut = context.Render<TotpEnrollmentForm>();
         cut.WaitForAssertion(() => Assert.Contains(enrolled ? "Replace your authenticator" : "Set up your authenticator", cut.Find("[data-testid=security-dialog-caption]").TextContent));
         Assert.Equal(("GET", "/api/identity/v2/mfa", "Bearer", current.Token), (transport.Requests[0].Method, transport.Requests[0].Path, transport.Requests[0].Scheme, transport.Requests[0].Credential));
@@ -148,7 +150,7 @@ public sealed class DashboardStagedSecurityTests
         var store = new RecordingStore();
         await store.Session.StoreTokenAsync(AuthenticationFlowTests.Session().Session);
         var transport = new DashboardTransport { Status = new AuthenticatorStatus(true, false, MicrosoftOnly: true) };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var cut = context.Render<UserDataForm>();
         cut.WaitForElement("[data-testid=profile-microsoft-only]");
         Assert.Contains("signs in with Microsoft through your organization", cut.Find("[data-testid=profile-microsoft-only]").TextContent);
@@ -166,7 +168,7 @@ public sealed class DashboardStagedSecurityTests
         var store = new RecordingStore();
         await store.Session.StoreTokenAsync(AuthenticationFlowTests.Session().Session);
         var transport = new DashboardTransport { Status = new AuthenticatorStatus(true, false, MicrosoftOnly: microsoftOnly) };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         context.Services.GetRequiredService<ShiftSoftware.ShiftIdentity.Dashboard.Blazor.ShiftIdentityDashboardBlazorOptions>().ProfileHelpGuideUrl = guide;
         var cut = context.Render<UserDataForm>();
         cut.WaitForElement(microsoftOnly ? "[data-testid=profile-microsoft-only]" : "[data-testid=profile-change-password]");
@@ -198,7 +200,7 @@ public sealed class DashboardStagedSecurityTests
                 _ => new AuthenticationRefused(AuthenticationFailure.InvalidRequest)
             })
         };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var dialogs = context.Render<MudBlazor.MudDialogProvider>();
         var cut = context.Render<UserDataForm>();
         cut.WaitForElement("[data-testid=profile-change-password]").Click();
@@ -237,7 +239,7 @@ public sealed class DashboardStagedSecurityTests
                 ? Pending(AuthenticationStep.Password, "proof-handle", AuthenticationOperationPurpose.MfaEnrollment)
                 : route == "operations/cancel" ? new OperationCancelled() : new AuthenticationRefused(AuthenticationFailure.InvalidRequest))
         };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var dialogs = context.Render<MudBlazor.MudDialogProvider>();
         var cut = context.Render<UserDataForm>();
         cut.WaitForElement("[data-testid=profile-authenticator]").Click();
@@ -273,7 +275,7 @@ public sealed class DashboardStagedSecurityTests
                 _ => new AuthenticationRefused(AuthenticationFailure.InvalidProof)
             })
         };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var exit = context.JSInterop.SetupModule("./_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth-feedback.js")
             .SetupVoid("waitForClose", _ => true);
         var dialogs = context.Render<MudBlazor.MudDialogProvider>();
@@ -339,7 +341,7 @@ public sealed class DashboardStagedSecurityTests
                 _ => new AuthenticationRefused(AuthenticationFailure.InvalidProof)
             })
         };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var module = context.JSInterop.SetupModule("./_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth-feedback.js");
         var close = module.SetupVoid("waitForClose", _ => true); close.SetVoidResult();
         var focus = module.SetupVoid("focusInvalid", _ => true); focus.SetVoidResult();
@@ -374,7 +376,7 @@ public sealed class DashboardStagedSecurityTests
         var store = new RecordingStore();
         await store.Session.StoreTokenAsync(AuthenticationFlowTests.Session().Session);
         var transport = new DashboardTransport { Staged = (_, _) => Task.FromResult<AuthOutcome>(new SecurityDeliveryRequested()) };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var close = context.JSInterop.SetupModule("./_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth-feedback.js").SetupVoid("waitForClose", _ => true);
         var cut = context.Render<SecurityEmailAdminActions>(p => p.Add(x => x.UserKey, "encoded-target"));
         const string shown = ".auth-feedback-slot[data-open=true] [data-testid=security-email-admin-result]";
@@ -399,7 +401,7 @@ public sealed class DashboardStagedSecurityTests
         var store = new RecordingStore();
         await store.Session.StoreTokenAsync(AuthenticationFlowTests.Session().Session);
         var transport = new DashboardTransport { Status = new AuthenticatorStatus(false, true) };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var cut = context.Render<TotpEnrollmentForm>();
         cut.WaitForAssertion(() => Assert.Contains("Authenticator recovery is required", cut.Find("[data-testid=restricted-step]").TextContent));
         Assert.Single(transport.Requests);
@@ -413,7 +415,6 @@ public sealed class DashboardStagedSecurityTests
     [InlineData("enrolled", "Replace authenticator", true)]
     [InlineData("mandatory", "Replace authenticator", false)]
     [InlineData("recovery", null, false)]
-    [InlineData("unstaged", "Enroll Two Factor", false)]
     public async Task Profile_names_the_authenticator_action_from_the_staged_status(string scenario, string? label, bool optOut)
     {
         var store = new RecordingStore();
@@ -422,7 +423,7 @@ public sealed class DashboardStagedSecurityTests
         {
             Status = new AuthenticatorStatus(scenario is "enrolled" or "mandatory", scenario == "recovery", Mandatory: scenario == "mandatory")
         };
-        await using var context = Context(transport, store.Session, staged: scenario != "unstaged");
+        await using var context = Context(transport, store.Session);
         var cut = context.Render<UserDataForm>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid=profile-change-password]")));
         if (label is null)
@@ -431,7 +432,7 @@ public sealed class DashboardStagedSecurityTests
             Assert.Empty(cut.FindAll("[data-testid=profile-authenticator]"));
         }
         else cut.WaitForAssertion(() => Assert.Contains(label, cut.Find("[data-testid=profile-authenticator]").TextContent));
-        Assert.Equal(scenario != "unstaged", transport.Requests.Any(x => x.Path == "/api/identity/v2/mfa"));
+        Assert.Contains(transport.Requests, x => x.Path == "/api/identity/v2/mfa");
         // Where MFA is optional, an enrolled user can also opt out of it.
         Assert.Equal(optOut, cut.FindAll("[data-testid=profile-mfa-opt-out]").Count == 1);
         Assert.Single(store.Writes);
@@ -450,7 +451,7 @@ public sealed class DashboardStagedSecurityTests
             Staged = (route, _) => Task.FromResult<AuthOutcome>(route == "mfa/turn-off" ? new MfaChanged(fresh)
                 : new AuthenticationRefused(AuthenticationFailure.InvalidRequest))
         };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var dialogs = context.Render<MudBlazor.MudDialogProvider>();
         var cut = context.Render<UserDataForm>();
         cut.WaitForElement("[data-testid=profile-mfa-opt-out]").Click();
@@ -490,7 +491,7 @@ public sealed class DashboardStagedSecurityTests
             Status = new AuthenticatorStatus(true, false),
             Staged = (_, _) => Task.FromResult<AuthOutcome>(new AuthenticationRefused(refusal))
         };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var dialogs = context.Render<MudBlazor.MudDialogProvider>();
         var cut = context.Render<UserDataForm>();
         cut.WaitForElement("[data-testid=profile-mfa-opt-out]").Click();
@@ -543,47 +544,45 @@ public sealed class DashboardStagedSecurityTests
     public void The_staged_client_addresses_the_identity_api_root(string configured, string root) =>
         Assert.Equal(new Uri(root), StagedAuthorityHttpClient.ApiRootOf(configured));
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Registration_adds_the_staged_flow_only_when_the_switch_is_on(bool staged)
+    [Fact]
+    public void Registration_always_adds_the_staged_flow()
     {
         var services = new ServiceCollection();
         services.AddSingleton(new RecordingStore().Session);
         services.AddSingleton(new ShiftIdentityBlazorOptions("synthetic-app", "https://identity.invalid/api/", "https://identity.invalid/", false));
-        services.AddShiftIdentityDashboardBlazor(o => o.StagedAuthority = staged);
+        services.AddShiftIdentityDashboardBlazor(_ => { });
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
-        if (!staged)
-        {
-            Assert.Null(scope.ServiceProvider.GetService<AuthenticationFlow>());
-            Assert.Null(scope.ServiceProvider.GetService<StagedAuthorityHttpClient>());
-            return;
-        }
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<AuthenticationFlow>());
         Assert.Equal(new Uri("https://identity.invalid/"), scope.ServiceProvider.GetRequiredService<StagedAuthorityHttpClient>().BaseAddress);
         Assert.Same(scope.ServiceProvider.GetRequiredService<AuthenticationFlow>(), scope.ServiceProvider.GetRequiredService<AuthenticationFlow>());
     }
 
+    // A host that still sets the old switch does not build. The message tells the developer what to delete.
+    [Fact]
+    public void The_old_switch_stops_the_build_with_the_upgrade_message()
+    {
+        var property = typeof(ShiftIdentityDashboardBlazorOptions).GetProperty("StagedAuthority");
+        var obsolete = property?.GetCustomAttribute<ObsoleteAttribute>();
+
+        Assert.NotNull(obsolete);
+        Assert.True(obsolete.IsError);
+        Assert.Equal("v2 is always on. Delete this line and the `ShiftIdentityAuthority` setting.", obsolete.Message);
+    }
+
     // ── fixtures ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Reset_return_keeps_explicit_login_visible_under_the_dashboard_switch_only(bool staged)
+    [Fact]
+    public async Task Reset_return_keeps_explicit_login_visible()
     {
         var store = new RecordingStore();
         await store.Session.StoreTokenAsync(AuthenticationFlowTests.Session().Session);
-        await using var context = Context(new DashboardTransport(), store.Session, staged);
+        await using var context = Context(new DashboardTransport(), store.Session);
         var nav = context.Services.GetRequiredService<NavigationManager>(); nav.NavigateTo(SecurityLinkNavigation.LoginAfterReset);
         var cut = context.Render<Microsoft.AspNetCore.Components.Authorization.CascadingAuthenticationState>(p => p
             .AddChildContent<ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Pages.Auth.LoginForm>());
-        if (staged)
-        {
-            cut.WaitForAssertion(() => Assert.Contains("Password reset. Sign in with your new password.", cut.Markup));
-            Assert.EndsWith(SecurityLinkNavigation.LoginAfterReset, nav.Uri);
-        }
-        else cut.WaitForAssertion(() => Assert.Equal("http://localhost/", nav.Uri));
+        cut.WaitForAssertion(() => Assert.Contains("Password reset. Sign in with your new password.", cut.Markup));
+        Assert.EndsWith(SecurityLinkNavigation.LoginAfterReset, nav.Uri);
         Assert.Single(store.Writes);
     }
 
@@ -595,7 +594,7 @@ public sealed class DashboardStagedSecurityTests
         var store = new RecordingStore();
         await store.Session.StoreTokenAsync(AuthenticationFlowTests.Session().Session);
         var transport = new DashboardTransport { Staged = (_, _) => Task.FromResult<AuthOutcome>(new SecurityDeliveryRequested()) };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var cut = context.Render(builder => { builder.OpenComponent(0, verification ? typeof(SendEmailVerificationLink) : typeof(SendResetPasswordLink)); builder.CloseComponent(); });
         cut.Find("input").Input("saved-user");
         await FormSubmission.SubmitAsync(cut);
@@ -618,7 +617,7 @@ public sealed class DashboardStagedSecurityTests
         var transport = new DashboardTransport { Staged = (route, _) => Task.FromResult<AuthOutcome>(route.EndsWith("/open")
             ? new SecurityLinkOpened("protected-page", "saved@example.invalid", purpose, DateTimeOffset.UtcNow.AddMinutes(5))
             : verification ? new EmailVerificationCompleted("https://hub.example.invalid/home") : new ReturnToLogin()) };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         context.JSInterop.SetupModule("./_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/security-link.js")
             .Setup<bool>("clearFragment", _ => true).SetResult(true);
         var nav = context.Services.GetRequiredService<NavigationManager>();
@@ -647,7 +646,7 @@ public sealed class DashboardStagedSecurityTests
         var store = new RecordingStore();
         await store.Session.StoreTokenAsync(AuthenticationFlowTests.Session().Session);
         var transport = new DashboardTransport { Staged = (_, _) => Task.FromResult<AuthOutcome>(new SecurityDeliveryRequested()) };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var cut = context.Render<SecurityEmailAdminActions>(p => p.Add(x => x.UserKey, "encoded-target"));
         cut.FindAll("button")[verification ? 1 : 0].Click();
         cut.WaitForAssertion(() => Assert.Contains("check its inbox", cut.Markup));
@@ -663,7 +662,7 @@ public sealed class DashboardStagedSecurityTests
         var store = new RecordingStore();
         await store.Session.StoreTokenAsync(AuthenticationFlowTests.Session().Session);
         var transport = new DashboardTransport { EmailVerified = false, Staged = (_, _) => Task.FromResult<AuthOutcome>(new AuthenticationRefused(AuthenticationFailure.Unavailable)) };
-        await using var context = Context(transport, store.Session, staged: true);
+        await using var context = Context(transport, store.Session);
         var cut = context.Render<UserDataForm>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button").Where(x => x.TextContent.Trim() == "Send Email Verification")));
         cut.FindAll("button").Single(x => x.TextContent.Trim() == "Send Email Verification").Click();
@@ -674,7 +673,7 @@ public sealed class DashboardStagedSecurityTests
         Assert.Single(store.Writes);
     }
 
-    private static BunitContext Context(DashboardTransport transport, IdentitySession session, bool staged)
+    private static BunitContext Context(DashboardTransport transport, IdentitySession session)
     {
         var context = new BunitContext();
         // The dashboard's ordinary client and the staged flow's raw client share one scripted transport.
@@ -682,7 +681,7 @@ public sealed class DashboardStagedSecurityTests
         context.Services.AddSingleton(session);
         context.Services.AddSingleton(new StagedAuthorityHttpClient(transport) { BaseAddress = new Uri("https://identity.invalid/") });
         context.Services.AddShiftBlazor(o => o.ShiftConfiguration = c => c.BaseAddress = "https://identity.invalid/");
-        context.Services.AddShiftIdentityDashboardBlazor(o => o.StagedAuthority = staged);
+        context.Services.AddShiftIdentityDashboardBlazor(_ => { });
         context.Services.AddTransient(sp => new ShiftIdentityLocalizer(sp, typeof(ShiftSoftwareLocalization.Identity.Resource)));
         var auth = context.AddAuthorization(); auth.SetAuthorized("synthetic");
         auth.SetClaims(new Claim(TypeAuthClaimTypes.AccessTree, "{}"));

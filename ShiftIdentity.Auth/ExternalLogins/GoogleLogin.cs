@@ -127,14 +127,19 @@ public sealed class GoogleTokenClient(ProviderClient client, HttpClient http,
         return await ValidateAsync(idToken, nonce, cancellationToken);
     }
 
-    /// <summary>Validates an ID token (signature, audience, issuer, lifetime, nonce, authorized party) and reads it.</summary>
+    /// <summary>
+    /// Validates an ID token (signature, audience, issuer, lifetime, nonce, authorized party) and reads it: one this client
+    /// redeemed, or one a native app of the host got from Google itself (<see cref="ProviderClient.AppClientIds"/>), with
+    /// the nonce the host gave the app for this sign-in.
+    /// </summary>
     public async Task<ProviderIdentity?> ValidateAsync(string idToken, string nonce, CancellationToken cancellationToken)
     {
         var configuration = await metadata.GetConfigurationAsync(cancellationToken);
+        var accepted = client.AcceptedClientIds;
 
         var parameters = new TokenValidationParameters
         {
-            ValidAudience = client.ClientId,
+            ValidAudiences = accepted,
             ValidateAudience = true,
             ValidIssuers = [GoogleLogin.Issuer, GoogleLogin.ShortIssuer],
             ValidateIssuer = true,
@@ -152,10 +157,10 @@ public sealed class GoogleTokenClient(ProviderClient client, HttpClient http,
         if (!result.IsValid || !NonceMatches(result.ClaimsIdentity, nonce))
             return null;
 
-        // The party the token was issued to, when named, is this client.
+        // The party the token was issued to, when named, is this client or one of the host's apps.
         var parties = result.ClaimsIdentity.FindAll("azp").ToArray();
 
-        if (parties.Length > 1 || parties is [var party] && party.Value != client.ClientId)
+        if (parties.Length > 1 || parties is [var party] && !accepted.Contains(party.Value, StringComparer.Ordinal))
             return null;
 
         return GoogleLogin.Read(result.ClaimsIdentity);

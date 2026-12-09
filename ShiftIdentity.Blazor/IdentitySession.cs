@@ -17,7 +17,6 @@ public sealed class IdentitySession
     // session gone tells the app.
     private bool known;
     internal event Action? Changed;
-    internal bool NotifyOnAuthStateRead => !transport.NotifyChanges;
 
     internal IdentitySession(IIdentityTokenStorage storage, IdentityRenewalTransport transport)
     {
@@ -31,14 +30,26 @@ public sealed class IdentitySession
     /// <summary>Returns the stored token, renewing ordinary sessions when missing or within ten seconds of expiry.</summary>
     public async Task<TokenDTO?> GetTokenAsync()
     {
-        var token = (await ReadOrRenewAsync(false)).Token;
-        if (token is not null) known = true;
-        else if (known)
+        return (await ReadAsync()).Token;
+    }
+
+    // Like GetTokenAsync, and it also says when the Identity host gave no answer to the renewal. The session stays then,
+    // even when its access token has run out, and the app is not told that the user signed out: a later read renews it.
+    internal async Task<SessionRead> ReadAsync()
+    {
+        var read = await ReadOrRenewAsync(false);
+
+        if (read.Token is not null)
+        {
+            known = true;
+        }
+        else if (known && !read.Unavailable)
         {
             known = false;
             Notify();
         }
-        return token;
+
+        return read;
     }
 
     public async Task StoreTokenAsync(TokenDTO token)
@@ -105,6 +116,27 @@ public sealed class IdentitySession
 
     private async Task<SessionRead> ReadOrRenewAsync(bool force)
     {
+        var read = await ReadOrRenewOnceAsync(force);
+
+        // Another app or tab saved a new session while this renewal ran, and this read cannot use it: its access token has
+        // run out. Apps that share the refresh cookie do this. Renew once more from the session that is saved now.
+        if (read.Replaced)
+        {
+            read = await ReadOrRenewOnceAsync(force);
+        }
+
+        // Replaced again. The session stays, as when the renewal gets no answer, and a later read renews it. Telling the
+        // app that the user signed out would send a request with no token, and its 401 would remove the saved session.
+        if (read.Replaced)
+        {
+            read = new(null, false, Unavailable: true);
+        }
+
+        return read;
+    }
+
+    private async Task<SessionRead> ReadOrRenewOnceAsync(bool force)
+    {
         Renewal pending;
         var start = false;
         await state.WaitAsync();
@@ -148,7 +180,15 @@ public sealed class IdentitySession
                 // Snapshot both strings: another tab can change storage without using this session.
                 // Keep the gate through persistence so logout or a new login also wins during a slow write.
                 if (!pending.Matches(generation, current))
-                    read = new(transport.Readable(current), transport.Readable(current) is not null);
+                {
+                    var readable = transport.Readable(current);
+
+                    // A saved session that this read cannot use, but that has a refresh token, is renewed once more by
+                    // ReadOrRenewAsync. Without a refresh token there is nothing to renew: the session has ended.
+                    var replaced = readable is null && !string.IsNullOrWhiteSpace(current?.RefreshToken);
+
+                    read = new(readable, readable is not null, Replaced: replaced);
+                }
                 else if (result.Token is { } token)
                 {
                     generation++;
@@ -165,7 +205,12 @@ public sealed class IdentitySession
                     known = false;
                     read = new(null, false);
                 }
-                else read = new(result.KeepCurrentAccess ? transport.Readable(current) : null, false);
+                else
+                {
+                    // The session stays, and its access token is used while it lasts. When the Identity host gave no answer,
+                    // the read says so: the app is not told that the user signed out, and a later read renews the session.
+                    read = new(result.KeepCurrentAccess ? transport.Readable(current) : null, false, Unavailable: result.Unanswered);
+                }
 
                 if (ReferenceEquals(renewal, pending)) renewal = null;
             }
@@ -182,10 +227,24 @@ public sealed class IdentitySession
         }
     }
 
-    // Legacy message-handler cleanup deliberately does not redirect an in-progress page.
-    private void Notify() { if (transport.NotifyChanges) Changed?.Invoke(); }
+    /// <summary>
+    /// Tells the app that another tab or window changed the stored session: it renewed it, signed in or signed out.
+    /// This tab's own writes tell the app already.
+    /// </summary>
+    internal void NotifyChangedElsewhere()
+    {
+        Notify();
+    }
 
-    private sealed record SessionRead(TokenDTO? Token, bool Renewed);
+    private void Notify()
+    {
+        Changed?.Invoke();
+    }
+
+    // Unavailable: the session could not be renewed now, and it stays. Either the Identity host gave no answer, or
+    // other apps saved a new session during both renewals. Replaced: another app or tab saved a new session during the
+    // renewal; only ReadOrRenewAsync sees it, and it renews once more.
+    internal sealed record SessionRead(TokenDTO? Token, bool Renewed, bool Unavailable = false, bool Replaced = false);
     private sealed record Renewal(long Generation, string? AccessToken, string RefreshToken)
     {
         public TaskCompletionSource<SessionRead> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
