@@ -12,17 +12,11 @@ import { $, $$, bold, clearInvalid, clearNotices, closeLanguageMenu, formOf, inv
 export type { PageConfig };
 
 export interface AuthPagesOptions {
-  /** The branding and language file, or its settings. */
   config?: string | PageConfig;
-  /** Where the pages' markup lives. When it holds none, the default pages are drawn in it. */
   root?: ParentNode;
-  /** The app's Login JS client. With it the pages sign in to the app, not to Identity itself. */
   client?: LoginClient;
-  /** In an app: the page to open, 'login' (the default), 'device', 'requestReset' or 'requestVerification'. */
   screen?: string;
-  /** In an app: the path to go to after sign-in. */
   returnUrl?: string;
-  /** In an app: called after sign-in, instead of going to the return path. */
   onSignedIn?: (returnUrl: string) => void;
 }
 
@@ -54,10 +48,6 @@ let site: Site = { api: '' };
 
 const APP_ROUTES = ['login', 'device', 'requestReset', 'requestVerification'];
 
-/**
- * Runs the ShiftIdentity auth pages (sign-in, consent, device sign-in, reset and verify links) on the page's markup, or
- * draws the default pages in `root`. Resolves with a function that takes them down again.
- */
 export async function mountAuthPages(options: AuthPagesOptions = {}): Promise<() => void> {
   resetState();
   const controller = new AbortController();
@@ -708,7 +698,6 @@ async function startAuthCode() {
     return showResult({ tone: 'danger', title: "We couldn't sign you in.", text: NOT_COMPLETED, action: 'Go to login', onAction: () => location.assign(pagePath('Identity/login')) });
   }
   if (!state.client.getUser()) return showSignIn();
-  // A session from before this page load can be stale (its security version changed): renewing it ends it here.
   showWorking('Signing in…');
   const renewed = await state.client.getToken({ renew: true });
   if (renewed.kind === 'signInRequired') return sessionExpired();
