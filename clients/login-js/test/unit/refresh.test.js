@@ -97,17 +97,20 @@ test('signing out during a refresh drops its answer', async () => {
   assert.equal(storage.items.size, 0);
 });
 
-test('a session stored by an earlier version from the page flow renews at v2/refresh', async () => {
-  const renewedToken = jwt({ sub: '2' });
-  const { auth, identity, time, storage } = client({ [REFRESH]: [session(tokenDto({ access: renewedToken })), refused('InvalidGrant')] });
-  const appSession = { accessToken: 'a.e30.s', accessExpiresAt: time.now() + 10_000, refreshToken: 'r', refreshExpiresAt: null, userData: null, source: 'app' };
-  storage.setItem('loginjs.session', JSON.stringify(appSession));
+test('renew refreshes a token that is still fresh', async () => {
+  const renewedToken = jwt({ jti: 'renewed' });
+  const { auth, identity } = await signedIn({ [REFRESH]: [session(tokenDto({ access: renewedToken, refresh: 'refresh-2' }))] });
 
-  assert.equal((await auth.getToken()).token, renewedToken);
-  assert.deepEqual(identity.calls.map((call) => call.path), [REFRESH]);
-  assert.equal(JSON.parse(storage.getItem('loginjs.session')).source, 'v2');
-  time.advance(900_000);
-  assert.deepEqual(await auth.getToken(), { kind: 'signInRequired', reason: 'invalidGrant' });
+  assert.equal((await auth.getToken({ renew: true })).token, renewedToken);
+  assert.equal(identity.calls.filter((c) => c.path === REFRESH).length, 1);
+  assert.equal(identity.calls.at(-1).body.refreshToken, 'refresh-1');
+});
+
+test('a refused renewal of a fresh token ends the session', async () => {
+  const { auth, storage } = await signedIn({ [REFRESH]: [refused(2)] });
+
+  assert.deepEqual(await auth.getToken({ renew: true }), { kind: 'signInRequired', reason: 'invalidGrant' });
+  assert.equal(auth.getUser(), null);
   assert.equal(storage.getItem('loginjs.session'), null);
 });
 
@@ -155,7 +158,7 @@ test('a refusal that arrives after another tab signed in again keeps the new ses
   time.advance(900_000);
   const pending = auth.getToken();
   await new Promise((resolve) => setImmediate(resolve));
-  const other = { accessToken: jwt({ jti: 'other-tab' }), accessExpiresAt: time.now() + 900_000, refreshToken: 'other-tab', refreshExpiresAt: null, userData: { Username: 'kim' }, source: 'v2' };
+  const other = { accessToken: jwt({ jti: 'other-tab' }), accessExpiresAt: time.now() + 900_000, refreshToken: 'other-tab', refreshExpiresAt: null, userData: { Username: 'kim' } };
   storage.setItem('loginjs.session', JSON.stringify(other));
   release(refused(2));
 

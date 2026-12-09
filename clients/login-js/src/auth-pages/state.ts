@@ -52,6 +52,5 @@ export const state = {
   device: null as { userCode: string; clientName: string } | null,
   appCode: null as { appName: string; callbackUrl: string } | null,
   result: null as ResultScreen | null,
-  username: '',
-  signedInHere: false
+  username: ''
 };

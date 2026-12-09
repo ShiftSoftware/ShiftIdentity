@@ -22,7 +22,7 @@ test('the right password signs in and stores the session', async () => {
   assert.deepEqual(seen, [PLAIN]);
 
   const stored = JSON.parse(storage.getItem('loginjs.session'));
-  assert.equal(stored.source, 'v2');
+  assert.ok(stored.accessToken);
   assert.ok(stored.accessExpiresAt > Date.now());
 });
 

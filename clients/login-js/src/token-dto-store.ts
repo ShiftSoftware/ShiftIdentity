@@ -33,14 +33,13 @@ export function tokenDtoStore(options: TokenDtoStoreOptions = {}): SessionStore 
       if (typeof accessToken !== 'string' || !accessToken || typeof refreshToken !== 'string' || !refreshToken) return null;
       if (flow !== undefined && flow !== null && flow !== 0 && String(flow).toLowerCase() !== 'none') return null;
       const claims = tokenPayload(accessToken);
-      if (!claims || typeof claims.exp !== 'number') return null;
+      if (!claims || typeof claims.exp !== 'number' || claims.shift_schema !== '2') return null;
       return {
         accessToken,
         accessExpiresAt: claims.exp * 1000,
         refreshToken,
         refreshExpiresAt: null,
-        userData: dto?.userData ?? null,
-        source: claims.shift_schema === '2' ? 'v2' : 'app'
+        userData: dto?.userData ?? null
       };
     },
     write(session: Session): void {

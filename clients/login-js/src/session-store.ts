@@ -5,8 +5,7 @@ function isSession(value: any): value is Session {
     typeof value.accessToken === 'string' && value.accessToken !== '' &&
     typeof value.refreshToken === 'string' && value.refreshToken !== '' &&
     Number.isFinite(value.accessExpiresAt) &&
-    (value.refreshExpiresAt === null || Number.isFinite(value.refreshExpiresAt)) &&
-    (value.source === 'v2' || value.source === 'app');
+    (value.refreshExpiresAt === null || Number.isFinite(value.refreshExpiresAt));
 }
 
 export function createSessionStore(storage: KeyValueStorage, key: string) {

@@ -26,7 +26,7 @@ test('the code from Identity is exchanged for an app session, once', async () =>
   assert.equal(result.kind, 'signedIn');
   assert.equal(result.returnUrl, '/orders');
   assert.equal(result.user.username, PLAIN);
-  assert.equal(JSON.parse(storage.getItem('loginjs.session')).source, 'v2');
+  assert.ok(JSON.parse(storage.getItem('loginjs.session')).accessToken);
 
   storage.setItem('loginjs.session.redirect', verifier);
   assert.deepEqual(await auth.handleRedirect(callback), { kind: 'refused', reason: 'invalidCode' });

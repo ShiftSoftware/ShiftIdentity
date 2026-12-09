@@ -53,7 +53,6 @@ export function sessionFromToken(token: unknown, receivedAt: number): Session | 
     accessExpiresAt: receivedAt + accessLifetime * 1000,
     refreshToken,
     refreshExpiresAt: typeof refreshLifetime === 'number' ? receivedAt + refreshLifetime * 1000 : null,
-    userData: dto?.userData ?? null,
-    source: 'v2'
+    userData: dto?.userData ?? null
   };
 }

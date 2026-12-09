@@ -495,10 +495,7 @@ function stepRequired(result: any) {
 }
 
 async function signedIn() {
-  if (state.route === 'authCode') {
-    state.signedInHere = true;
-    return issueAppCode();
-  }
+  if (state.route === 'authCode') return issueAppCode();
   showWorking('Signing in…');
   location.assign(localReturnPath(state.providerReturnUrl || state.query.get('ReturnUrl')));
 }
@@ -652,7 +649,16 @@ async function startAuthCode() {
     return showResult({ tone: 'danger', title: "We couldn't sign you in.", text: NOT_COMPLETED, action: 'Go to login', onAction: () => location.assign(pagePath('Identity/login')) });
   }
   if (!state.client.getUser()) return showSignIn();
+  // A session from before this page load can be stale (its security version changed): renewing it ends it here.
+  showWorking('Signing in…');
+  const renewed = await state.client.getToken({ renew: true });
+  if (renewed.kind === 'signInRequired') return sessionExpired();
   return issueAppCode();
+}
+
+async function sessionExpired() {
+  await showSignIn();
+  notice('signIn', { text: SESSION_EXPIRED, tone: 'info', slot: 'info' });
 }
 
 async function issueAppCode() {
@@ -670,12 +676,7 @@ async function issueAppCode() {
   if (result.kind === 'temporarilyUnavailable') {
     return showResult({ tone: 'danger', title: UNREACHABLE, text: CHECK_CONNECTION, action: 'Retry', onAction: () => location.reload() });
   }
-  // A session from before this page load can be stale (its security version changed): ask for a fresh sign-in.
-  if (result.kind === 'signInRequired' || !state.signedInHere) {
-    if (result.kind !== 'signInRequired') await state.client.signOut();
-    await showSignIn();
-    return notice('signIn', { text: SESSION_EXPIRED, tone: 'info', slot: 'info' });
-  }
+  if (result.kind === 'signInRequired') return sessionExpired();
   const serverMessage = result.serverMessage;
   showResult({ tone: 'danger', title: "We couldn't sign you in.", text: serverMessage || NOT_COMPLETED, raw: !!serverMessage, action: 'Retry', onAction: () => location.reload() });
 }

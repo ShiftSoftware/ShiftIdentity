@@ -35,7 +35,7 @@ test('handleRedirect exchanges the code once and returns the return address', as
   assert.equal(result.kind, 'signedIn');
   assert.equal(result.returnUrl, '/orders');
   assert.deepEqual(identity.calls[0].body, { appId: 'demo-app', code: 'abc', codeVerifier: verifier });
-  assert.equal(JSON.parse(storage.getItem('loginjs.session')).source, 'v2');
+  assert.ok(JSON.parse(storage.getItem('loginjs.session')).accessToken);
   assert.equal(storage.getItem('loginjs.session.redirect'), null);
 });
 

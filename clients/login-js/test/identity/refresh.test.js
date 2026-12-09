@@ -27,7 +27,7 @@ test('many callers share one refresh', async () => {
 test('a refresh token Identity does not know signs the user out', async () => {
   const { storage } = liveClient();
   storage.setItem('loginjs.session', JSON.stringify({
-    accessToken: 'a.e30.s', accessExpiresAt: Date.now() - 1000, refreshToken: 'not-a-real-refresh-token', refreshExpiresAt: null, userData: { Username: 'ghost' }, source: 'v2'
+    accessToken: 'a.e30.s', accessExpiresAt: Date.now() - 1000, refreshToken: 'not-a-real-refresh-token', refreshExpiresAt: null, userData: { Username: 'ghost' }
   }));
   const fresh = liveClient({ storage }).auth;
   assert.equal(fresh.getUser().username, 'ghost');

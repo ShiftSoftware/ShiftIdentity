@@ -91,7 +91,7 @@ export function create(options: Options): LoginClient {
     createAppCode: (request) => createAppCode(context, request),
     signInWithPage: (pageOptions) => signInWithPage(context, pageOptions),
     handleRedirect: (url) => handleRedirect(context, url),
-    getToken: () => getToken(context),
+    getToken: (tokenOptions) => getToken(context, tokenOptions),
     signOut: () => signOut(context)
   };
 }

@@ -479,9 +479,11 @@ if (result.kind === 'signedIn') location.replace(result.returnUrl);</code></pre>
       </article>
 
       <article class="fn" id="getToken">
-        <div class="fn-head"><h3><b>getToken</b>()</h3><span class="kind">async</span></div>
+        <div class="fn-head"><h3><b>getToken</b>({ renew? })</h3><span class="kind">async</span></div>
         <p>Returns an access token to send to your API. Call it before each request; it refreshes when needed and never
           throws for network problems. See <a href="#flow-token">Getting a token</a>.</p>
+        <p><code>renew: true</code> refreshes even when the token is still fresh, to check that the session is still
+          good, for example on a page that a stored session reaches.</p>
         <h4>Resolves with</h4>
         <div class="outs">
           <span class="o ok">tokenAvailable</span><span><code>token</code> and <code>expiresAt</code> (ms since 1970).</span>
