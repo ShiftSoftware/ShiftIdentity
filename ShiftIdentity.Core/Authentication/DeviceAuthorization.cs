@@ -22,6 +22,7 @@ public sealed record DeviceTokenRequest(
     [property: Required, MaxLength(256)] string DeviceCode);
 
 /// <summary>Denies the code a device shows. Anyone who can see the code may deny it; the device then asks for a new one.</summary>
+[TypeScriptModel]
 public sealed record DeviceUserCodeRequest(
     [property: Required, MaxLength(64)] string UserCode);
 
@@ -29,6 +30,7 @@ public sealed record DeviceUserCodeRequest(
 /// Signs the device that shows <see cref="UserCode"/> in as the account these credentials prove. The account must allow
 /// device sign-in. The password is checked exactly as at login, and a wrong one counts against the account.
 /// </summary>
+[TypeScriptModel]
 public sealed record ApproveDeviceRequest(
     [property: Required, MaxLength(64)] string UserCode,
     [property: Required, MaxLength(255)] string Username,

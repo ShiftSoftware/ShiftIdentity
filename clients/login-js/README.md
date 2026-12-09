@@ -52,21 +52,22 @@ restyle it with CSS or use its own markup. The script finds the page's parts by 
 
 It reads the host's `identity-auth.json` (title, logo, colour, fonts, languages) and takes the Identity API from the
 host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin. Arabic, Kurdish and Russian texts are in
-`src/auth-pages/i18n/`, which `../LoginJsGenerator` builds from ShiftFrameworkLocalization each time it is built.
+`src/auth-pages/i18n/`, kept in step with the Identity resources in ShiftFrameworkLocalization.
 
 ## Generated from the server
 
 Nothing about the server's wire format is written by hand. Building `../LoginJsGenerator` writes:
 
-- `src/generated/identity.ts`: the ShiftIdentity.Core requests and answers listed in the generator's
-  `TypeScriptContract.cs` and the types they use, the enums with their numbers, the `AuthOutcome` union by its `kind`,
-  and the routes (`IdentityV2Routes`, `IdentityAuthRoutes`), read from ShiftIdentity.AspNetCore's endpoint files.
+- `src/generated/identity.ts`: every type marked `[TypeScriptModel]` and the types they use, the enums with their
+  numbers, the `AuthOutcome` union by its `kind`, and the routes (`IdentityV2Routes`, `IdentityAuthRoutes`), the
+  constants in ShiftIdentity.AspNetCore's `Endpoints/IdentityRoutes.cs` that the endpoints map.
 - `test/fixtures/wire.json`: one answer of every kind the server sends, serialized from the C# types in camelCase and in
-  PascalCase, with the status code the endpoints give it. `test/unit/wire.test.js` runs each through Login JS.
+  PascalCase, with the status code `AdmissionEndpoints.Result` gives it. `test/unit/wire.test.js` runs each through
+  Login JS.
 
-Both files are committed, and the server's code knows nothing of them. `npm test` fails when they differ from what the
-server produces, so a change to a wire type or route needs a build of the generator in the same change. When Login JS
-starts sending a new request type, add it to the list in `TypeScriptContract.cs`.
+Both files are committed. When a build changes them, it runs `npm test` here and fails when Login JS no longer fits
+them, so a change to a wire type or route needs any fix to Login JS in the same change. When Login JS starts sending a
+new request type, mark it `[TypeScriptModel]`. A new route goes in `IdentityRoutes.cs`.
 
 ## Source
 
@@ -97,7 +98,7 @@ One file per job:
 
 | Command | Runs against |
 |---|---|
-| `npm test` | Checks the generated files are current (needs the .NET 11 SDK), then `npm run test:unit`. |
+| `npm test` | `npm run test:unit`. |
 | `npm run test:unit` | Type check, then unit tests with a fake server. Node 22.18 or later runs the `.ts` sources directly. |
 | `npm run test:identity` | ShiftIdentity.DevHost from this repository, started on a throwaway database and stopped afterwards. |
 | `npm run test:browser` | The same host from real Edge, through the playground on `http://localhost:5300`, which passes Identity's paths on to the host. Builds first. |
@@ -119,7 +120,7 @@ it passes every other path to that Identity, so open it with `?identity=http://l
 
 1. Raise `version` in `package.json`, `src/index.ts` and `docs/index.html` (a unit test checks they match), merge to `master`.
 2. Tag that commit `login-js-release-<version>` (for example `login-js-release-0.2.0`) and push the tag.
-3. The pipeline checks the tag matches the version, runs `npm run test:unit` (the generator check needs the .NET 11 SDK and the sibling framework repositories, which the release agent lacks), builds, and publishes with the `NPM` service
+3. The pipeline checks the tag matches the version, runs `npm run test:unit`, builds, and publishes with the `NPM` service
    connection. npm stages the publish: nothing is released yet.
 4. On npmjs.com, a maintainer of `@shift-software/login-js` approves the staged release. Only then is the version installable.
 5. Run `npm run purge` so jsDelivr drops its cached `@latest` files. The pipeline also purges, but that runs before

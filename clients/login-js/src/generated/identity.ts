@@ -413,6 +413,12 @@ export interface UncoveredAccess {
   access: string;
 }
 
+export const IdentityAuthRoutes = {
+  refresh: "api/Auth/Refresh",
+  authCode: "api/Auth/AuthCode",
+  tokenWithAppIdOnly: "api/Auth/TokenWithAppIdOnly"
+} as const;
+
 export const IdentityV2Routes = {
   base: "api/identity/v2",
   login: "login",
@@ -462,10 +468,4 @@ export const IdentityV2Routes = {
   device: "device/{userCode}",
   deviceApprove: "device/approve",
   deviceDeny: "device/deny"
-} as const;
-
-export const IdentityAuthRoutes = {
-  refresh: "api/Auth/Refresh",
-  authCode: "api/Auth/AuthCode",
-  tokenWithAppIdOnly: "api/Auth/TokenWithAppIdOnly"
 } as const;
