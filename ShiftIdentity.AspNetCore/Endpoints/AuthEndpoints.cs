@@ -26,9 +26,14 @@ namespace Microsoft.AspNetCore.Builder;
 // controller used to be mapped by MapControllers().
 public static class ShiftIdentityAuthEndpoints
 {
-    private static IResult CompatibleTokenResult(AuthOutcome outcome, string message) => outcome is SessionIssued issued
+    internal static IResult CompatibleTokenResult(AuthOutcome outcome, string message) => outcome is SessionIssued issued
         ? Results.Ok(new ShiftEntityResponse<TokenDTO>(issued.Session))
         : Results.Json(new ShiftEntityResponse<TokenDTO> { Message = new Message { Body = message } },
+            statusCode: outcome is AuthenticationRefused { Code: AuthenticationFailure.Unavailable } ? 503 : 400);
+
+    internal static IResult AppCodeResult(AuthOutcome outcome, string message) => outcome is AppCodeIssued issued
+        ? Results.Ok(new ShiftEntityResponse<AuthCodeModel>(issued.Code))
+        : Results.Json(new ShiftEntityResponse<AuthCodeModel> { Message = new Message { Body = message } },
             statusCode: outcome is AuthenticationRefused { Code: AuthenticationFailure.Unavailable } ? 503 : 400);
 
     public static IEndpointRouteBuilder MapShiftIdentityAuthEndpoints(this IEndpointRouteBuilder app)
@@ -60,12 +65,8 @@ public static class ShiftIdentityAuthEndpoints
                 httpContext.Response.Headers["Cache-Control"] = "no-store";
                 if (AdmissionRules.ReadSignedIn(admission, httpContext.Request.Headers.Authorization) is null)
                     return Results.Unauthorized();
-                var outcome = await AuthService.CreateAppCodeAsync(admission, httpContext.Request.Headers.Authorization,
-                    generateAuthCodeDto, httpContext.RequestAborted);
-                if (outcome is AppCodeIssued issued) return Results.Ok(new ShiftEntityResponse<AuthCodeModel>(issued.Code));
-                return Results.Json(new ShiftEntityResponse<AuthCodeModel>
-                    { Message = new Message { Body = Loc["Failed to genearate auth-code"] } },
-                    statusCode: outcome is AuthenticationRefused { Code: AuthenticationFailure.Unavailable } ? 503 : 400);
+                return AppCodeResult(await AuthService.CreateAppCodeAsync(admission, httpContext.Request.Headers.Authorization,
+                    generateAuthCodeDto, httpContext.RequestAborted), Loc["Failed to genearate auth-code"]);
             }
             if (!httpContext.User!.Identity!.IsAuthenticated)
                 return Results.Unauthorized();
