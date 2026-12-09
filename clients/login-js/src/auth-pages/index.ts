@@ -1,17 +1,23 @@
 import { create } from '../index.ts';
 import { tokenDtoStore } from '../token-dto-store.ts';
-import type { Provider } from '../types.ts';
+import type { LoginClient, Provider } from '../types.ts';
+import { AUTH_PAGES_MARKUP } from './markup.ts';
 import { applyLanguage, chooseLanguage, findSite, languages, loadConfig } from './settings.ts';
 import type { Site } from './settings.ts';
-import { state } from './state.ts';
-import type { ResultScreen } from './state.ts';
+import { resetState, state } from './state.ts';
+import type { PageConfig, ResultScreen } from './state.ts';
+import { AUTH_PAGES_CSS } from './styles.ts';
 import { $, $$, bold, clearInvalid, clearNotices, closeLanguageMenu, formOf, invalid, notice, part, setText, show, t, translateStatic, working } from './ui.ts';
 
+export type { PageConfig };
+
 export interface AuthPagesOptions {
-  /** The host's branding and language file. */
-  config?: string;
-  /** Where the page markup lives. */
+  config?: string | PageConfig;
   root?: ParentNode;
+  client?: LoginClient;
+  screen?: string;
+  returnUrl?: string;
+  onSignedIn?: (returnUrl: string) => void;
 }
 
 const DEVICE_LETTERS = /^[BCDFGHJKLMNPQRSTVWXZ]{8}$/;
@@ -40,31 +46,62 @@ const NOT_COMPLETED = 'The request could not be completed. Please try again.';
 
 let site: Site = { api: '' };
 
-/** Runs the ShiftIdentity auth pages (sign-in, consent, device sign-in, reset and verify links) on the page's markup. */
-export async function mountAuthPages(options: AuthPagesOptions = {}): Promise<void> {
+const APP_ROUTES = ['login', 'device', 'requestReset', 'requestVerification'];
+
+export async function mountAuthPages(options: AuthPagesOptions = {}): Promise<() => void> {
+  resetState();
+  const controller = new AbortController();
+  state.signal = controller.signal;
+  state.app = !!options.client;
   state.root = options.root ?? document;
   state.query = new URLSearchParams(location.search);
+  state.returnUrl = options.returnUrl ?? '';
+  state.onSignedIn = options.onSignedIn ?? null;
+  const drawn = part('card') ? null : draw(state.root);
+  state.host = drawn ?? (state.app && state.root instanceof HTMLElement ? state.root : document.documentElement);
+
+  const unmount = () => {
+    controller.abort();
+    drawn?.remove();
+    resetState();
+  };
   try {
-    await boot(options.config ?? '/identity-auth.json');
+    await boot(options);
   } catch (error) {
     console.error(error);
     showResult({ tone: 'danger', title: UNREACHABLE, text: CHECK_CONNECTION, action: 'Retry', onAction: () => location.reload() });
   }
+  return unmount;
 }
 
-async function boot(configUrl: string) {
-  state.route = readRoute();
-  state.config = await loadConfig(configUrl);
-  const [found] = await Promise.all([findSite(state.config), applyLanguage(chooseLanguage(), false)]);
+function draw(root: ParentNode): HTMLElement {
+  const host = document.createElement('div');
+  host.className = 'login-js-auth';
+  const style = document.createElement('style');
+  style.textContent = AUTH_PAGES_CSS;
+  host.innerHTML = AUTH_PAGES_MARKUP;
+  host.prepend(style);
+  (root === document ? document.body : root).append(host);
+  state.root = host;
+  return host;
+}
+
+async function boot(options: AuthPagesOptions) {
+  state.route = state.app ? APP_ROUTES.find((route) => route === options.screen) ?? 'login' : readRoute();
+  const config = options.config ?? (state.app ? {} : '/identity-auth.json');
+  state.config = typeof config === 'string' ? await loadConfig(config) : config;
+  const [found] = await Promise.all([
+    state.app ? { api: '', helpGuideUrl: state.config.helpGuideUrl } : findSite(state.config),
+    applyLanguage(chooseLanguage(), false)
+  ]);
   site = found;
   applyBranding();
   wire();
   translate();
 
-  state.client = create({
+  state.client = options.client ?? create({
     identityUrl: site.api.replace(/\/api\/?$/, ''),
     pageUrl: location.origin,
-    appId: 'identity',
     language: state.language?.culture,
     sessionStore: tokenDtoStore({ cookieDomain: site.cookieDomain }),
     navigate: (url) => location.assign(url)
@@ -95,14 +132,14 @@ function translate() {
   for (const option of $$('[data-part="languageMenu"] [data-culture]')) {
     option.setAttribute('aria-selected', String(option.dataset.culture === state.language?.culture));
   }
-  document.title = t(state.config.title || 'Login');
+  if (!state.app) document.title = t(state.config.title || 'Login');
   refreshText();
 }
 
 function applyBranding() {
   const { title, logo, primaryColor, footnote } = state.config;
   if (typeof primaryColor === 'string' && /^#[0-9a-f]{3,8}$/i.test(primaryColor)) {
-    document.documentElement.style.setProperty('--primary', primaryColor);
+    state.host.style.setProperty('--primary', primaryColor);
   }
   const image = part<HTMLImageElement>('logo');
   if (image && typeof logo === 'string' && logo) {
@@ -128,21 +165,23 @@ function applyBranding() {
       closeLanguageMenu();
       await applyLanguage(language, true);
       translate();
-    });
+    }, listening());
     item.append(button);
     return item;
   }));
 }
 
+const listening = () => ({ signal: state.signal });
+
 function on(action: string, listener: (event: Event) => unknown) {
-  for (const element of $$(`[data-action="${action}"]`)) element.addEventListener('click', listener);
+  for (const element of $$(`[data-action="${action}"]`)) element.addEventListener('click', listener, listening());
 }
 
 function submit(form: string, listener: (form: HTMLFormElement, event: SubmitEvent) => unknown) {
   formOf(form)?.addEventListener('submit', (event) => {
     event.preventDefault();
     listener(event.currentTarget as HTMLFormElement, event);
-  });
+  }, listening());
 }
 
 const primaryOf = (form: HTMLFormElement) => $('button[type="submit"], button.primary', form);
@@ -153,13 +192,13 @@ function wire() {
     const open = part('language').classList.toggle('open');
     part('languageButton').setAttribute('aria-expanded', String(open));
     if (open) $('[data-part="languageMenu"] [aria-selected="true"]')?.focus();
-  });
+  }, listening());
   document.addEventListener('click', (event) => {
     if (!part('language')?.contains(event.target as Node)) closeLanguageMenu();
-  });
+  }, listening());
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closeLanguageMenu();
-  });
+  }, listening());
 
   for (const button of $$('[data-reveal]')) {
     button.setAttribute('aria-pressed', 'false');
@@ -168,24 +207,24 @@ function wire() {
       input.type = input.type === 'password' ? 'text' : 'password';
       button.setAttribute('aria-pressed', String(input.type === 'text'));
       translateStatic(button.parentElement!);
-    });
+    }, listening());
   }
 
-  for (const button of $$('[data-go]')) button.addEventListener('click', () => go(button.dataset.go!));
-  part('back')?.addEventListener('click', () => history.state?.authScreen ? history.back() : goBack());
-  addEventListener('popstate', () => goBack(true));
+  for (const button of $$('[data-go]')) button.addEventListener('click', () => go(button.dataset.go!), listening());
+  part('back')?.addEventListener('click', () => !state.app && history.state?.authScreen ? history.back() : goBack(), listening());
+  if (!state.app) addEventListener('popstate', () => goBack(true), listening());
 
   for (const input of $$<HTMLInputElement>('input[data-code="digits"]')) {
     input.addEventListener('input', () => {
       input.value = input.value.replace(/\D/g, '').slice(0, 8);
       if (input.value.length === 6 && input.form && !input.form.classList.contains('working')) input.form.requestSubmit();
-    });
+    }, listening());
   }
   for (const input of $$<HTMLInputElement>('input[data-code="device"]')) {
     input.addEventListener('input', () => {
       const letters = input.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 8);
       input.value = letters.length > 4 ? letters.slice(0, 4) + '-' + letters.slice(4) : letters;
-    });
+    }, listening());
   }
   formOf('newPassword')?.password.addEventListener('input', (event: Event) => {
     const value = (event.target as HTMLInputElement).value;
@@ -193,7 +232,7 @@ function wire() {
     const level = length === 0 ? 0 : length < 15 ? 1 : length < 20 ? 2 : new Set(value).size > 8 ? 4 : 3;
     const strength = part('strength');
     if (strength) strength.dataset.level = String(level);
-  });
+  }, listening());
   on('copyKey', async (event) => {
     const button = event.currentTarget as HTMLElement;
     try {
@@ -202,7 +241,7 @@ function wire() {
       setTimeout(() => button.classList.remove('copied'), 1600);
     } catch {}
   });
-  for (const input of $$<HTMLInputElement>('input')) input.addEventListener('input', () => clearInvalid(input));
+  for (const input of $$<HTMLInputElement>('input')) input.addEventListener('input', () => clearInvalid(input), listening());
 
   submit('signIn', submitSignIn);
   submit('mfa', (form) => submitCode(form, 'mfa', (code) => state.client.completeMfa(code)));
@@ -213,7 +252,7 @@ function wire() {
   submit('email', submitEmailRequest);
   submit('device', submitDeviceCode);
   submit('deviceAccount', approveDevice);
-  for (const button of $$('[data-provider]')) button.addEventListener('click', () => startProvider(button));
+  for (const button of $$('[data-provider]')) button.addEventListener('click', () => startProvider(button), listening());
   on('sendVerification', sendVerificationFromStep);
   on('allow', allowApp);
   on('deny', () => location.assign('/'));
@@ -244,7 +283,7 @@ function go(name: string) {
 function goBack(fromHistory = false) {
   const previous = state.trail.pop();
   if (!previous) return;
-  if (!fromHistory && history.state?.authScreen) history.back();
+  if (!fromHistory && !state.app && history.state?.authScreen) history.back();
   void state.client?.cancelStep();
   show(previous, { back: true, keepTrail: true });
 }
@@ -283,6 +322,16 @@ function refreshText() {
 
 function unavailableNotice(screen: string, result: any, reference = 'LOGIN-SERVICE') {
   notice(screen, { title: UNREACHABLE, text: CHECK_CONNECTION, reference: result?.status ? reference + '-' + result.status : reference });
+}
+
+const returnPath = () => localReturnPath(state.providerReturnUrl || (state.app ? state.returnUrl : state.query.get('ReturnUrl')));
+
+function finishSignIn(replace = false) {
+  const target = returnPath();
+  if (state.onSignedIn) return state.onSignedIn(target);
+  showWorking('Signing in…');
+  if (replace) location.replace(target);
+  else location.assign(target);
 }
 
 function localReturnPath(value: string | null | undefined) {
@@ -331,9 +380,11 @@ async function startLogin() {
   const view = state.query.get('view');
   const link = state.query.get('securityLink');
 
+  if (state.app && state.query.get('AuthCode')) return catchPageReturn();
+
   if (!providerReturn && state.client.getUser()) {
     const token = await state.client.getToken();
-    if (token.kind === 'tokenAvailable') return location.replace(localReturnPath(state.query.get('ReturnUrl')));
+    if (token.kind === 'tokenAvailable') return finishSignIn(true);
   }
 
   await showSignIn();
@@ -496,8 +547,7 @@ function stepRequired(result: any) {
 
 async function signedIn() {
   if (state.route === 'authCode') return issueAppCode();
-  showWorking('Signing in…');
-  location.assign(localReturnPath(state.providerReturnUrl || state.query.get('ReturnUrl')));
+  finishSignIn();
 }
 
 async function submitCode(form: HTMLFormElement, screen: string, send: (code: string) => Promise<unknown>) {
@@ -621,10 +671,27 @@ function emailResult(screen: string, result: any) {
   notice(screen, { title: result.reason === 'attemptsExhausted' ? TOO_MANY : NOT_COMPLETED });
 }
 
+async function catchPageReturn() {
+  showWorking('Signing in…');
+  const result = await state.client.handleRedirect();
+  if (result.kind === 'signedIn') {
+    state.providerReturnUrl = result.returnUrl;
+    return finishSignIn(true);
+  }
+  await showSignIn();
+  notice('signIn', { title: NOT_COMPLETED });
+}
+
 async function startProvider(button: HTMLElement) {
   clearNotices('signIn');
+  if (state.app) {
+    button.classList.add('busy');
+    (button as HTMLButtonElement).disabled = true;
+    return state.client.signInWithPage({ returnUrl: localReturnPath(state.returnUrl) });
+  }
   const provider = button.dataset.provider as Provider;
-  const returnUrl = state.route === 'authCode' ? location.pathname.replace(/^\/+/, '') + location.search : state.query.get('ReturnUrl') ?? '';
+  const returnUrl = state.route === 'authCode' ? location.pathname.replace(/^\/+/, '') + location.search
+    : state.app ? state.returnUrl : state.query.get('ReturnUrl') ?? '';
   const result = await working(button, () => state.client.signInWithProvider(provider, { returnUrl }));
   if (result.kind === 'redirecting') {
     button.classList.add('busy');
@@ -649,7 +716,6 @@ async function startAuthCode() {
     return showResult({ tone: 'danger', title: "We couldn't sign you in.", text: NOT_COMPLETED, action: 'Go to login', onAction: () => location.assign(pagePath('Identity/login')) });
   }
   if (!state.client.getUser()) return showSignIn();
-  // A session from before this page load can be stale (its security version changed): renewing it ends it here.
   showWorking('Signing in…');
   const renewed = await state.client.getToken({ renew: true });
   if (renewed.kind === 'signInRequired') return sessionExpired();
@@ -810,7 +876,7 @@ function deviceAnswer(result: any, screen: string) {
 function resetDevice() {
   state.device = null;
   formOf('device')?.reset();
-  history.replaceState(null, '', pagePath('Identity/device'));
+  if (!state.app) history.replaceState(null, '', pagePath('Identity/device'));
   show('deviceEntry', { back: true });
 }
 

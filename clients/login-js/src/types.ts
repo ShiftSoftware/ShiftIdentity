@@ -147,5 +147,6 @@ export interface LoginClient {
   signInWithPage(options?: { returnUrl?: string }): Promise<void>;
   handleRedirect(url?: string): Promise<RedirectResult>;
   getToken(options?: { renew?: boolean }): Promise<TokenResult>;
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
   signOut(): Promise<void>;
 }
