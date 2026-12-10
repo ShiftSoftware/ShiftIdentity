@@ -17,7 +17,6 @@ test('the TokenDTO store writes the shape Blazor reads, and reads it back', asyn
   assert.deepEqual(saved.UserData, { ID: 'u1', Username: 'jane', FullName: 'Jane', Emails: [{ Email: 'j@x.test', IsVerified: true }], Phones: null });
   const read = sessionStore.read();
   assert.equal(read.accessExpiresAt, 1_900_000);
-  assert.equal(read.source, 'v2');
   assert.equal(auth.getUser().username, 'jane');
 });
 
@@ -27,6 +26,8 @@ test('the TokenDTO store reads a session Blazor wrote, and ignores restricted on
   storage.setItem('token', JSON.stringify(tokenDto()));
   assert.equal(sessionStore.read().refreshToken, 'refresh-1');
   storage.setItem('token', JSON.stringify({ ...tokenDto(), Flow: 2 }));
+  assert.equal(sessionStore.read(), null);
+  storage.setItem('token', JSON.stringify(tokenDto({ access: jwt({ shift_schema: '1' }) })));
   assert.equal(sessionStore.read(), null);
   storage.setItem('token', '{nope');
   assert.equal(sessionStore.read(), null);

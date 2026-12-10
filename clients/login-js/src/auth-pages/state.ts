@@ -32,8 +32,13 @@ export interface ResultScreen {
   onAction: () => unknown;
 }
 
-export const state = {
+const initial = () => ({
   root: null as unknown as ParentNode,
+  host: null as unknown as HTMLElement,
+  signal: null as unknown as AbortSignal,
+  app: false,
+  returnUrl: '',
+  onSignedIn: null as ((returnUrl: string) => void) | null,
   route: 'login',
   query: new URLSearchParams(),
   config: {} as PageConfig,
@@ -52,6 +57,11 @@ export const state = {
   device: null as { userCode: string; clientName: string } | null,
   appCode: null as { appName: string; callbackUrl: string } | null,
   result: null as ResultScreen | null,
-  username: '',
-  signedInHere: false
-};
+  username: ''
+});
+
+export const state = initial();
+
+export function resetState() {
+  Object.assign(state, initial());
+}

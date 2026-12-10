@@ -2,6 +2,7 @@ import { completeEmailVerification, completePasswordReset, openSecurityLink, req
 import { createAppCode } from './app-code.ts';
 import type { Context } from './context.ts';
 import { approveDevice, denyDevice, readDevice } from './device.ts';
+import { authFetch, TokenError } from './fetch.ts';
 import { cancelStep, changePassword, completeMfa, confirmAuthenticator, confirmPassword, recoverAuthenticator, signIn } from './login.ts';
 import { signOut } from './logout.ts';
 import { getProviders, handleProviderReturn, signInWithProvider } from './providers.ts';
@@ -13,9 +14,9 @@ import type { LoginClient, Options } from './types.ts';
 import { createUserState } from './user.ts';
 
 export type * from './types.ts';
-export { tokenDtoStore };
+export { TokenError, tokenDtoStore };
 
-export const version = '0.2.1';
+export const version = '0.3.0';
 
 export function create(options: Options): LoginClient {
   const { identityUrl, appId, language, storageKey = 'loginjs.session' } = options ?? ({} as Options);
@@ -91,9 +92,10 @@ export function create(options: Options): LoginClient {
     createAppCode: (request) => createAppCode(context, request),
     signInWithPage: (pageOptions) => signInWithPage(context, pageOptions),
     handleRedirect: (url) => handleRedirect(context, url),
-    getToken: () => getToken(context),
+    getToken: (tokenOptions) => getToken(context, tokenOptions),
+    fetch: (input, init) => authFetch(context, input, init),
     signOut: () => signOut(context)
   };
 }
 
-export default { create, tokenDtoStore, version };
+export default { create, TokenError, tokenDtoStore, version };

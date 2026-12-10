@@ -168,7 +168,7 @@
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor"/></svg>
       Login JS
     </div>
-    <p class="ver">v0.2.1</p>
+    <p class="ver">v0.3.0</p>
     <div class="groups">
       <div>
         <h2>Guide</h2>
@@ -232,7 +232,7 @@
 
     <section id="glance" class="part">
       <h2>API at a glance</h2>
-      <p class="intro">Nine functions: <code>create</code> makes a client, and the client has the other eight.</p>
+      <p class="intro">Ten functions: <code>create</code> makes a client, and the client has the other nine.</p>
       <table class="glance">
         <tr class="grp"><td colspan="3">Setup</td></tr>
         <tr><td><a class="mono" href="#create">LoginJS.create(options)</a></td><td>Makes one client for your app.</td><td class="kind">returns client</td></tr>
@@ -246,6 +246,7 @@
         <tr><td><a class="mono" href="#handleRedirect">handleRedirect()</a></td><td>Finishes the sign-in on your callback page.</td><td class="kind">async</td></tr>
         <tr class="grp"><td colspan="3">Session</td></tr>
         <tr><td><a class="mono" href="#getToken">getToken()</a></td><td>A fresh access token for your API calls.</td><td class="kind">async</td></tr>
+        <tr><td><a class="mono" href="#fetch">fetch(input, init?)</a></td><td>Calls your API with a fresh access token.</td><td class="kind">async</td></tr>
         <tr><td><a class="mono" href="#signOut">signOut()</a></td><td>Signs out on this device.</td><td class="kind">async</td></tr>
       </table>
     </section>
@@ -333,7 +334,7 @@ auth.onUserChange(user =&gt; render(user));</code></pre>
 
       <section id="flow-token">
         <h3>Getting a token</h3>
-        <p class="prose">Call <code>getToken()</code> before each API request. It asks these questions in order and
+        <p class="prose">Call <code>getToken()</code> before each API request, or let <code>fetch()</code> do it. It asks these questions in order and
           stops at the first answer.</p>
         <div class="figure"><div class="figure-inner">
           <ol class="ladder">
@@ -479,9 +480,11 @@ if (result.kind === 'signedIn') location.replace(result.returnUrl);</code></pre>
       </article>
 
       <article class="fn" id="getToken">
-        <div class="fn-head"><h3><b>getToken</b>()</h3><span class="kind">async</span></div>
+        <div class="fn-head"><h3><b>getToken</b>({ renew? })</h3><span class="kind">async</span></div>
         <p>Returns an access token to send to your API. Call it before each request; it refreshes when needed and never
           throws for network problems. See <a href="#flow-token">Getting a token</a>.</p>
+        <p><code>renew: true</code> refreshes even when the token is still fresh, to check that the session is still
+          good, for example on a page that a stored session reaches.</p>
         <h4>Resolves with</h4>
         <div class="outs">
           <span class="o ok">tokenAvailable</span><span><code>token</code> and <code>expiresAt</code> (ms since 1970).</span>
@@ -491,6 +494,21 @@ if (result.kind === 'signedIn') location.replace(result.returnUrl);</code></pre>
 <pre><code>const t = await auth.getToken();
 if (t.kind === 'tokenAvailable') {
   fetch('/api/orders', { headers: { Authorization: 'Bearer ' + t.token } });
+}</code></pre>
+      </article>
+
+      <article class="fn" id="fetch">
+        <div class="fn-head"><h3><b>fetch</b>(input, init?)</h3><span class="kind">async</span></div>
+        <p>The browser's <code>fetch</code> with a fresh access token in its <code>Authorization</code> header. When your
+          API answers <code>401</code>, it renews the token once and sends the request again; a second <code>401</code>,
+          or a renewal Identity refuses, comes back as the answer.</p>
+        <p>When there is no token to send, it sends nothing and throws a <code>TokenError</code> whose <code>result</code>
+          is <a href="#getToken">getToken</a>'s <span class="o stop">signInRequired</span> or
+          <span class="o wait">temporarilyUnavailable</span>.</p>
+<pre><code>try {
+  const orders = await (await auth.fetch('/api/orders')).json();
+} catch (e) {
+  if (e instanceof LoginJS.TokenError) showSignIn();
 }</code></pre>
       </article>
 

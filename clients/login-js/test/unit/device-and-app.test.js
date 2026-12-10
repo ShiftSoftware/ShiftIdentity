@@ -7,7 +7,7 @@ const APP_CODE = '/api/identity/v2/app-code';
 
 function signedIn() {
   const storage = memoryStorage();
-  storage.setItem('loginjs.session', JSON.stringify({ accessToken: tokenDto().Token, accessExpiresAt: 9e15, refreshToken: 'r', refreshExpiresAt: null, userData: null, source: 'v2' }));
+  storage.setItem('loginjs.session', JSON.stringify({ accessToken: tokenDto().Token, accessExpiresAt: 9e15, refreshToken: 'r', refreshExpiresAt: null, userData: null }));
   return storage;
 }
 const view = (State, extra = {}) => ({ status: 200, body: { kind: 'deviceAuthorization', UserCode: 'BCDF-GHJK', ClientDisplayName: 'Lobby TV', AccountName: null, State, ExpiresAt: '2999-01-01T00:00:00Z', ...extra } });

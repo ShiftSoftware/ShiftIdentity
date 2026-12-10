@@ -72,7 +72,6 @@ internal static class IdentityV2Routes
     public const string Logout = "logout";
 }
 
-[TypeScriptModel]
 internal static class IdentityAuthRoutes
 {
     public const string Refresh = "api/Auth/Refresh";

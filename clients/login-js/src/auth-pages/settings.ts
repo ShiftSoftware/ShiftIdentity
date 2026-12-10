@@ -123,11 +123,11 @@ export async function applyLanguage(language: PageLanguage, remember: boolean) {
   state.language = language;
   state.dictionary = dictionary;
   registerFonts();
-  const html = document.documentElement;
-  html.style.setProperty('--language-font', fontStack(language.font));
-  html.style.setProperty('--language-heading-font', fontStack(language.headingFont ?? language.font));
-  html.lang = language.culture;
-  html.dir = language.rtl ? 'rtl' : 'ltr';
+  const host = state.host;
+  host.style.setProperty('--language-font', fontStack(language.font));
+  host.style.setProperty('--language-heading-font', fontStack(language.headingFont ?? language.font));
+  host.lang = language.culture;
+  host.dir = language.rtl ? 'rtl' : 'ltr';
   if (!remember) return;
   let settings: Record<string, unknown> = {};
   try {

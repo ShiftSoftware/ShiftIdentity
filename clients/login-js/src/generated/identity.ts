@@ -436,12 +436,6 @@ export interface UncoveredAccess {
   access: string;
 }
 
-export const IdentityAuthRoutes = {
-  refresh: "api/Auth/Refresh",
-  authCode: "api/Auth/AuthCode",
-  tokenWithAppIdOnly: "api/Auth/TokenWithAppIdOnly"
-} as const;
-
 export const IdentityV2Routes = {
   base: "api/identity/v2",
   login: "login",

@@ -57,9 +57,9 @@ test('create checks its options', () => {
 });
 
 test('storage edited by hand reads as signed out, never as an error', async () => {
-  const valid = { accessToken: 'a.e30.s', accessExpiresAt: 2e12, refreshToken: 'r', refreshExpiresAt: null, userData: null, source: 'v2' };
+  const valid = { accessToken: 'a.e30.s', accessExpiresAt: 2e12, refreshToken: 'r', refreshExpiresAt: null, userData: null };
   for (const stored of ['123', '"text"', 'null', '[]', '{not json', '{}', JSON.stringify({ ...valid, accessToken: 5 }),
-    JSON.stringify({ ...valid, accessExpiresAt: 'later' }), JSON.stringify({ ...valid, source: 'other' }), JSON.stringify({ ...valid, refreshToken: '' })]) {
+    JSON.stringify({ ...valid, accessExpiresAt: 'later' }), JSON.stringify({ ...valid, refreshToken: '' })]) {
     const storage = memoryStorage();
     storage.setItem('loginjs.session', stored);
     const auth = create({ identityUrl: 'https://identity.test', storage, fetch: async () => { throw new Error('no calls'); } });
@@ -71,7 +71,7 @@ test('storage edited by hand reads as signed out, never as an error', async () =
 test('user details edited into the wrong shape give empty values', () => {
   const storage = memoryStorage();
   storage.setItem('loginjs.session', JSON.stringify({
-    accessToken: 'a.e30.s', accessExpiresAt: 2e12, refreshToken: 'r', refreshExpiresAt: null, source: 'v2',
+    accessToken: 'a.e30.s', accessExpiresAt: 2e12, refreshToken: 'r', refreshExpiresAt: null,
     userData: { ID: { x: 1 }, Username: 42, FullName: ['x'], Emails: 123, Phones: 'x', CompanyType: 'big' }
   }));
   const auth = create({ identityUrl: 'https://identity.test', storage });

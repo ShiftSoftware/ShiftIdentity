@@ -6,9 +6,6 @@ export interface Session {
   refreshToken: string;
   refreshExpiresAt: number | null;
   userData: unknown;
-  // 'app': a page-flow session that an earlier version of Login JS stored, or a token of the old format that
-  // tokenDtoStore read. It renews at v2/refresh like any other session, and the renewal gives a 'v2' session.
-  source: 'v2' | 'app';
 }
 
 export interface User {
@@ -149,6 +146,7 @@ export interface LoginClient {
   createAppCode(request: { appId: string; codeChallenge: string; returnUrl?: string }): Promise<AppCodeResult>;
   signInWithPage(options?: { returnUrl?: string }): Promise<void>;
   handleRedirect(url?: string): Promise<RedirectResult>;
-  getToken(): Promise<TokenResult>;
+  getToken(options?: { renew?: boolean }): Promise<TokenResult>;
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
   signOut(): Promise<void>;
 }

@@ -6,8 +6,6 @@ import { isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { failureName, sessionFromToken, stepName } from './protocol.ts';
 import type { Session, TokenResult, Unavailable } from './types.ts';
 
-// Every session renews here, also an app's session from the page flow. This address refuses a refresh token of the
-// old format, and then the user signs in once.
 const REFRESH = v2(IdentityV2Routes.refresh);
 
 const TRANSIENT = new Set(['unavailable', 'attemptsExhausted']);
@@ -18,14 +16,14 @@ type RefreshAnswer =
   | { kind: 'stepOwed'; step: string }
   | { kind: 'unavailable' };
 
-export function getToken(context: Context): Promise<TokenResult> {
+export function getToken(context: Context, options?: { renew?: boolean }): Promise<TokenResult> {
   if (context.refreshing) return context.refreshing;
   const session = context.store.read();
   if (!session) return Promise.resolve(signInRequired('noSession'));
 
   const now = context.now();
   const left = session.accessExpiresAt - now;
-  if (left >= context.skewMs) return Promise.resolve(tokenAvailable(session));
+  if (left >= context.skewMs && !options?.renew) return Promise.resolve(tokenAvailable(session));
   if (session.refreshExpiresAt !== null && now >= session.refreshExpiresAt) {
     if (left > 0) return Promise.resolve(tokenAvailable(session));
     context.endSession();
