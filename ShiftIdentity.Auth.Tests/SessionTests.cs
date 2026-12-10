@@ -369,6 +369,27 @@ public sealed partial class SessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_sign_in_ends_the_sessions_behind_the_security_version_without_waiting_for_their_refresh()
+    {
+        var phone = await SignIn();
+        var tablet = await SignIn(device: Tablet);
+
+        await Change(db => db.States.Single(x => x.AccountKey == 1).SecurityVersion = 2);
+
+        // The device that raised the version (a password change) goes on with a new session; its old one ends now.
+        var again = await SignIn();
+
+        Assert.Equal(SessionRevokeReason.SignedInAgain, (await Row(phone.Session!.ID)).RevokeReason);
+        Assert.Equal(SessionRevokeReason.SecurityVersionChanged, (await Row(tablet.Session!.ID)).RevokeReason);
+        Assert.Null((await Row(again.Session!.ID)).RevokedAt);
+
+        // Another account's sessions are not touched.
+        var other = await SignIn(accountID: 2);
+
+        Assert.Null((await Row(other.Session!.ID)).RevokedAt);
+    }
+
+    [Fact]
     public async Task Without_security_state_the_version_is_neither_stored_nor_checked()
     {
         var options = new AuthSessionOptions<Account>

@@ -78,6 +78,8 @@ public sealed class AuthSessions<TSession, TAccount>
     /// <summary>
     /// Starts a session for an account that has proved who it is. A live session of the same device ends
     /// (<see cref="SessionRevokeReason.SignedInAgain"/>), so a device has one session and its old tokens stop working.
+    /// The account's sessions behind its security version end too (<see cref="SessionRevokeReason.SecurityVersionChanged"/>),
+    /// so the session a device left by changing its own password does not wait for a refresh that never comes.
     /// </summary>
     /// <param name="account">The account, as the host loaded it.</param>
     /// <param name="deviceID">The device's own ID, or null when the client sends none; a blank ID counts as none.</param>
@@ -310,7 +312,8 @@ public sealed class AuthSessions<TSession, TAccount>
     /// <summary>
     /// The account's live sessions, the most recently used first, then, when <paramref name="endedSince"/> is given, the
     /// sessions ended since then, the most recently ended first, each with its reason. A session past a lifetime, or behind
-    /// the account's security version, is neither, until its next refresh marks it ended.
+    /// the account's security version, is neither, until its next refresh (or, behind the version, the account's next
+    /// sign-in) marks it ended.
     /// </summary>
     /// <exception cref="AuthSessionUnavailableException">The database could not be read.</exception>
     public async Task<IReadOnlyList<TSession>> ListAsync(long accountID, CancellationToken cancellationToken, DateTimeOffset? endedSince = null)
@@ -380,6 +383,8 @@ public sealed class AuthSessions<TSession, TAccount>
                 Revoke(old, now, SessionRevokeReason.SignedInAgain);
         }
 
+        await EndBehindVersionAsync(account.ID, now, cancellationToken);
+
         var refreshToken = NewRefreshToken();
 
         var session = await NewSessionAsync(account, deviceID, refreshToken, now, hooks, cancellationToken);
@@ -404,6 +409,8 @@ public sealed class AuthSessions<TSession, TAccount>
 
         if (session is null)
         {
+            await EndBehindVersionAsync(account.ID, now, cancellationToken);
+
             session = await NewSessionAsync(account, null, adopted, now, hooks, cancellationToken);
             session.AdoptionKey = adoptionKey;
 
@@ -752,6 +759,29 @@ public sealed class AuthSessions<TSession, TAccount>
         {
             throw new AuthSessionUnavailableException("Sessions unavailable.", e);
         }
+    }
+
+    // A sign-in ends the account's sessions that saw a lower security version, so a session the account's own change left
+    // behind (the device that changed its password goes on with a new session) does not wait for a refresh that never
+    // comes. Saved with the new session.
+    private async Task EndBehindVersionAsync(long accountID, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (options.ReadSecurityVersion is null)
+            return;
+
+        var version = await ReadSecurityVersionAsync(accountID, cancellationToken);
+
+        var behind = await db.Set<TSession>()
+            .IgnoreQueryFilters()
+            .Where(x => x.AccountID == accountID
+                && x.RevokedAt == null
+                && x.SecurityVersion != null
+                && x.SecurityVersion != version)
+            .ToListAsync(cancellationToken);
+
+        // A session this sign-in has already ended (the same device signing in again) keeps its reason.
+        foreach (var session in behind.Where(x => x.RevokedAt is null && db.Entry(x).State != EntityState.Deleted))
+            Revoke(session, now, SessionRevokeReason.SecurityVersionChanged);
     }
 
     private async Task EndAsync(TSession session, DateTimeOffset now, SessionRevokeReason reason, CancellationToken cancellationToken)

@@ -240,6 +240,76 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
     }
 
     [Fact]
+    public async Task Tabs_refreshing_one_token_without_a_session_at_the_same_moment_share_one_session()
+    {
+        fixture.RotateRefreshTokens(false);
+
+        string held;
+
+        using (var before = new IdentityHttpHost(fixture))
+        {
+            held = (await LoginAsync(before, fixture.Username, Chrome)).RefreshToken;
+        }
+
+        fixture.RotateRefreshTokens(true);
+
+        using var host = new IdentityHttpHost(fixture);
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => host.RefreshAsync(held)));
+
+        var sessions = answers
+            .Select(x => Assert.IsType<SessionIssued>(x).Session)
+            .ToList();
+
+        Assert.Single(sessions.Select(x => SessionOf(x.RefreshToken)).Distinct());
+        Assert.Single(sessions.Select(x => TokenIDOf(x.RefreshToken)).Distinct());
+        Assert.Equal(1, await SessionCountAsync());
+
+        await using var db = fixture.CreateContext();
+
+        Assert.Equal(1, await db.Set<UsedRefreshToken>().CountAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_refresh_racing_an_administrators_sign_out_leaves_the_device_signed_out(bool everywhere)
+    {
+        using var host = new IdentityHttpHost(fixture);
+
+        var admin = await LoginAsync(host, AdminName, Chrome);
+        var key = new HashIdService(Microsoft.Extensions.Options.Options.Create(new ShiftEntityOptions())).Encode<UserDTO>(fixture.UserID);
+
+        // Several rounds, so the refresh and the sign-out take the account lock in either order.
+        for (var round = 0; round < 5; round++)
+        {
+            var laptop = await LoginAsync(host, fixture.Username, Chrome);
+            var device = Assert.Single(await DevicesAsync(host, admin.Token, key));
+
+            var refresh = host.RefreshAsync(laptop.RefreshToken);
+
+            var signOut = everywhere
+                ? SendAsync(host, "admin/sessions/sign-out-everywhere", admin.Token, new AdminSignOutEverywhereRequest(fixture.UserID))
+                : SendAsync(host, "admin/sessions/sign-out", admin.Token, new AdminSignOutDeviceRequest(0, device.ID, key));
+
+            await Task.WhenAll(refresh, signOut);
+
+            // The sign-out found the device whichever came first, and no token either answer gave still works.
+            Assert.Equal(1, Assert.IsType<DevicesSignedOut>(await signOut).Count);
+
+            if (await refresh is SessionIssued refreshed)
+            {
+                Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(refreshed.Session.RefreshToken));
+            }
+
+            Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(laptop.RefreshToken));
+            Assert.Empty(await DevicesAsync(host, admin.Token, key));
+        }
+
+        Assert.IsType<SessionIssued>(await host.RefreshAsync(admin.RefreshToken));
+    }
+
+    [Fact]
     public async Task A_token_without_a_session_stays_used_after_the_session_it_started_ends()
     {
         fixture.RotateRefreshTokens(false);

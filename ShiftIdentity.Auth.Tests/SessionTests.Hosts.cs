@@ -339,6 +339,24 @@ public sealed partial class SessionTests
         Assert.Equal(0, await Count(1));
     }
 
+    [Fact]
+    public async Task With_deleted_ended_sessions_a_sign_in_removes_the_rows_behind_the_security_version()
+    {
+        var options = Options(o => o.DeleteEndedSessions = true);
+
+        var phone = await SignIn(device: Phone, options: options);
+        var tablet = await SignIn(device: Tablet, options: options);
+
+        await Change(db => db.States.Single(x => x.AccountKey == 1).SecurityVersion = 2);
+
+        var laptop = await SignIn(device: "laptop-1", options: options);
+
+        Assert.Equal(1, await Count(1));
+        Assert.Equal(AuthRefreshStatus.UnknownToken, (await Refresh(phone.Tokens!.RefreshToken, options)).Status);
+        Assert.Equal(AuthRefreshStatus.UnknownToken, (await Refresh(tablet.Tokens!.RefreshToken, options)).Status);
+        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(laptop.Tokens!.RefreshToken, options)).Status);
+    }
+
     private async Task<AuthRefreshResult<Device>> RefreshWith(string token, AuthSessionHooks<Device, Account> hooks)
     {
         await using var db = NewDb();
