@@ -7,7 +7,7 @@ import { client, memoryStorage } from './helpers.js';
 
 const read = new Set();
 const NOT_READ_BY_LOGIN_JS = ['cancelled', 'mfaRecoveryCodeIssued', 'manualPasswordResetIssued', 'adminAccountChanged', 'authenticatorStatus',
-  'providerLinks', 'deviceAuthorizationStarted'];
+  'providerLinks', 'deviceAuthorizationStarted', 'signedInDevices', 'devicesSignedOut'];
 const LOGIN = v2(IdentityV2Routes.login);
 
 for (const [casing, answers] of Object.entries(wire).filter(([name]) => name !== 'source')) {

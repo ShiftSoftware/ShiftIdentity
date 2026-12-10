@@ -29,6 +29,12 @@ public abstract class AuthSession<T> : ShiftEntity<T> where T : AuthSession<T>
     /// </summary>
     public DateTimeOffset? PreviousRefreshTokenValidUntil { get; set; }
 
+    /// <summary>
+    /// The SHA-256 hash of the host's key of a sign-in made before the host used the package, when the session adopted it
+    /// (<see cref="AuthSessions{TSession, TAccount}.AdoptAsync"/>): every old token of that sign-in reaches this session.
+    /// </summary>
+    public byte[]? AdoptionKey { get; set; }
+
     /// <summary>When the session signed in.</summary>
     public DateTimeOffset SignedInAt { get; set; }
 

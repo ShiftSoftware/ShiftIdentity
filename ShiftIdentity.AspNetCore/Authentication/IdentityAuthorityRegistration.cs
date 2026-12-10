@@ -110,6 +110,10 @@ internal sealed class IdentityAuthorityRegistration
         if (refreshLifetime < 1) throw Invalid("Authority.RefreshLifetimeSeconds", "must be at least 1 second (RefreshToken.ExpireSeconds applies when it is not set).");
         if (settings.AdministratorAuthenticationGraceSeconds < 1)
             throw Invalid("Authority.AdministratorAuthenticationGraceSeconds", "must be at least 1 second.");
+        if (settings.RefreshReuseGraceSeconds is < 0 or > 300)
+            throw Invalid("Authority.RefreshReuseGraceSeconds", "must be between 0 and 300 seconds.");
+        if (settings.RefreshReissueGraceSeconds is < 0 or > 3600)
+            throw Invalid("Authority.RefreshReissueGraceSeconds", "must be between 0 and 3600 seconds.");
         var microsoftProblem = ValidateMicrosoft(settings.Microsoft);
         var googleProblem = ValidateGoogle(settings.Google);
         var trustedTenants = CreateTrustedTenants(settings.Microsoft, Invalid);
@@ -119,7 +123,10 @@ internal sealed class IdentityAuthorityRegistration
         var options = new IdentityAdmissionOptions(issuer, refreshAudience, accessKey, refreshKey, operationKey,
             AccessLifetimeSeconds: accessLifetime, RefreshLifetimeSeconds: refreshLifetime,
             AdministratorAuthenticationGraceSeconds: settings.AdministratorAuthenticationGraceSeconds,
-            AcceptedAccessPublicKeys: acceptedAccessKeys);
+            AcceptedAccessPublicKeys: acceptedAccessKeys,
+            RotateRefreshTokens: settings.RotateRefreshTokens,
+            RefreshReuseGraceSeconds: settings.RefreshReuseGraceSeconds,
+            RefreshReissueGraceSeconds: settings.RefreshReissueGraceSeconds);
         return new(options, new AuthenticationClient(clientID, audience), configuration)
         { MicrosoftProblem = microsoftProblem, GoogleProblem = googleProblem, Device = device, TrustedTenants = trustedTenants };
     }

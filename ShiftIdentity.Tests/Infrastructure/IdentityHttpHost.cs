@@ -96,9 +96,11 @@ public sealed class IdentityHttpHost : IDisposable
             EmailSink = sp.GetService<ISecurityEmailSink>(), DeliveryLimits = fixture.DeliveryLimits, Microsoft = fixture.Microsoft, Google = fixture.Google,
             TrustedTenants = fixture.TrustedTenants,
             Device = fixture.Device,
+            UserAgent = sp.GetService<Microsoft.AspNetCore.Http.IHttpContextAccessor>()?.HttpContext?.Request.Headers.UserAgent.ToString(),
             LegacyRefreshTokens = LegacyRefreshTokenCodec.TryCreate(
                 sp.GetService<ShiftSoftware.ShiftIdentity.Core.ShiftIdentityConfiguration>()?.RefreshToken, fixture.Clock)
         });
+        services.AddHttpContextAccessor();
         services.AddIdentityAdmissionAuthentication();
         // Request fixtures inject faults and hold locks across requests. Startup has its own host lifecycle tests;
         // it must not consume those request faults or block construction of a second request fixture.

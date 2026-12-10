@@ -62,6 +62,14 @@ internal static class IdentityV2Routes
     public const string Device = "device/{userCode}";
     public const string DeviceApprove = "device/approve";
     public const string DeviceDeny = "device/deny";
+
+    public const string Sessions = "sessions";
+    public const string SessionsByUserKey = "sessions/{userKey}";
+    public const string SessionsSignOut = "sessions/sign-out";
+    public const string SessionsSignOutOthers = "sessions/sign-out-others";
+    public const string AdminSessionsSignOut = "admin/sessions/sign-out";
+    public const string AdminSessionsSignOutEverywhere = "admin/sessions/sign-out-everywhere";
+    public const string Logout = "logout";
 }
 
 [TypeScriptModel]

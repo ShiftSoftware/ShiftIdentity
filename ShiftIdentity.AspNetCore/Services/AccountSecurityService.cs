@@ -87,26 +87,26 @@ internal static partial class AccountSecurityService
         // Expensive KDF runs outside the SQL lock; the original credential and all bindings are checked again below.
         var candidate = HashService.GenerateVersionedHash(request.NewPassword);
         services.Observe?.Invoke("PasswordPrepared");
-        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, unit =>
+        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
             var refusal = AdmissionOperations.Check(services, unit, reference, request.CodeVerifier,
                 AuthenticationOperationPurpose.PasswordChange, AuthenticationOperationState.AwaitingNewPassword);
-            if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
+            if (refusal is not null) return refusal;
             if (!SameCredential(snapshot, unit) || unit.Operation!.PasswordProvenAt is null)
-                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
+                return Refuse(AuthenticationFailure.StaleOperation);
             var op = unit.Operation;
             var now = services.Clock.GetUtcNow();
             var next = LocalStep(unit, op.MfaProvenAt is not null, ignorePasswordChange: true);
             if (next is AuthenticationStep.MfaRecovery)
-                return Task.FromResult<AuthOutcome>(StopRestricted(unit, next.Value, now));
+                return StopRestricted(unit, next.Value, now);
             if (next is AuthenticationStep.ExistingMfa or AuthenticationStep.NewMfa)
             {
                 op.PendingPasswordHash = candidate.PasswordHash;
                 op.PendingPasswordSalt = candidate.Salt;
-                if (next == AuthenticationStep.NewMfa) return Task.FromResult<AuthOutcome>(PrepareNewFactor(services, unit));
-                return Task.FromResult<AuthOutcome>(AdmissionOperations.Advance(services, op, AuthenticationOperationState.AwaitingMfa));
+                if (next == AuthenticationStep.NewMfa) return PrepareNewFactor(services, unit);
+                return AdmissionOperations.Advance(services, op, AuthenticationOperationState.AwaitingMfa);
             }
-            return Task.FromResult(ApplyPasswordChange(services, unit, candidate.PasswordHash, candidate.Salt, now));
+            return await ApplyPasswordChangeAsync(services, unit, candidate.PasswordHash, candidate.Salt, now, ct);
         }, ct);
     });
 
@@ -116,19 +116,19 @@ internal static partial class AccountSecurityService
         if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
         var reference = await AdmissionOperations.ReadAsync(services, handle, AuthenticationOperationPurpose.PasswordChange, ct);
         if (reference is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, unit =>
+        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
             var refusal = AdmissionOperations.Check(services, unit, reference, request.CodeVerifier,
                 AuthenticationOperationPurpose.PasswordChange, AuthenticationOperationState.AwaitingMfa);
-            if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
+            if (refusal is not null) return refusal;
             var op = unit.Operation!;
             if (op.PasswordProvenAt is null || LocalStep(unit, false, ignorePasswordChange: true) != AuthenticationStep.ExistingMfa)
-                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
+                return Refuse(AuthenticationFailure.StaleOperation);
             refusal = AdmissionOperations.VerifyMfa(services, unit, request.Code);
-            if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
-            return Task.FromResult(op.PendingPasswordHash is { } hash && op.PendingPasswordSalt is { } salt
-                ? ApplyPasswordChange(services, unit, hash, salt, services.Clock.GetUtcNow())
-                : AdmissionOperations.Advance(services, op, AuthenticationOperationState.AwaitingNewPassword));
+            if (refusal is not null) return refusal;
+            return op.PendingPasswordHash is { } hash && op.PendingPasswordSalt is { } salt
+                ? await ApplyPasswordChangeAsync(services, unit, hash, salt, services.Clock.GetUtcNow(), ct)
+                : AdmissionOperations.Advance(services, op, AuthenticationOperationState.AwaitingNewPassword);
         }, ct);
     });
 
@@ -153,8 +153,9 @@ internal static partial class AccountSecurityService
         }, ct);
     });
 
-    private static AuthOutcome ApplyPasswordChange(IdentityAdmissionServices services, IdentitySecurityTransaction unit,
-        byte[] hash, byte[] salt, DateTimeOffset now)
+    // The raised security version ends the device's previous session at its next refresh, and every other one.
+    private static async Task<AuthOutcome> ApplyPasswordChangeAsync(IdentityAdmissionServices services, IdentitySecurityTransaction unit,
+        byte[] hash, byte[] salt, DateTimeOffset now, CancellationToken ct)
     {
         var op = unit.Operation!;
         unit.User.PasswordHash = hash;
@@ -167,7 +168,7 @@ internal static partial class AccountSecurityService
         var remaining = LocalStep(unit, op.MfaProvenAt is not null);
         AuthOutcome continuation = remaining is { } step
             ? RestrictedForOperation(op, step)
-            : Issue(services, unit, Proof(unit, services, op.MfaProvenAt is not null, op.PasswordProvenAt!.Value), now);
+            : await IssueAsync(services, unit, Proof(unit, services, op.MfaProvenAt is not null, op.PasswordProvenAt!.Value), now, ct);
         return new PasswordChanged(continuation);
     }
 

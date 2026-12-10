@@ -21,9 +21,26 @@ public sealed class AuthSessionOptions<TAccount> where TAccount : class, IAuthAc
 
     /// <summary>
     /// True: every refresh returns a new refresh token, and the replaced one used again after
-    /// <see cref="ReuseGraceWindow"/> ends the session. False: the same refresh token keeps working.
+    /// <see cref="ReuseGraceWindow"/> ends the session. False: the same refresh token keeps working. Either way each
+    /// session holds the hash of the token its device holds, so turning rotation on later signs nobody out.
     /// </summary>
     public bool RotateRefreshTokens { get; set; } = true;
+
+    /// <summary>
+    /// The secret a new refresh token is derived from the one it replaces with (HMAC-SHA256), at least 32 bytes; needed
+    /// with rotation and to adopt old tokens (<see cref="AuthSessions{TSession, TAccount}.AdoptAsync"/>). Two refreshes of
+    /// one token at once (two tabs of one browser) then get the same new token, so whichever answer the device keeps is
+    /// the session's token.
+    /// </summary>
+    public byte[]? RefreshTokenKey { get; set; }
+
+    /// <summary>
+    /// True: the host opens the transaction around every call that changes sessions, after its own locks, and commits,
+    /// rolls back and retries it; the package takes its account lock inside it, saves the context (the host's pending
+    /// changes with it) and leaves what it tracked tracked. A call outside a transaction is refused. False: each call runs
+    /// in a transaction of its own, on a context with no pending changes.
+    /// </summary>
+    public bool HostTransactions { get; set; }
 
     /// <summary>
     /// How long the refresh token a rotation replaced still refreshes, for a client that sent two refreshes at once.
@@ -36,6 +53,13 @@ public sealed class AuthSessionOptions<TAccount> where TAccount : class, IAuthAc
     /// from a backup) still holding the old token after the window is signed out.
     /// </summary>
     public TimeSpan ReissueGraceWindow { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// True: a session's row is deleted when the session ends (a sign-out, a security change, a lifetime passed at its
+    /// refresh), so the table holds only the devices still signed in, and a later refresh with its token finds no session.
+    /// False: the row stays, marked ended with its reason, for a list of recent sign-outs, until the host removes it.
+    /// </summary>
+    public bool DeleteEndedSessions { get; set; }
 
     /// <summary>How long a refresh token lasts from its issue; null: it does not expire.</summary>
     public TimeSpan? RefreshTokenLifetime { get; set; } = TimeSpan.FromDays(30);
@@ -78,6 +102,12 @@ public sealed class AuthSessionOptions<TAccount> where TAccount : class, IAuthAc
 
         if (RefreshTokenLifetime <= TimeSpan.Zero || IdleTimeout <= TimeSpan.Zero || AbsoluteLifetime <= TimeSpan.Zero)
             throw new InvalidOperationException("A session lifetime is either null (off) or longer than zero.");
+
+        if (RefreshTokenKey is { Length: < 32 })
+            throw new InvalidOperationException("The refresh token key has at least 32 bytes.");
+
+        if (RotateRefreshTokens && RefreshTokenKey is null)
+            throw new InvalidOperationException("Rotating refresh tokens needs a refresh token key.");
     }
 }
 

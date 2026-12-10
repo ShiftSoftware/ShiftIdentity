@@ -6,7 +6,10 @@ using ShiftSoftware.ShiftIdentity.Data.Authentication;
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 
-/// <summary>Maintenance for a host that enabled the authority: expired operations are cleaned up once a minute.</summary>
+/// <summary>
+/// Maintenance for a host that enabled the authority, once a minute: expired operations are cleaned up, and used refresh
+/// tokens are forgotten once they have expired.
+/// </summary>
 internal sealed class AdmissionMaintenance(IServiceScopeFactory scopes, ILogger<AdmissionMaintenance> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -25,6 +28,7 @@ internal sealed class AdmissionMaintenance(IServiceScopeFactory scopes, ILogger<
                     await store.CleanupAsync(admission.Clock.GetUtcNow(), stoppingToken);
                     // Only a host that configured device sign-in has applied the migration that adds its table.
                     if (admission.Device is not null) await store.CleanupDeviceAuthorizationsAsync(admission.Clock.GetUtcNow(), stoppingToken);
+                    await store.CleanupUsedRefreshTokensAsync(admission.Clock.GetUtcNow(), stoppingToken);
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {

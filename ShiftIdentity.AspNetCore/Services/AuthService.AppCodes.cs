@@ -79,22 +79,22 @@ public partial class AuthService
         var destination = new AuthenticationClient(reference.ClientID, reference.Audience, true);
         var targetServices = services with { Client = destination };
         services.Observe?.Invoke("AppExchangeProof");
-        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, destination, unit =>
+        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, destination, async unit =>
         {
             var op = unit.Operation;
             if (op is null || op.UserID != reference.UserID || op.Purpose != AuthenticationOperationPurpose.AppExchange ||
                 op.ClientID != destination.ID || op.Audience != destination.Audience || !op.External ||
                 op.State != AuthenticationOperationState.AwaitingAppExchange)
-                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidGrant));
+                return Refuse(AuthenticationFailure.InvalidGrant);
             var refusal = CommonRefusal(targetServices, unit, op.SecurityVersion, op.PolicyRevision);
-            if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
+            if (refusal is not null) return refusal;
             var now = services.Clock.GetUtcNow();
-            if (now >= op.ExpiresAt) return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.Expired));
+            if (now >= op.ExpiresAt) return Refuse(AuthenticationFailure.Expired);
             if (op.FactorGeneration != unit.Security.FactorGeneration || !PublicApp(unit.App, destination) ||
                 op.AppBinding != BindApp(unit.App!) || op.SessionAuthenticatedAt is not { } authenticatedAt ||
                 authenticatedAt > now || op.SessionMfaSatisfied is not { } mfa ||
                 op.SessionLegacyCompatibilityExpiresAt is { } compatibilityDeadline && compatibilityDeadline <= now)
-                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
+                return Refuse(AuthenticationFailure.StaleOperation);
             if (!ValidAppChallenge(op.CodeChallenge) || !CryptographicOperations.FixedTimeEquals(
                 Convert.FromHexString(op.CodeChallenge), Convert.FromHexString(HashService.SHA512GenerateHash(request.CodeVerifier))))
             {
@@ -105,28 +105,28 @@ public partial class AuthService
                     op.State = AuthenticationOperationState.Locked;
                 }
                 unit.Audit("InvalidAppVerifier", now, op.ID);
-                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidProof));
+                return Refuse(AuthenticationFailure.InvalidProof);
             }
             if (ProviderRefusal(targetServices, op.SessionProvider) is { } providerRefusal)
-                return Task.FromResult<AuthOutcome>(providerRefusal);
+                return providerRefusal;
             if (SignInMethodRefusal(targetServices, unit.User, op.SessionProvider, op.SessionTenant) is { } method)
-                return Task.FromResult<AuthOutcome>(method);
+                return method;
             var next = SessionStep(targetServices, unit, op.SessionProvider, mfa, op.SessionTenant);
             var compatibility = op.SessionLegacyCompatibilityExpiresAt;
-            if (compatibility is null && next is not null) return Task.FromResult<AuthOutcome>(Restricted(next.Value, now));
+            if (compatibility is null && next is not null) return Restricted(next.Value, now);
             var proof = new SessionProof(op.UserID, op.SecurityVersion, op.PolicyRevision, op.FactorGeneration,
                 mfa, authenticatedAt, destination.ID, destination.Audience, true,
                 services.HashIds.Encode<UserDTO>(unit.User.ID), op.AppBinding, compatibility, op.SessionProvider, op.SessionTenant);
             ClearAppCode(op, now);
             unit.Audit("AppCodeExchanged", now, op.ID);
             // Transferring an existing session does not establish fresh authentication or clear proof failures.
-            return Task.FromResult(Issue(targetServices, unit, proof, now, freshAuthentication: false));
+            return await IssueAsync(targetServices, unit, proof, now, ct, freshAuthentication: false);
         }, ct);
     });
 
     /// <summary>
-    /// The deployed api/Auth/Refresh. A refresh token of the old format goes through the bridge. A signed one renews
-    /// the way v2/refresh renews it.
+    /// The deployed api/Auth/Refresh. A signed refresh token refreshes as on v2/refresh; one of the old format goes through
+    /// the bridge.
     /// </summary>
     internal static Task<AuthOutcome> RenewCompatibleSessionAsync(IdentityAdmissionServices services,
         RenewSessionRequest request, CancellationToken ct) => AtBoundary(async () =>
@@ -136,20 +136,20 @@ public partial class AuthService
             return Refuse(AuthenticationFailure.InvalidRequest);
         }
 
-        var proof = services.Tokens.ValidateRefresh(request.RefreshToken);
+        var credential = services.Tokens.ReadRefresh(request.RefreshToken);
 
-        if (proof is null)
+        if (credential is null)
         {
             return await ExchangeLegacyRefreshAsync(services, request, ct);
         }
 
-        return await RenewProvenSessionAsync(services, proof, request, ct);
+        return await RenewSignedAsync(services, credential, request, ct);
     });
 
     /// <summary>
-    /// v2/refresh. Renews the session that the signed refresh token belongs to: an app's session into a session of the
-    /// same app, and Identity's own session into Identity's own session. It refuses a refresh token of the old format:
-    /// only the deployed address exchanges those.
+    /// v2/refresh. Refreshes the session the refresh token belongs to: an app's session as a session of the same app, and
+    /// Identity's own session as Identity's own. It refuses a refresh token of the old format: only the deployed address
+    /// exchanges those.
     /// </summary>
     internal static Task<AuthOutcome> RenewSignedSessionAsync(IdentityAdmissionServices services,
         RenewSessionRequest request, CancellationToken ct) => AtBoundary(async () =>
@@ -159,15 +159,46 @@ public partial class AuthService
             return Refuse(AuthenticationFailure.InvalidRequest);
         }
 
-        var proof = services.Tokens.ValidateRefresh(request.RefreshToken);
+        var credential = services.Tokens.ReadRefresh(request.RefreshToken);
 
-        if (proof is null)
+        if (credential is null)
         {
             return Refuse(AuthenticationFailure.InvalidGrant);
         }
 
-        return await RenewProvenSessionAsync(services, proof, request, ct);
+        return await RenewSignedAsync(services, credential, request, ct);
     });
+
+    /// <summary>
+    /// A signed refresh token. With rotation off it renews as it always did, with or without a session in it (a token from
+    /// a time with rotation on keeps working until it expires). With rotation on, a token that names a session refreshes
+    /// that session; one without a session (issued before rotation was turned on, or while it was off) starts one, once.
+    /// An expired token is refused; with rotation on, its session ends if it was not refreshed since.
+    /// </summary>
+    private static async Task<AuthOutcome> RenewSignedAsync(IdentityAdmissionServices services, SignedInContext credential,
+        RenewSessionRequest request, CancellationToken ct)
+    {
+        var rotate = services.Options.RotateRefreshTokens;
+
+        if (credential.ExpiresAt <= services.Clock.GetUtcNow())
+        {
+            return rotate && credential.SessionID is not null
+                ? await EndExpiredSessionAsync(services, credential, ct)
+                : Refuse(AuthenticationFailure.InvalidGrant);
+        }
+
+        if (!rotate)
+        {
+            return await RenewProvenSessionAsync(services, credential.Proof, request, ct);
+        }
+
+        if (credential.SessionID is not null)
+        {
+            return await RefreshSessionAsync(services, credential, ct);
+        }
+
+        return await AdoptSignedSessionAsync(services, credential, request.RefreshToken, ct);
+    }
 
     // A refresh request names no app, so the app comes from the signed token. Identity's own session stays bound to
     // this authority. An app's session carries its own signed destination and app binding, and RenewSessionAsync

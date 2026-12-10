@@ -162,20 +162,20 @@ internal static partial class AccountSecurityService
         if (session is null) return Refuse(AuthenticationFailure.InvalidGrant);
         var reference = await AdmissionOperations.ReadAsync(services, request.Handle, AuthenticationOperationPurpose.AdministratorConfirmation, ct);
         if (reference is null || reference.UserID != session.Proof.UserID) return Refuse(AuthenticationFailure.InvalidGrant);
-        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, unit =>
+        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
             // Before the provider returns, a confirmation that also takes the password still waits for it.
             var failure = CheckConfirmation(services, unit, session, authorization, reference, request.CodeVerifier,
                 AuthenticationOperationState.AwaitingPassword, AuthenticationOperationState.AwaitingProviderCompletion);
-            if (failure is not null) return Task.FromResult<AuthOutcome>(failure);
+            if (failure is not null) return failure;
             var op = unit.Operation!;
-            if (op.PasswordProvenAt is null || op.SessionProvider is null) return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.AuthorizationPending));
-            return Task.FromResult<AuthOutcome>(ConfirmationStep(services, unit, false) switch
+            if (op.PasswordProvenAt is null || op.SessionProvider is null) return Refuse(AuthenticationFailure.AuthorizationPending);
+            return ConfirmationStep(services, unit, false) switch
             {
-                null => CompleteAdministratorConfirmation(services, unit),
+                null => await CompleteAdministratorConfirmationAsync(services, unit, session, ct),
                 AuthenticationStep.ExistingMfa => AdmissionOperations.Advance(services, op, AuthenticationOperationState.AwaitingMfa),
                 _ => Refuse(AuthenticationFailure.InvalidProof)
-            });
+            };
         }, ct);
     });
 
@@ -203,20 +203,20 @@ internal static partial class AccountSecurityService
         var valid = HashService.VerifyVersionedPassword(request.CurrentPassword, snapshot.User.Salt, snapshot.User.PasswordHash);
         var provenAt = services.Clock.GetUtcNow();
         services.Observe?.Invoke("AdministratorPasswordProof");
-        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, unit =>
+        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
             var failure = CheckConfirmation(services, unit, session, authorization, reference, request.CodeVerifier, AuthenticationOperationState.AwaitingPassword);
-            if (failure is not null) return Task.FromResult<AuthOutcome>(failure);
-            if (!SameCredential(snapshot, unit)) return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
+            if (failure is not null) return failure;
+            if (!SameCredential(snapshot, unit)) return Refuse(AuthenticationFailure.StaleOperation);
             if (!valid)
             {
                 AdmissionOperations.FailedAttempt(unit, services.Clock.GetUtcNow(), "InvalidPassword");
-                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidProof));
+                return Refuse(AuthenticationFailure.InvalidProof);
             }
             unit.Operation!.PasswordProvenAt = provenAt;
-            return Task.FromResult(LocalStep(unit, false) == AuthenticationStep.ExistingMfa
+            return LocalStep(unit, false) == AuthenticationStep.ExistingMfa
                 ? AdmissionOperations.Advance(services, unit.Operation, AuthenticationOperationState.AwaitingMfa)
-                : CompleteAdministratorConfirmation(services, unit));
+                : await CompleteAdministratorConfirmationAsync(services, unit, session, ct);
         }, ct);
     });
 
@@ -228,14 +228,14 @@ internal static partial class AccountSecurityService
         if (session is null) return Refuse(AuthenticationFailure.InvalidGrant);
         var reference = await AdmissionOperations.ReadAsync(services, request.Handle, AuthenticationOperationPurpose.AdministratorConfirmation, ct);
         if (reference is null || reference.UserID != session.Proof.UserID) return Refuse(AuthenticationFailure.InvalidGrant);
-        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, unit =>
+        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
             var failure = CheckConfirmation(services, unit, session, authorization, reference, request.CodeVerifier, AuthenticationOperationState.AwaitingMfa);
-            if (failure is not null) return Task.FromResult<AuthOutcome>(failure);
+            if (failure is not null) return failure;
             if (unit.Operation!.PasswordProvenAt is null || ConfirmationStep(services, unit, false) != AuthenticationStep.ExistingMfa)
-                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
+                return Refuse(AuthenticationFailure.StaleOperation);
             failure = AdmissionOperations.VerifyMfa(services, unit, request.Code);
-            return Task.FromResult<AuthOutcome>(failure ?? CompleteAdministratorConfirmation(services, unit));
+            return failure ?? await CompleteAdministratorConfirmationAsync(services, unit, session, ct);
         }, ct);
     });
 
@@ -255,7 +255,8 @@ internal static partial class AccountSecurityService
             AuthenticationOperationPurpose.AdministratorConfirmation, states);
     }
 
-    private static AuthOutcome CompleteAdministratorConfirmation(IdentityAdmissionServices services, IdentitySecurityTransaction unit)
+    private static async Task<AuthOutcome> CompleteAdministratorConfirmationAsync(IdentityAdmissionServices services,
+        IdentitySecurityTransaction unit, SignedInContext session, CancellationToken ct)
     {
         var operation = unit.Operation!;
         var now = services.Clock.GetUtcNow();
@@ -265,7 +266,8 @@ internal static partial class AccountSecurityService
         AdmissionOperations.Finish(operation, now);
         unit.Audit("AdministratorConfirmed", now, operation.ID);
         // Only actual password and applicable MFA proof creates this authentication time. Renewal keeps it.
-        return Issue(services, unit, proof, now);
+        // The device asking holds the confirmed session from now on, in place of its own.
+        return await IssueAsync(services, unit, proof, now, ct, replaces: session.SessionID);
     }
 
     private static byte[] SessionDigest(string authorization) => SHA256.HashData(Encoding.UTF8.GetBytes(authorization[7..]));

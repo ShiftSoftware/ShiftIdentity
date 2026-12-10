@@ -158,7 +158,7 @@ public partial class AuthService
             var proof = new SessionProof(unit.User.ID, unit.Security.SecurityVersion, unit.Policy.Revision, unit.Security.FactorGeneration,
                 mfa, authenticatedAt, services.Client.ID, services.Client.Audience, services.Client.External,
                 services.HashIds.Encode<UserDTO>(unit.User.ID), Provider: row.SessionProvider);
-            var issued = Issue(services, unit, proof, now, freshAuthentication: false);
+            var issued = await IssueAsync(services, unit, proof, now, ct, freshAuthentication: false);
             row.State = DeviceAuthorizationState.Consumed;
             row.DeviceCodeDigest = null;
             row.UserCodeDigest = null;

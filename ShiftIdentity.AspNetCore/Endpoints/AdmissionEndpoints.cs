@@ -205,6 +205,23 @@ internal static class AdmissionEndpoints
         group.MapPost(IdentityV2Routes.ProvidersComplete, async (CompleteProviderSignInRequest request,
             IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AuthService.CompleteProviderSignInAsync(services, request, ct)));
+        // Signed-in devices: the account's own, an administrator's for a user, and logging out by refresh token.
+        group.MapGet(IdentityV2Routes.Sessions, async (HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
+            Result(await AccountSecurityService.ReadDevicesAsync(services, context.Request.Headers.Authorization, null, ct)));
+        group.MapGet(IdentityV2Routes.SessionsByUserKey, async (string userKey, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
+            Result(await AccountSecurityService.ReadDevicesAsync(services, context.Request.Headers.Authorization, userKey, ct)));
+        group.MapPost(IdentityV2Routes.SessionsSignOut, async (SignOutDeviceRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
+            Result(await AccountSecurityService.SignOutDeviceAsync(services, context.Request.Headers.Authorization, request, ct)));
+        group.MapPost(IdentityV2Routes.SessionsSignOutOthers, async (HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
+            Result(await AccountSecurityService.SignOutOtherDevicesAsync(services, context.Request.Headers.Authorization, ct)));
+        group.MapPost(IdentityV2Routes.AdminSessionsSignOut, async (AdminSignOutDeviceRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
+            Result(await AccountSecurityService.AdminSignOutDeviceAsync(services, context.Request.Headers.Authorization,
+                request with { UserID = LinkTarget(services, request.UserID, request.UserKey), UserKey = null }, ct)));
+        group.MapPost(IdentityV2Routes.AdminSessionsSignOutEverywhere, async (AdminSignOutEverywhereRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
+            Result(await AccountSecurityService.AdminSignOutEverywhereAsync(services, context.Request.Headers.Authorization,
+                request with { UserID = LinkTarget(services, request.UserID, request.UserKey), UserKey = null }, ct)));
+        group.MapPost(IdentityV2Routes.Logout, async (LogOutRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
+            Result(await AccountSecurityService.LogOutAsync(services, request, ct)));
         // Device sign-in for screens: authorize, token, lookup, approve and deny.
         group.MapDeviceAuthorizationEndpoints();
     }

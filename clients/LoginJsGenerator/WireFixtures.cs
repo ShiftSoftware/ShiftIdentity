@@ -76,6 +76,11 @@ static class WireFixtures
             ["authenticatorStatus"] = new AuthenticatorStatus(true, false),
             ["providerRedirect"] = new ProviderRedirect("https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=demo"),
             ["providerLinks"] = new ProviderLinksRead([new ProviderLinkView(SignInProvider.Microsoft, "jane@example.test", false, Expires, Expires)]),
+            ["signedInDevices"] = new SignedInDevicesRead([
+                new SignedInDeviceView(7, "Dashboard", null, "Edge", "Windows", Expires, Expires, true),
+                new SignedInDeviceView(8, "Mobile", SignInProvider.Google, "Safari", "iOS 18", Expires, Expires, false),
+            ]),
+            ["devicesSignedOut"] = new DevicesSignedOut(1),
             ["deviceAuthorizationStarted"] = new DeviceAuthorizationStarted("device-code", "BCDFGHJK", "https://identity.example.test/Identity/device",
                 "https://identity.example.test/Identity/device?code=BCDF-GHJK", 600, 5),
             ["deviceAuthorization"] = new DeviceAuthorizationView("BCDFGHJK", "Service Screen", null, DeviceAuthorizationState.Pending, Expires.AddMinutes(-5), Expires),

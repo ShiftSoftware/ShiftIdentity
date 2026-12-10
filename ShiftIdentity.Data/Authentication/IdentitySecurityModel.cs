@@ -1,13 +1,14 @@
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
 
 namespace ShiftSoftware.ShiftIdentity.Data.Authentication;
 
 /// <summary>
-/// The authority's schema: security state, operations, policy, audit, throttle and device sign-in tables in the ShiftIdentity schema.
+/// The authority's schema: security state, operations, policy, audit, throttle, device sign-in and session tables in the ShiftIdentity schema.
 /// <see cref="ShiftIdentityDbContext"/> configures it for every host, so a host's next migration carries the additive
 /// expansion whether or not it has enabled the authority; the tables stay empty until it does. Calling this again on a
 /// model that already has the schema is a no-op, so a context that configured it explicitly before keeps working.
@@ -100,6 +101,29 @@ public static class IdentitySecurityModel
         // OtherDatabases adapts it with the identity's own tables.
         builder.ConfigureAuthThrottle("AuthThrottleBuckets", "ShiftIdentity");
 
+        // The package's session table: one row per signed-in device. Off SQL Server, OtherDatabases adapts it too.
+        builder.ConfigureAuthSessions<UserSession, User>(new()
+        {
+            Name = "UserSessions",
+            Schema = "ShiftIdentity",
+            AccountColumn = "UserID",
+        });
+
+        builder.Entity<UserSession>(ConfigureSession);
+
+        // Refresh tokens issued without a session, each used once with rotation on.
+        builder.Entity<UsedRefreshToken>(e =>
+        {
+            e.ToTable("UsedRefreshTokens", "ShiftIdentity", t =>
+                t.HasCheckConstraint("CK_UsedRefreshTokens_Digest", "DATALENGTH([TokenDigest]) = 32 AND [ExpiresAt] > [UsedAt]"));
+            e.HasKey(x => x.ID);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserID).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.TokenDigest).HasMaxLength(32);
+            e.HasIndex(x => x.TokenDigest).IsUnique();
+            e.HasIndex(x => x.ExpiresAt);
+            e.HasIndex(x => x.UserID);
+        });
+
         builder.Entity<DeviceAuthorization>(e =>
         {
             e.ToTable("DeviceAuthorizations", "ShiftIdentity", t =>
@@ -122,6 +146,22 @@ public static class IdentitySecurityModel
             e.HasIndex(x => new { x.ExpiresAt, x.State });
             e.HasIndex(x => x.UserID);
         });
+    }
+
+    private static void ConfigureSession(EntityTypeBuilder<UserSession> e)
+    {
+        e.ToTable(t => t.HasCheckConstraint(
+            "CK_UserSessions_Context",
+            "[FactorGeneration] >= 1 AND [PolicyRevision] >= 1"
+            + " AND ([Provider] IS NULL OR [Provider] IN (1, 2))"
+            + " AND ([Tenant] IS NULL OR [Provider] = 1)"
+            + " AND ([ProviderConfirmed] = 0 OR [Provider] IS NOT NULL)"));
+
+        e.Property(x => x.ClientID).HasMaxLength(255);
+        e.Property(x => x.Audience).HasMaxLength(255);
+        e.Property(x => x.AppBinding).HasMaxLength(64);
+        e.Property(x => x.Tenant).HasMaxLength(36);
+        e.Property(x => x.UserAgent).HasMaxLength(512);
     }
 
     private static void ConfigureSecurityState(EntityTypeBuilder<UserSecurityState> e)

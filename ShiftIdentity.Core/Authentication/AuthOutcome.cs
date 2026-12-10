@@ -27,6 +27,8 @@ namespace ShiftSoftware.ShiftIdentity.Core.Authentication;
 [JsonDerivedType(typeof(DeviceAuthorizationStarted), "deviceAuthorizationStarted")]
 [JsonDerivedType(typeof(DeviceAuthorizationView), "deviceAuthorization")]
 [JsonDerivedType(typeof(AppCodeIssued), "appCode")]
+[JsonDerivedType(typeof(SignedInDevicesRead), "signedInDevices")]
+[JsonDerivedType(typeof(DevicesSignedOut), "devicesSignedOut")]
 [TypeScriptModel]
 public abstract record AuthOutcome;
 

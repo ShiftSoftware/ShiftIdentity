@@ -1,4 +1,5 @@
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -32,6 +33,8 @@ namespace Microsoft.Extensions.DependencyInjection
             services.TryAddSingleton(configuration);
             services.TryAddScoped<ISecurityEmailSink, HostSecurityEmailSink>();
             services.AddScoped<IIdentitySecurityStore, SqlIdentitySecurityStore>();
+            // A new session keeps the request's User-Agent, to name the device in the list.
+            services.AddHttpContextAccessor();
 
             if (registration.MicrosoftReady(configuration.Authority.Microsoft) && configuration.Authority.Microsoft is { } microsoft)
             {
@@ -70,6 +73,7 @@ namespace Microsoft.Extensions.DependencyInjection
                     Google = sp.GetService<GoogleSignIn>(),
                     Device = current.Device,
                     TrustedTenants = current.TrustedTenants,
+                    UserAgent = sp.GetService<IHttpContextAccessor>()?.HttpContext?.Request.Headers.UserAgent.ToString(),
                     ActionTrees = sp.GetService<ITypeAuthService>()?.GetRegisteredActionTrees() is { Length: > 0 } trees ? trees : [typeof(ShiftIdentityActions)]
                 };
             });

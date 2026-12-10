@@ -67,6 +67,9 @@ public sealed class AuthorityRegistrationTests
         Assert.Equal(3600, options.RefreshLifetimeSeconds);
         Assert.Equal(72000, options.AdministratorAuthenticationGraceSeconds);
         Assert.Equal(1, options.PolicyRevision);
+        Assert.False(options.RotateRefreshTokens);
+        Assert.Equal(10, options.RefreshReuseGraceSeconds);
+        Assert.Equal(120, options.RefreshReissueGraceSeconds);
         Assert.Equal(new AuthenticationClient("identity-host", "configured-api"), registration.Client);
         Assert.True(registration.MfaEnabled); Assert.False(registration.MfaMandatory); Assert.True(registration.RequireVerifiedEmail);
         Assert.Equal("identity-host", registration.ClientDisplayName);
@@ -89,6 +92,34 @@ public sealed class AuthorityRegistrationTests
         Assert.Equal(new AuthenticationClient("identity-host", "explicit-api"), registration.Client);
         Assert.Equal("Identity", registration.ClientDisplayName);
         Assert.Equal("https://identity.invalid/app/", registration.RedirectUri);
+    }
+
+    [Fact]
+    public void The_session_settings_come_from_the_authority_settings()
+    {
+        var configuration = Valid();
+        configuration.Authority.RotateRefreshTokens = true;
+        configuration.Authority.RefreshReuseGraceSeconds = 30;
+        configuration.Authority.RefreshReissueGraceSeconds = 600;
+
+        var options = IdentityAuthorityRegistration.Create(configuration).Options;
+        var sessions = IdentityAdmissionServices.SessionOptions(options);
+
+        Assert.Equal(options.Issuer, sessions.Issuer);
+        Assert.Equal(TimeSpan.FromSeconds(options.AccessLifetimeSeconds), sessions.AccessTokenLifetime);
+        Assert.True(sessions.RotateRefreshTokens);
+        Assert.True(sessions.HostTransactions);
+        Assert.True(sessions.DeleteEndedSessions);
+        Assert.Equal(TimeSpan.FromSeconds(30), sessions.ReuseGraceWindow);
+        Assert.Equal(TimeSpan.FromMinutes(10), sessions.ReissueGraceWindow);
+        // The refresh lifetime slides with every refresh, as the signed refresh token's did; no other limit.
+        Assert.Equal(TimeSpan.FromSeconds(options.RefreshLifetimeSeconds), sessions.IdleTimeout);
+        Assert.Null(sessions.RefreshTokenLifetime);
+        Assert.Null(sessions.AbsoluteLifetime);
+        // Derived from the refresh key, never the refresh key itself, which still signs the older refresh tokens.
+        Assert.Equal(32, sessions.RefreshTokenKey!.Length);
+        Assert.NotEqual(options.RefreshKey.Take(32), sessions.RefreshTokenKey);
+        Assert.Equal(sessions.RefreshTokenKey, IdentityAdmissionServices.SessionOptions(options).RefreshTokenKey);
     }
 
     [Fact]
@@ -116,6 +147,10 @@ public sealed class AuthorityRegistrationTests
         { "Authority.RefreshLifetimeSeconds", c => { c.RefreshToken.ExpireSeconds = 0; c.Authority.RefreshLifetimeSeconds = null; } },
         { "Authority.AdministratorAuthenticationGraceSeconds", c => c.Authority.AdministratorAuthenticationGraceSeconds = 0 },
         { "Authority.AdministratorAuthenticationGraceSeconds", c => c.Authority.AdministratorAuthenticationGraceSeconds = -1 },
+        { "Authority.RefreshReuseGraceSeconds", c => c.Authority.RefreshReuseGraceSeconds = -1 },
+        { "Authority.RefreshReuseGraceSeconds", c => c.Authority.RefreshReuseGraceSeconds = 301 },
+        { "Authority.RefreshReissueGraceSeconds", c => c.Authority.RefreshReissueGraceSeconds = -1 },
+        { "Authority.RefreshReissueGraceSeconds", c => c.Authority.RefreshReissueGraceSeconds = 3601 },
         { "Token.RSAPrivateKeyBase64", c => c.Token.RSAPrivateKeyBase64 = PublicKey },
         { "Token.Issuer", c => c.Token.Issuer = "" },
         { "FactorProtection", c => c.FactorProtection = new() },

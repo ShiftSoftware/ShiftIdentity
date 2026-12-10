@@ -67,6 +67,7 @@ public static class AuthSessionModel
 
         entity.Property(x => x.RefreshTokenHash).HasMaxLength(32);
         entity.Property(x => x.PreviousRefreshTokenHash).HasMaxLength(32);
+        entity.Property(x => x.AdoptionKey).HasMaxLength(32);
 
         ConfigureAccount<TSession, TAccount>(entity);
 
@@ -75,12 +76,16 @@ public static class AuthSessionModel
         entity.HasIndex(x => x.PreviousRefreshTokenHash);
         entity.HasIndex(x => x.AccountID);
 
+        // One session per adopted sign-in, found by the account and the key.
+        entity.HasIndex(x => new { x.AccountID, x.AdoptionKey }).IsUnique();
+
         if (table.ForSqlServer)
         {
             entity.ToTable(table.Name, table.Schema, t => t.HasCheckConstraint(
                 "CK_" + table.Name + "_Session",
                 "([RefreshTokenHash] IS NULL OR DATALENGTH([RefreshTokenHash]) = 32)"
                 + " AND ([PreviousRefreshTokenHash] IS NULL OR DATALENGTH([PreviousRefreshTokenHash]) = 32)"
+                + " AND ([AdoptionKey] IS NULL OR DATALENGTH([AdoptionKey]) = 32)"
                 + " AND (([RevokedAt] IS NULL AND [RevokeReason] IS NULL) OR ([RevokedAt] IS NOT NULL AND [RevokeReason] IS NOT NULL))"));
 
             entity.Property(x => x.RowVersion).IsRowVersion();

@@ -30,6 +30,7 @@ public sealed class SessionSqlTests : IAsyncLifetime
     private static readonly AuthSessionOptions<Account> Options = new()
     {
         Issuer = "https://identity.example.com",
+        RefreshTokenKey = Enumerable.Range(1, 32).Select(x => (byte)x).ToArray(),
     };
 
     public async ValueTask InitializeAsync()
@@ -124,7 +125,7 @@ public sealed class SessionSqlTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Two_refreshes_of_one_token_at_once_both_get_a_pair_and_nothing_ends()
+    public async Task Two_refreshes_of_one_token_at_once_get_the_same_new_token_and_nothing_ends()
     {
         for (var round = 0; round < 5; round++)
         {
@@ -133,7 +134,8 @@ public sealed class SessionSqlTests : IAsyncLifetime
             var results = await Task.WhenAll(Task.Run(() => Refresh(token)), Task.Run(() => Refresh(token)));
 
             Assert.All(results, x => Assert.Equal(AuthRefreshStatus.Refreshed, x.Status));
-            Assert.NotEqual(results[0].Tokens!.RefreshToken, results[1].Tokens!.RefreshToken);
+            Assert.Equal(results[0].Tokens!.RefreshToken, results[1].Tokens!.RefreshToken);
+            Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(results[1].Tokens!.RefreshToken)).Status);
         }
 
         // Each round signed the device in again, which ended the round before it; the last session is live.

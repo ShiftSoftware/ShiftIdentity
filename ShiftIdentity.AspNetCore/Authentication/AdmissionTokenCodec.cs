@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
+using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.Tokens;
 using ShiftSoftware.ShiftIdentity.Core.DTOs;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
@@ -30,18 +31,114 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
     internal const string Tenant = "shift_tenant";
     // A provider session whose authentication time is a fresh sign-in at that provider, made to confirm an administrator.
     internal const string Confirmed = "shift_confirmed";
+    // The signed-in device's session. Only tokens issued with refresh token rotation on carry it: an access token, and a
+    // refresh token, whose jti is then the session's current token ID.
+    internal const string SessionID = "sid";
 
+    /// <summary>
+    /// Both tokens with rotation off: signed, the refresh token carrying the sign-in, and no session (no <c>sid</c>).
+    /// </summary>
     public TokenDTO Issue(IssuanceDecision decision)
     {
         var proof = decision.Proof;
+        var now = decision.AdmittedAt;
+
+        CheckIssuable(proof, now);
+
+        var common = CommonClaims(proof);
+        var accessClaims = common.Concat(decision.Claims).Append(new Claim(Purpose, "access"));
+        var accessExpiresAt = Deadline(now, options.AccessLifetimeSeconds, proof.LegacyCompatibilityExpiresAt);
+        var refreshExpiresAt = Deadline(now, options.RefreshLifetimeSeconds, proof.LegacyCompatibilityExpiresAt);
+
+        // The access token is signed through the key ring, so its header names the key (kid); the payload is as before.
+        var access = AccessKeys.WriteToken(
+            options.Issuer,
+            proof.Audience,
+            Stamped(accessClaims, now),
+            now.UtcDateTime,
+            accessExpiresAt.UtcDateTime);
+
+        var refresh = Encode(common.Append(new Claim(Purpose, "refresh")), options.RefreshAudience, now, refreshExpiresAt,
+            new SigningCredentials(new SymmetricSecurityKey(options.RefreshKey), SecurityAlgorithms.HmacSha512));
+
+        return new TokenDTO
+        {
+            Token = access,
+            RefreshToken = refresh,
+            TokenLifeTimeInSeconds = Lifetime(now, accessExpiresAt, options.AccessLifetimeSeconds, proof.LegacyCompatibilityExpiresAt),
+            RefreshTokenLifeTimeInSeconds = Lifetime(now, refreshExpiresAt, options.RefreshLifetimeSeconds, proof.LegacyCompatibilityExpiresAt),
+            UserData = UserData(decision),
+        };
+    }
+
+    /// <summary>
+    /// A session's access token: the subject, the audience and every claim the signed format carried; the sessions add
+    /// <c>sid</c>, <c>jti</c>, <c>iat</c>, <c>nbf</c> and <c>exp</c>.
+    /// </summary>
+    public AuthAccessToken AccessToken(IssuanceDecision decision)
+    {
+        var proof = decision.Proof;
+
+        CheckIssuable(proof, decision.AdmittedAt);
+
+        var claims = CommonClaims(proof)
+            .Where(x => x.Type != "sub")
+            .Concat(decision.Claims)
+            .Append(new Claim(Purpose, "access"))
+            .ToList();
+
+        return new(proof.Subject, claims)
+        {
+            Audience = proof.Audience,
+        };
+    }
+
+    /// <summary>
+    /// The answer to a sign-in or a refresh with rotation on, in the shape it always had: the session's access token, and
+    /// a signed refresh token carrying the sign-in as before, plus the session (<c>sid</c>) and the session's current
+    /// token ID (<c>jti</c>), which the session holds as a hash.
+    /// </summary>
+    public TokenDTO Answer(IssuanceDecision decision, AuthTokens tokens, long sessionID)
+    {
+        var now = decision.AdmittedAt;
+        var deadline = decision.Proof.LegacyCompatibilityExpiresAt;
+        var refreshExpiresAt = tokens.RefreshTokenExpiresAt ?? Deadline(now, options.RefreshLifetimeSeconds, deadline);
+
+        var claims = CommonClaims(decision.Proof)
+            .Append(new Claim(Purpose, "refresh"))
+            .Append(new Claim(SessionID, sessionID.ToString(CultureInfo.InvariantCulture)));
+
+        var refresh = Encode(
+            claims,
+            options.RefreshAudience,
+            now,
+            refreshExpiresAt,
+            new SigningCredentials(new SymmetricSecurityKey(options.RefreshKey), SecurityAlgorithms.HmacSha512),
+            tokens.RefreshToken);
+
+        return new TokenDTO
+        {
+            Token = tokens.AccessToken,
+            RefreshToken = refresh,
+            TokenLifeTimeInSeconds = Lifetime(now, tokens.AccessTokenExpiresAt, options.AccessLifetimeSeconds, deadline),
+            RefreshTokenLifeTimeInSeconds = Lifetime(now, refreshExpiresAt, options.RefreshLifetimeSeconds, deadline),
+            UserData = UserData(decision),
+        };
+    }
+
+    private void CheckIssuable(SessionProof proof, DateTimeOffset now)
+    {
         if (proof.UserID <= 0 || string.IsNullOrWhiteSpace(proof.Subject) || proof.SecurityVersion < 1 || proof.PolicyRevision != options.PolicyRevision ||
             options.AccessLifetimeSeconds is < 1 or > 900 || options.RefreshLifetimeSeconds < 1 ||
             options.RefreshKey.Length < 64 || options.OperationKey.Length < 32 ||
-            proof.LegacyCompatibilityExpiresAt is { } compatibilityDeadline && compatibilityDeadline <= decision.AdmittedAt ||
+            proof.LegacyCompatibilityExpiresAt is { } compatibilityDeadline && compatibilityDeadline <= now ||
             proof.Tenant is not null && (proof.Provider != Core.Authentication.SignInProvider.Microsoft || !IsTenant(proof.Tenant)) ||
             proof.ProviderConfirmed && proof.Provider is null)
             throw new InvalidOperationException("Invalid admission configuration.");
-        var now = decision.AdmittedAt;
+    }
+
+    private static List<Claim> CommonClaims(SessionProof proof)
+    {
         var common = new List<Claim>
         {
             new("sub", proof.Subject), new(UserID, proof.UserID.ToString(CultureInfo.InvariantCulture)),
@@ -58,42 +155,35 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
         if (proof.ProviderConfirmed) common.Add(new(Confirmed, "true"));
         if (proof.LegacyCompatibilityExpiresAt is { } legacyDeadline)
             common.Add(new(LegacyCompatibility, legacyDeadline.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)));
-        var accessClaims = common.Concat(decision.Claims).Append(new Claim(Purpose, "access"));
-        var accessExpiresAt = Deadline(now, options.AccessLifetimeSeconds, proof.LegacyCompatibilityExpiresAt);
-        var refreshExpiresAt = Deadline(now, options.RefreshLifetimeSeconds, proof.LegacyCompatibilityExpiresAt);
-
-        // The access token is signed through the key ring, so its header names the key (kid); the payload is as before.
-        var access = AccessKeys.WriteToken(
-            options.Issuer,
-            proof.Audience,
-            Stamped(accessClaims, now),
-            now.UtcDateTime,
-            accessExpiresAt.UtcDateTime);
-
-        var refresh = Encode(common.Append(new Claim(Purpose, "refresh")), options.RefreshAudience, now, refreshExpiresAt,
-            new SigningCredentials(new SymmetricSecurityKey(options.RefreshKey), SecurityAlgorithms.HmacSha512));
-        return new TokenDTO
-        {
-            Token = access, RefreshToken = refresh,
-            TokenLifeTimeInSeconds = Lifetime(now, accessExpiresAt, options.AccessLifetimeSeconds, proof.LegacyCompatibilityExpiresAt),
-            RefreshTokenLifeTimeInSeconds = Lifetime(now, refreshExpiresAt, options.RefreshLifetimeSeconds, proof.LegacyCompatibilityExpiresAt),
-            UserData = new TokenUserDataDTO { ID = proof.UserID.ToString(CultureInfo.InvariantCulture),
-                Username = decision.Username, FullName = decision.FullName, CompanyType = decision.CompanyType,
-                Emails = decision.Email is null ? null! : [new EmailDTO { Email = decision.Email }],
-                Phones = decision.Phone is null ? null! : [new PhoneDTO { Phone = decision.Phone }],
-                UserSignature = string.IsNullOrWhiteSpace(decision.Signature) ? null :
-                    JsonSerializer.Deserialize<IEnumerable<ShiftSoftware.ShiftEntity.Model.Dtos.ShiftFileDTO>>(decision.Signature) }
-        };
+        return common;
     }
+
+    private static TokenUserDataDTO UserData(IssuanceDecision decision) => new()
+    {
+        ID = decision.Proof.UserID.ToString(CultureInfo.InvariantCulture),
+        Username = decision.Username,
+        FullName = decision.FullName,
+        CompanyType = decision.CompanyType,
+        Emails = decision.Email is null ? null! : [new EmailDTO { Email = decision.Email }],
+        Phones = decision.Phone is null ? null! : [new PhoneDTO { Phone = decision.Phone }],
+        UserSignature = string.IsNullOrWhiteSpace(decision.Signature) ? null :
+            JsonSerializer.Deserialize<IEnumerable<ShiftSoftware.ShiftEntity.Model.Dtos.ShiftFileDTO>>(decision.Signature),
+    };
 
     public SessionProof? ValidateRefresh(string token, AuthenticationClient client) => ValidateCredential(token, client, false)?.Proof;
 
     // The deployed refresh request has no AppId. Read its context only after signature and schema validation.
     public SessionProof? ValidateRefresh(string token) => ValidateCredential(token, null, false)?.Proof;
 
+    /// <summary>
+    /// A refresh token with its session and token ID when it has them, checked as <see cref="ValidateRefresh(string)"/>
+    /// checks it except that an expired one is returned too, with its expiry, so that its session can be ended.
+    /// </summary>
+    public SignedInContext? ReadRefresh(string token) => ValidateCredential(token, null, false, allowExpired: true);
+
     public SignedInContext? ValidateAccess(string token, AuthenticationClient client) => ValidateCredential(token, client, true);
 
-    private SignedInContext? ValidateCredential(string token, AuthenticationClient? client, bool access)
+    private SignedInContext? ValidateCredential(string token, AuthenticationClient? client, bool access, bool allowExpired = false)
     {
         try
         {
@@ -130,7 +220,7 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
                     nbf is not null &&
                     exp is not null &&
                     nbf <= clock.GetUtcNow().UtcDateTime &&
-                    exp > clock.GetUtcNow().UtcDateTime,
+                    (allowExpired || exp > clock.GetUtcNow().UtcDateTime),
             };
 
             var principal = handler.ValidateToken(token, parameters, out _);
@@ -162,7 +252,7 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
                 if (!long.TryParse(compatibilityClaims[0], NumberStyles.None, CultureInfo.InvariantCulture, out var deadlineSeconds))
                     return null;
                 compatibilityDeadline = DateTimeOffset.FromUnixTimeSeconds(deadlineSeconds);
-                if (compatibilityDeadline <= clock.GetUtcNow() || DateTimeOffset.FromUnixTimeSeconds(expiry) > compatibilityDeadline)
+                if ((!allowExpired && compatibilityDeadline <= clock.GetUtcNow()) || DateTimeOffset.FromUnixTimeSeconds(expiry) > compatibilityDeadline)
                     return null;
             }
             var tenants = principal.FindAll(Tenant).Select(c => c.Value).ToArray();
@@ -170,9 +260,22 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
                 (provider != Core.Authentication.SignInProvider.Microsoft || !IsTenant(tenants[0])))) return null;
             var confirmed = principal.FindAll(Confirmed).Select(c => c.Value).ToArray();
             if (confirmed.Length > 1 || (confirmed.Length == 1 && (confirmed[0] != "true" || provider is null))) return null;
+            // A token issued with rotation on names its session; a refresh token's jti is then the session's token ID.
+            var sessions = principal.FindAll(SessionID).Select(c => c.Value).ToArray();
+            long? sessionID = null;
+            string? tokenID = null;
+            if (sessions.Length > 1) return null;
+            if (sessions.Length == 1)
+            {
+                if (!long.TryParse(sessions[0], NumberStyles.None, CultureInfo.InvariantCulture, out var sid) || sid < 1)
+                    return null;
+                sessionID = sid;
+                if (!access && (tokenID = Single("jti")) is not { Length: > 0 and <= 128 })
+                    return null;
+            }
             return new(new(userID, version, policy, factor, Single(Mfa) == "true", authTime, client.ID, client.Audience,
                 client.External, Single("sub")!, appBindings.SingleOrDefault(), compatibilityDeadline, provider, tenants.SingleOrDefault(),
-                confirmed.Length == 1), DateTimeOffset.FromUnixTimeSeconds(expiry));
+                confirmed.Length == 1), DateTimeOffset.FromUnixTimeSeconds(expiry), sessionID, tokenID);
         }
         catch (Exception e) when (e is SecurityTokenException or ArgumentException or FormatException or JsonException)
         {
@@ -181,7 +284,7 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
     }
 
     // The route names how the session's account was proved: "local" (password, with any MFA) or the sign-in provider.
-    private static string RouteOf(Core.Authentication.SignInProvider? provider) => provider switch
+    internal static string RouteOf(Core.Authentication.SignInProvider? provider) => provider switch
     {
         null => "local",
         { } signedIn => ProviderSignIn.RouteName(signedIn)
@@ -196,20 +299,22 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
         return value == "local" || provider is not null;
     }
 
-    private SigningKeyRing AccessKeys => AccessSigningKeys.For(options.AccessPrivateKey, options.AcceptedAccessPublicKeys);
+    internal SigningKeyRing AccessKeys => AccessSigningKeys.For(options.AccessPrivateKey, options.AcceptedAccessPublicKeys);
 
-    private static IEnumerable<Claim> Stamped(IEnumerable<Claim> claims, DateTimeOffset now)
+    // Every token has a jti: a new GUID, or the session's token ID for a refresh token issued with rotation on.
+    private static IEnumerable<Claim> Stamped(IEnumerable<Claim> claims, DateTimeOffset now, string? tokenID = null)
     {
         var issuedAt = now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
 
         return claims
-            .Append(new("jti", Guid.NewGuid().ToString("N")))
+            .Append(new("jti", tokenID ?? Guid.NewGuid().ToString("N")))
             .Append(new("iat", issuedAt, ClaimValueTypes.Integer64));
     }
 
-    private string Encode(IEnumerable<Claim> claims, string audience, DateTimeOffset now, DateTimeOffset expiresAt, SigningCredentials key)
+    private string Encode(IEnumerable<Claim> claims, string audience, DateTimeOffset now, DateTimeOffset expiresAt, SigningCredentials key,
+        string? tokenID = null)
     {
-        var jwt = new JwtSecurityToken(options.Issuer, audience, Stamped(claims, now), now.UtcDateTime, expiresAt.UtcDateTime, key);
+        var jwt = new JwtSecurityToken(options.Issuer, audience, Stamped(claims, now, tokenID), now.UtcDateTime, expiresAt.UtcDateTime, key);
 
         return new JwtSecurityTokenHandler().WriteToken(jwt);
     }

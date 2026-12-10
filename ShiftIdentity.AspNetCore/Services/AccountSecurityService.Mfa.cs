@@ -106,11 +106,11 @@ internal static partial class AccountSecurityService
         var reference = await AdmissionOperations.ReadAnyAsync(services, handle, ct, AuthenticationOperationPurpose.MfaEnrollment,
             AuthenticationOperationPurpose.MfaReplacement, AuthenticationOperationPurpose.MfaRecovery, AuthenticationOperationPurpose.PasswordChange);
         if (reference is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, unit =>
+        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
             var refusal = AdmissionOperations.Check(services, unit, reference, request.CodeVerifier, reference.Purpose,
                 AuthenticationOperationState.AwaitingNewFactor);
-            if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
+            if (refusal is not null) return refusal;
             var op = unit.Operation!;
             var replacing = op.Purpose == AuthenticationOperationPurpose.MfaReplacement;
             var recovering = op.Purpose == AuthenticationOperationPurpose.MfaRecovery;
@@ -118,7 +118,7 @@ internal static partial class AccountSecurityService
                 recovering != unit.Security.LocalMfaRecoveryRequired ||
                 (replacing ? op.MfaProvenAt is null : op.PasswordProvenAt is null) ||
                 (op.Purpose == AuthenticationOperationPurpose.PasswordChange && (op.PendingPasswordHash is null || op.PendingPasswordSalt is null)))
-                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
+                return Refuse(AuthenticationFailure.StaleOperation);
             var secret = MfaMaterial.ReadPending(services, op);
             try
             {
@@ -128,7 +128,7 @@ internal static partial class AccountSecurityService
                     new VerificationWindow(unit.Policy.TotpWindowPast, unit.Policy.TotpWindowFuture)))
                 {
                     AdmissionOperations.FailedAttempt(unit, now, "InvalidNewMfa");
-                    return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidProof));
+                    return Refuse(AuthenticationFailure.InvalidProof);
                 }
                 var authenticatedAt = replacing ? op.MfaProvenAt!.Value : op.PasswordProvenAt!.Value;
                 MfaMaterial.Activate(services, unit.Security, secret, step);
@@ -137,9 +137,9 @@ internal static partial class AccountSecurityService
                 op.MfaProvenAt = now;
                 if (op.Purpose == AuthenticationOperationPurpose.PasswordChange)
                 {
-                    var changed = (PasswordChanged)ApplyPasswordChange(services, unit, op.PendingPasswordHash!, op.PendingPasswordSalt!, now);
+                    var changed = (PasswordChanged)await ApplyPasswordChangeAsync(services, unit, op.PendingPasswordHash!, op.PendingPasswordSalt!, now, ct);
                     unit.Audit("MfaEnrolled", now, op.ID);
-                    return Task.FromResult<AuthOutcome>(new MfaChanged(changed.Continuation, PasswordAlsoChanged: true));
+                    return new MfaChanged(changed.Continuation, PasswordAlsoChanged: true);
                 }
                 unit.Security.SecurityVersion = checked(unit.Security.SecurityVersion + 1);
                 AdmissionOperations.Finish(op, now);
@@ -147,11 +147,11 @@ internal static partial class AccountSecurityService
                 if (recovering)
                 {
                     unit.Security.MfaRecoveryOperationID = null;
-                    return Task.FromResult<AuthOutcome>(new MfaChanged(new ReturnToLogin()));
+                    return new MfaChanged(new ReturnToLogin());
                 }
                 var remaining = SessionStep(services, unit, op.SessionProvider, true, op.SessionTenant);
-                return Task.FromResult<AuthOutcome>(new MfaChanged(remaining is { } next ? Restricted(next, now)
-                    : Issue(services, unit, Proof(unit, services, true, authenticatedAt), now)));
+                return new MfaChanged(remaining is { } next ? Restricted(next, now)
+                    : await IssueAsync(services, unit, Proof(unit, services, true, authenticatedAt), now, ct));
             }
             finally { CryptographicOperations.ZeroMemory(secret); }
         }, ct);

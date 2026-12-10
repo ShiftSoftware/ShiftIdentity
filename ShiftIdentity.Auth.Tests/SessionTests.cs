@@ -12,7 +12,7 @@ using Keys = ShiftIdentity.Auth.Tests.TestKeys;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Tests;
 
-public sealed class SessionTests : IAsyncLifetime
+public sealed partial class SessionTests : IAsyncLifetime
 {
     private const string Issuer = "https://identity.example.com";
     private const string Phone = "phone-1";
@@ -49,6 +49,8 @@ public sealed class SessionTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync() => await connection.DisposeAsync();
 
+    private static readonly byte[] RefreshKey = Enumerable.Range(1, 32).Select(x => (byte)x).ToArray();
+
     private SessionDb NewDb() => new(new DbContextOptionsBuilder<SessionDb>().UseSqlite(connection).Options);
 
     private static AuthSessionOptions<Account> Options(Action<AuthSessionOptions<Account>>? change = null)
@@ -58,6 +60,7 @@ public sealed class SessionTests : IAsyncLifetime
             Issuer = Issuer,
             Audience = "example-api",
             Claims = new HostClaims(),
+            RefreshTokenKey = RefreshKey,
         };
 
         options.UseSecurityState<AccountState>();
@@ -371,6 +374,7 @@ public sealed class SessionTests : IAsyncLifetime
         var options = new AuthSessionOptions<Account>
         {
             Issuer = Issuer,
+            RefreshTokenKey = RefreshKey,
         };
 
         var signedIn = await SignIn(accountID: 2, options: options);

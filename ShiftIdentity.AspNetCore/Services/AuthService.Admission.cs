@@ -39,28 +39,28 @@ public partial class AuthService
             var upgrade = validPassword && VersionedPasswordHash.NeedsUpgrade(snapshot.User.PasswordHash)
                 ? HashService.GenerateVersionedHash(request.Password) : null;
             services.Observe?.Invoke("PasswordProof");
-            return await services.Store.AdmitAsync<AuthOutcome>(snapshot.User.ID, null, services.Client, unit =>
+            return await services.Store.AdmitAsync<AuthOutcome>(snapshot.User.ID, null, services.Client, async unit =>
             {
                 var now = services.Clock.GetUtcNow();
                 var refusal = CommonRefusal(services, unit, snapshot.Security.SecurityVersion, snapshot.Policy.Revision);
-                if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
+                if (refusal is not null) return refusal;
                 if (!CryptographicOperations.FixedTimeEquals(snapshot.User.PasswordHash, unit.User.PasswordHash) ||
                     !CryptographicOperations.FixedTimeEquals(snapshot.User.Salt, unit.User.Salt) ||
                     snapshot.Security.FactorGeneration != unit.Security.FactorGeneration)
-                    return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
+                    return Refuse(AuthenticationFailure.StaleOperation);
                 if (BudgetExhausted(unit.Security, now))
-                    return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.AttemptsExhausted));
+                    return Refuse(AuthenticationFailure.AttemptsExhausted);
                 if (unit.User.LockDownUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
-                    return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.AttemptsExhausted));
+                    return Refuse(AuthenticationFailure.AttemptsExhausted);
                 if (!validPassword)
                 {
                     FailedProof(unit.Security, now);
                     unit.Audit("InvalidPassword", now);
-                    return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidProof));
+                    return Refuse(AuthenticationFailure.InvalidProof);
                 }
-                if (now >= startedAt.AddMinutes(5)) return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.Expired));
+                if (now >= startedAt.AddMinutes(5)) return Refuse(AuthenticationFailure.Expired);
                 // Only after a correct password, so the refusal never says which usernames are held to a tenant.
-                if (SignInMethodRefusal(services, unit.User, null, null) is { } method) return Task.FromResult<AuthOutcome>(method);
+                if (SignInMethodRefusal(services, unit.User, null, null) is { } method) return method;
                 // A correct password clears the counter the direct issuer (an Azure Functions login) keeps on the same
                 // account, and records the sign-in, also before a further step.
                 unit.User.LoginAttempts = 0;
@@ -72,13 +72,13 @@ public partial class AuthService
                     unit.User.PasswordHash = upgrade.PasswordHash;
                     unit.User.Salt = upgrade.Salt;
                 }
-                return Task.FromResult(ContinuePasswordLogin(services, unit, request.CodeChallenge, startedAt, provenAt));
+                return await ContinuePasswordLoginAsync(services, unit, request.CodeChallenge, startedAt, provenAt, ct);
             }, ct);
         });
 
     // All local restrictions use the locked staged policy/factor state.
-    private static AuthOutcome ContinuePasswordLogin(IdentityAdmissionServices services, IdentitySecurityTransaction unit,
-        string challenge, DateTimeOffset started, DateTimeOffset provenAt)
+    private static async Task<AuthOutcome> ContinuePasswordLoginAsync(IdentityAdmissionServices services, IdentitySecurityTransaction unit,
+        string challenge, DateTimeOffset started, DateTimeOffset provenAt, CancellationToken ct)
     {
         var next = LocalStep(unit, false);
         return next switch
@@ -93,7 +93,7 @@ public partial class AuthService
                 AuthenticationOperationPurpose.Login, AuthenticationOperationState.AwaitingMfa,
                 challenge, started, started.AddMinutes(5), passwordProvenAt: provenAt),
             { } step => Restricted(step, services.Clock.GetUtcNow()),
-            null => Issue(services, unit, Proof(unit, services, false, provenAt), services.Clock.GetUtcNow())
+            null => await IssueAsync(services, unit, Proof(unit, services, false, provenAt), services.Clock.GetUtcNow(), ct)
         };
     }
 
@@ -103,28 +103,31 @@ public partial class AuthService
         if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
         var reference = await AdmissionOperations.ReadAsync(services, handle, AuthenticationOperationPurpose.Login, ct);
         if (reference is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, unit =>
+        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
             var refusal = AdmissionOperations.Check(services, unit, reference, request.CodeVerifier,
                 AuthenticationOperationPurpose.Login, AuthenticationOperationState.AwaitingMfa);
-            if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
+            if (refusal is not null) return refusal;
             // A provider sign-in that asks for Shift MFA continues here too; its operation carries the provider.
             var pending = unit.Operation!;
             if (SignInMethodRefusal(services, unit.User, pending.SessionProvider, pending.SessionTenant) is { } method)
-                return Task.FromResult<AuthOutcome>(method);
+                return method;
             if (SessionStep(services, unit, pending.SessionProvider, false, pending.SessionTenant) != AuthenticationStep.ExistingMfa)
-                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
+                return Refuse(AuthenticationFailure.StaleOperation);
             refusal = AdmissionOperations.VerifyMfa(services, unit, request.Code);
-            if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
+            if (refusal is not null) return refusal;
             var op = unit.Operation!;
             var now = services.Clock.GetUtcNow();
             AdmissionOperations.Finish(op, now);
             var remaining = SessionStep(services, unit, op.SessionProvider, true, op.SessionTenant);
-            return Task.FromResult<AuthOutcome>(remaining is not null ? Restricted(remaining.Value, now)
-                : Issue(services, unit, Proof(unit, services, true, op.PasswordProvenAt ?? op.CreatedAt), now));
+            return remaining is not null ? Restricted(remaining.Value, now)
+                : await IssueAsync(services, unit, Proof(unit, services, true, op.PasswordProvenAt ?? op.CreatedAt), now, ct);
         }, ct);
     });
-    // Renews a session of services.Client. RenewProvenSessionAsync sets that client from the signed token.
+    /// <summary>
+    /// With rotation off: renews a signed refresh token's sign-in for services.Client, checked against the user as it is
+    /// now, and answers with new signed tokens; nothing is stored. RenewProvenSessionAsync sets that client from the token.
+    /// </summary>
     internal static Task<AuthOutcome> RenewSessionAsync(IdentityAdmissionServices services, RenewSessionRequest request,
         CancellationToken ct) =>
         AtBoundary(async () =>
@@ -159,9 +162,154 @@ public partial class AuthService
                 unit.User.UserLog ??= new Data.Entities.UserLog();
                 unit.User.UserLog.LastSeen = now;
 
-                return Task.FromResult(Issue(services, unit, proof, now, false));
+                return Task.FromResult<AuthOutcome>(Issue(services, unit, proof, now));
             }, ct);
         });
+
+    /// <summary>
+    /// With rotation on, refreshes the session a signed refresh token names. Its token ID (<c>jti</c>) finds the row, which
+    /// must be the session the token names; the row names the user and the client it was issued to, and the admission
+    /// checks run on what the row recorded, under the user's lock.
+    /// </summary>
+    internal static async Task<AuthOutcome> RefreshSessionAsync(IdentityAdmissionServices services, SignedInContext credential,
+        CancellationToken ct)
+    {
+        var session = await FindSessionAsync(services, credential, ct);
+
+        if (session is null)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        var client = new AuthenticationClient(session.ClientID, session.Audience, session.External);
+
+        // Identity's own session stays bound to this authority. An app's session is checked against the app as it is now.
+        if (session.AppBinding is null && client != services.Client)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        var target = services with { Client = client };
+
+        services.Observe?.Invoke("RefreshProof");
+
+        return await services.Store.AdmitAsync<AuthOutcome>(session.AccountID, null, client, unit =>
+            new AdmissionSessions(target, unit, services.Clock.GetUtcNow()).RefreshAsync(credential.TokenID!, ct), ct);
+    }
+
+    /// <summary>
+    /// With rotation on, an expired refresh token of a session is refused, and the session is deleted when it has not been
+    /// refreshed since: its refresh lifetime has passed. A session refreshed since with a newer token goes on.
+    /// </summary>
+    internal static async Task<AuthOutcome> EndExpiredSessionAsync(IdentityAdmissionServices services, SignedInContext credential,
+        CancellationToken ct)
+    {
+        var session = await FindSessionAsync(services, credential, ct);
+
+        if (session is null)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        var client = new AuthenticationClient(session.ClientID, session.Audience, session.External);
+
+        return await services.Store.AdmitAsync<AuthOutcome>(session.AccountID, null, client, async unit =>
+        {
+            if (await services.Sessions.FindAsync(unit.User.ID, session.ID, ct) is { } current && !services.Sessions.IsLive(current))
+                await services.Sessions.RevokeAsync(unit.User.ID, current.ID, ShiftSoftware.ShiftIdentity.Auth.Sessions.SessionRevokeReason.Expired, ct);
+
+            return Refuse(AuthenticationFailure.InvalidGrant);
+        }, ct);
+    }
+
+    // The session a refresh token names, found by its token ID: null when there is none, or the row found is not the
+    // session and user the token names.
+    private static async Task<UserSession?> FindSessionAsync(IdentityAdmissionServices services, SignedInContext credential,
+        CancellationToken ct)
+    {
+        if (credential.SessionID is null || credential.TokenID is null)
+            return null;
+
+        var session = await services.Sessions.FindByRefreshTokenAsync(credential.TokenID, ct);
+
+        return session is not null && session.ID == credential.SessionID && session.AccountID == credential.Proof.UserID
+            ? session
+            : null;
+    }
+
+    /// <summary>
+    /// With rotation on, a signed refresh token issued without a session (before rotation was turned on, or while it was
+    /// off): checked as a refresh checks it with rotation off, recorded as used, and answered with a new session. Each
+    /// such token starts one session, once.
+    /// </summary>
+    internal static async Task<AuthOutcome> AdoptSignedSessionAsync(IdentityAdmissionServices services, SignedInContext credential,
+        string refreshToken, CancellationToken ct)
+    {
+        var proof = credential.Proof;
+        var client = new AuthenticationClient(proof.ClientID, proof.Audience, proof.External);
+
+        if (proof.AppBinding is null && client != services.Client)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        var target = services with { Client = client };
+
+        services.Observe?.Invoke("RefreshProof");
+
+        return await services.Store.AdmitAsync<AuthOutcome>(proof.UserID, null, client, unit =>
+            AdoptCheckedAsync(target, unit, credential, refreshToken, ct), ct);
+    }
+
+    private static async Task<AuthOutcome> AdoptCheckedAsync(IdentityAdmissionServices services, IdentitySecurityTransaction unit,
+        SignedInContext credential, string refreshToken, CancellationToken ct)
+    {
+        var proof = credential.Proof;
+
+        // Time can pass while waiting for the admission lock. Revalidate the same credential.
+        if (services.Tokens.ValidateRefresh(refreshToken, services.Client) is null)
+            return Refuse(AuthenticationFailure.Expired);
+
+        if (proof.Subject != services.HashIds.Encode<UserDTO>(unit.User.ID))
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        var now = services.Clock.GetUtcNow();
+        var digest = UsedTokenDigest(services, refreshToken);
+        var used = await services.Store.FindUsedRefreshTokenAsync(digest, ct);
+
+        // A token used before is refused, except the same token again inside the reuse window while the session it started
+        // still exists: two tabs that held it, which get the same answer.
+        if (used is not null && !await RepeatedAsync(services, unit, used, now, ct))
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        var sessions = new AdmissionSessions(services, unit, now);
+
+        if (sessions.Checked(proof).Refusal is { } refusal)
+            return refusal;
+
+        if (used is null)
+        {
+            used = new UsedRefreshToken
+            {
+                UserID = unit.User.ID,
+                TokenDigest = digest,
+                UsedAt = now,
+                ExpiresAt = credential.ExpiresAt,
+            };
+
+            services.Store.AddUsedRefreshToken(used);
+        }
+
+        return await sessions.AdoptAsync(proof, System.Buffers.Text.Base64Url.EncodeToString(digest), used, ct);
+    }
+
+    private static async Task<bool> RepeatedAsync(IdentityAdmissionServices services, IdentitySecurityTransaction unit,
+        UsedRefreshToken used, DateTimeOffset now, CancellationToken ct)
+    {
+        if (used.UserID != unit.User.ID || used.SessionID is not { } sessionID)
+            return false;
+
+        if (now > used.UsedAt.AddSeconds(services.Options.RefreshReuseGraceSeconds))
+            return false;
+
+        return await services.Sessions.FindAsync(unit.User.ID, sessionID, ct) is { } session && services.Sessions.IsLive(session);
+    }
+
+    /// <summary>The digest a used refresh token without a session is recorded by: HMAC-SHA256 with the operation key.</summary>
+    internal static byte[] UsedTokenDigest(IdentityAdmissionServices services, string refreshToken) =>
+        HMACSHA256.HashData(services.Options.OperationKey, Encoding.UTF8.GetBytes(refreshToken));
 
     internal static Task<AuthOutcome> ExchangeLegacyRefreshAsync(IdentityAdmissionServices services,
         RenewSessionRequest request, CancellationToken ct) => AtBoundary(async () =>
@@ -173,15 +321,15 @@ public partial class AuthService
         if (LegacySubject(services, legacy.Subject) is not { } userID) return Refuse(AuthenticationFailure.InvalidGrant);
         var digest = HMACSHA256.HashData(services.Options.OperationKey, Encoding.UTF8.GetBytes(request.RefreshToken));
         services.Observe?.Invoke("LegacyRefreshProof");
-        return await services.Store.AdmitLegacyRefreshAsync<AuthOutcome>(userID, digest, services.Client, unit =>
+        return await services.Store.AdmitLegacyRefreshAsync<AuthOutcome>(userID, digest, services.Client, async unit =>
         {
-            if (unit.Operation is not null) return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidGrant));
+            if (unit.Operation is not null) return Refuse(AuthenticationFailure.InvalidGrant);
             var current = legacyTokens.Validate(request.RefreshToken);
             var now = services.Clock.GetUtcNow();
             if (current is null || current.Subject != legacy.Subject || current.ExpiresAt != legacy.ExpiresAt || now >= legacy.ExpiresAt)
-                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.Expired));
+                return Refuse(AuthenticationFailure.Expired);
             var refusal = LegacyCredentialRefusal(services, unit) ?? SignInMethodRefusal(services, unit.User, null, null);
-            if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
+            if (refusal is not null) return refusal;
             var proof = new SessionProof(unit.User.ID, unit.Security.SecurityVersion, unit.Policy.Revision,
                 unit.Security.FactorGeneration, false, DateTimeOffset.UnixEpoch, services.Client.ID,
                 services.Client.Audience, false, services.HashIds.Encode<UserDTO>(unit.User.ID),
@@ -200,7 +348,7 @@ public partial class AuthService
             unit.User.UserLog ??= new Data.Entities.UserLog();
             unit.User.UserLog.LastSeen = now;
             unit.Audit("LegacyRefreshExchanged", now, exchange.ID);
-            return Task.FromResult(Issue(services, unit, proof, now, freshAuthentication: false));
+            return await IssueAsync(services, unit, proof, now, ct, freshAuthentication: false);
         }, ct);
     });
 

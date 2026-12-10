@@ -3,7 +3,9 @@ using System.Linq.Expressions;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.Throttling;
+using ShiftSoftware.ShiftIdentity.Auth.Tokens;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
 
@@ -22,6 +24,34 @@ public sealed partial class SqlIdentitySecurityStore(ShiftIdentityDbContext db) 
     {
         Clock = Clock,
     };
+
+    private AuthSessions<UserSession, User>? sessions;
+
+    public AuthSessions<UserSession, User> Sessions(SigningKeyRing keys, AuthSessionOptions<User> options, TimeProvider clock) =>
+        sessions ??= new(db, keys, options)
+        {
+            Clock = clock,
+        };
+
+    public async Task<IReadOnlyDictionary<string, string>> ReadAppNamesAsync(IReadOnlyCollection<string> clientIDs, CancellationToken ct)
+    {
+        if (clientIDs.Count == 0)
+            return new Dictionary<string, string>();
+
+        try
+        {
+            var apps = await db.Set<App>()
+                .AsNoTracking()
+                .Where(x => clientIDs.Contains(x.AppId))
+                .Select(x => new { x.AppId, x.DisplayName })
+                .ToListAsync(ct);
+
+            return apps
+                .GroupBy(x => x.AppId, StringComparer.Ordinal)
+                .ToDictionary(x => x.Key, x => x.First().DisplayName, StringComparer.Ordinal);
+        }
+        catch (SqlException e) { throw new IdentitySecurityUnavailableException("Identity store unavailable.", e); }
+    }
 
     /// <summary>True when this store works on the given context instance. The legacy writers must share one context.</summary>
     public bool Shares(DbContext context) => ReferenceEquals(db, context);

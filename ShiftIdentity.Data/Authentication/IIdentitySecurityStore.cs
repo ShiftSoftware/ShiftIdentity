@@ -1,4 +1,6 @@
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
+using ShiftSoftware.ShiftIdentity.Auth.Sessions;
+using ShiftSoftware.ShiftIdentity.Auth.Tokens;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
 
@@ -109,6 +111,21 @@ public interface IIdentitySecurityStore
     /// no account yet: a poll before approval, and expiry.
     /// </summary>
     Task<T> AdmitDeviceAuthorizationAsync<T>(Guid id, Func<DeviceAuthorization?, T> transition, CancellationToken cancellationToken);
+    /// <summary>
+    /// The users' signed-in devices on this store's context. Every change runs inside an admission's transaction, after
+    /// its locks (<see cref="AuthSessionOptions{TAccount}.HostTransactions"/>), so the user's lock is always taken
+    /// before the session lock. One instance per store: the first call's settings stay.
+    /// </summary>
+    AuthSessions<UserSession, User> Sessions(SigningKeyRing keys, AuthSessionOptions<User> options, TimeProvider clock);
+    /// <summary>The display names of the apps with these client IDs (AppId), for the device list; a removed app is missing.</summary>
+    Task<IReadOnlyDictionary<string, string>> ReadAppNamesAsync(IReadOnlyCollection<string> clientIDs, CancellationToken cancellationToken);
+    /// <summary>
+    /// The record of a refresh token issued without a session that was used with rotation on, tracked, inside an
+    /// admission; null when the token was never used.
+    /// </summary>
+    Task<UsedRefreshToken?> FindUsedRefreshTokenAsync(byte[] tokenDigest, CancellationToken cancellationToken);
+    /// <summary>Records such a token as used, saved with the admission.</summary>
+    void AddUsedRefreshToken(UsedRefreshToken token);
 }
 
 public sealed class IdentitySecurityUnavailableException(string message, Exception? inner = null) : Exception(message, inner);

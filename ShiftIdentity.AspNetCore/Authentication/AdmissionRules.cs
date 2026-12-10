@@ -148,7 +148,39 @@ internal static class AdmissionRules
             mfa, now, services.Client.ID, services.Client.Audience, services.Client.External, services.HashIds.Encode<UserDTO>(unit.User.ID),
             Provider: unit.Operation?.SessionProvider, Tenant: unit.Operation?.SessionTenant);
 
-    internal static AuthOutcome Issue(IdentityAdmissionServices services, IdentitySecurityTransaction unit, SessionProof proof, DateTimeOffset now, bool freshAuthentication = true)
+    /// <summary>
+    /// Answers a proof the admission accepted with tokens. With rotation on, the device's session starts, and
+    /// <paramref name="replaces"/> (the session of the device asking) ends. With rotation off, the refresh token is the
+    /// signed one and nothing is stored; a session left from a time with rotation on that the device asking held ends.
+    /// A fresh authentication clears the failure count and is audited.
+    /// </summary>
+    internal static async Task<AuthOutcome> IssueAsync(IdentityAdmissionServices services, IdentitySecurityTransaction unit,
+        SessionProof proof, DateTimeOffset now, CancellationToken ct, bool freshAuthentication = true, long? replaces = null)
+    {
+        if (freshAuthentication)
+        {
+            unit.Security.FailedProofs = 0;
+            unit.Security.FailureWindowStart = null;
+            unit.Audit("SessionIssued", now);
+        }
+
+        if (services.Options.RotateRefreshTokens)
+            return await new AdmissionSessions(services, unit, now).SignInAsync(proof, replaces, ct);
+
+        if (replaces is { } previous)
+            await services.Sessions.RevokeAsync(unit.User.ID, previous, Auth.Sessions.SessionRevokeReason.SignedInAgain, ct);
+
+        return Issue(services, unit, proof, now);
+    }
+
+    /// <summary>Both tokens signed, the refresh token carrying the sign-in, as before sessions: nothing is stored.</summary>
+    internal static SessionIssued Issue(IdentityAdmissionServices services, IdentitySecurityTransaction unit, SessionProof proof,
+        DateTimeOffset now) =>
+        new(services.Tokens.Issue(Decision(services, unit, proof, now)));
+
+    /// <summary>What a session's access token says about the user, from the user as the admission locked it.</summary>
+    internal static IssuanceDecision Decision(IdentityAdmissionServices services, IdentitySecurityTransaction unit, SessionProof proof,
+        DateTimeOffset now)
     {
         var user = unit.User;
         // The subject travels once, as "sub" (the codec writes it with the session's common claims). A deployed
@@ -175,14 +207,8 @@ internal static class AdmissionRules
         if (user.Phone is not null) claims.Add(new(ClaimTypes.MobilePhone, user.Phone));
         // The administrator cover check (review F16) reads the same trees.
         foreach (var tree in Data.UserCover.HeldTrees(user)) claims.Add(new(TypeAuthClaimTypes.AccessTree, tree));
-        if (freshAuthentication)
-        {
-            unit.Security.FailedProofs = 0;
-            unit.Security.FailureWindowStart = null;
-            unit.Audit("SessionIssued", now);
-        }
-        return new SessionIssued(services.Tokens.Issue(new(proof, user.Username, user.FullName, claims.AsReadOnly(), now,
-            user.Email, user.Phone, user.Signature, user.Company?.CompanyType)));
+        return new(proof, user.Username, user.FullName, claims.AsReadOnly(), now,
+            user.Email, user.Phone, user.Signature, user.Company?.CompanyType);
     }
 
     internal static bool BudgetExhausted(UserSecurityState security, DateTimeOffset now) =>
@@ -209,6 +235,7 @@ internal static class AdmissionRules
         try { return await action(); }
         catch (IdentitySecurityConflictException) { return Refuse(AuthenticationFailure.StaleOperation); }
         catch (IdentitySecurityUnavailableException) { return Refuse(AuthenticationFailure.Unavailable); }
+        catch (ShiftSoftware.ShiftIdentity.Auth.Sessions.AuthSessionUnavailableException) { return Refuse(AuthenticationFailure.Unavailable); }
         catch (CryptographicException) { return Refuse(AuthenticationFailure.Unavailable); }
         catch (OperationCanceledException) { return Refuse(AuthenticationFailure.Unavailable); }
     }

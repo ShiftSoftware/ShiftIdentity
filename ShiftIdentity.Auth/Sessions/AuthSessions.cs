@@ -19,8 +19,10 @@ namespace ShiftSoftware.ShiftIdentity.Auth.Sessions;
 /// rotation and reuse detection, and every sign-out, each with a reason.
 /// </summary>
 /// <remarks>
-/// Every change runs in a transaction of its own, under a lock on the account on SQL Server (the row version guards it
-/// elsewhere), so the context must have no pending changes and no open transaction. Nothing a call tracks stays tracked.
+/// Every change runs under a lock on the account on SQL Server (the row version guards it elsewhere). By default each
+/// runs in a transaction of its own, so the context must have no pending changes and no open transaction, and nothing a
+/// call tracks stays tracked. A host that checks and issues inside its own transaction sets
+/// <see cref="AuthSessionOptions{TAccount}.HostTransactions"/>.
 /// </remarks>
 public sealed class AuthSessions<TSession, TAccount>
     where TSession : AuthSession<TSession>, new()
@@ -40,6 +42,8 @@ public sealed class AuthSessions<TSession, TAccount>
         JwtRegisteredClaimNames.Iss,
         JwtRegisteredClaimNames.Aud,
     };
+
+    private static readonly AuthSessionHooks<TSession, TAccount> NoHooks = new();
 
     private readonly DbContext db;
     private readonly SigningKeyRing keys;
@@ -80,12 +84,24 @@ public sealed class AuthSessions<TSession, TAccount>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <param name="describe">Sets the host's own fields of the new session (platform, app version, push token).</param>
     /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
-    public async Task<AuthSignInResult<TSession>> SignInAsync(TAccount account, string? deviceID, CancellationToken cancellationToken,
-        Action<TSession>? describe = null)
+    public Task<AuthSignInResult<TSession>> SignInAsync(TAccount account, string? deviceID, CancellationToken cancellationToken,
+        Action<TSession>? describe = null) =>
+        SignInAsync(account, deviceID, new AuthSessionHooks<TSession, TAccount> { Describe = describe }, cancellationToken);
+
+    /// <summary>
+    /// Starts a session, as <see cref="SignInAsync(TAccount, string?, CancellationToken, Action{TSession}?)"/>, with the
+    /// host's fields and the shape of its access token. The host may set <see cref="AuthSession{T}.ExpiresAt"/> in
+    /// <see cref="AuthSessionHooks{TSession, TAccount}.Describe"/>: the session ends at the earlier of it and the
+    /// absolute lifetime.
+    /// </summary>
+    /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
+    public async Task<AuthSignInResult<TSession>> SignInAsync(TAccount account, string? deviceID,
+        AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(account);
+        ArgumentNullException.ThrowIfNull(hooks);
 
-        EnsureIdle();
+        EnsureReady();
 
         if (!account.CanSignIn)
             return new(AuthSignInStatus.AccountUnavailable);
@@ -94,7 +110,7 @@ public sealed class AuthSessions<TSession, TAccount>
         if (string.IsNullOrWhiteSpace(deviceID))
             deviceID = null;
 
-        return await ChangeAsync(account.ID, () => SignInLockedAsync(account, deviceID, describe, cancellationToken), cancellationToken);
+        return await ChangeAsync(account.ID, () => SignInLockedAsync(account, deviceID, hooks, cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -105,12 +121,23 @@ public sealed class AuthSessions<TSession, TAccount>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <param name="update">Updates the host's own fields of the session (app version, push token, language).</param>
     /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
-    public async Task<AuthRefreshResult<TSession>> RefreshAsync(string refreshToken, CancellationToken cancellationToken,
-        Action<TSession>? update = null)
+    public Task<AuthRefreshResult<TSession>> RefreshAsync(string refreshToken, CancellationToken cancellationToken,
+        Action<TSession>? update = null) =>
+        RefreshAsync(refreshToken, new AuthSessionHooks<TSession, TAccount> { Update = update }, cancellationToken);
+
+    /// <summary>
+    /// Issues new tokens for a refresh token, as <see cref="RefreshAsync(string, CancellationToken, Action{TSession}?)"/>,
+    /// with the host's checks (<see cref="AuthSessionHooks{TSession, TAccount}.Check"/>, after the package's own), its
+    /// fields and the shape of its access token.
+    /// </summary>
+    /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
+    public async Task<AuthRefreshResult<TSession>> RefreshAsync(string refreshToken, AuthSessionHooks<TSession, TAccount> hooks,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(refreshToken);
+        ArgumentNullException.ThrowIfNull(hooks);
 
-        EnsureIdle();
+        EnsureReady();
 
         var found = await FindByTokenAsync(refreshToken, cancellationToken);
 
@@ -119,8 +146,39 @@ public sealed class AuthSessions<TSession, TAccount>
 
         return await ChangeAsync(
             found.AccountID,
-            () => RefreshLockedAsync(found, refreshToken, update, cancellationToken),
+            () => RefreshLockedAsync(found, refreshToken, hooks, cancellationToken),
             cancellationToken);
+    }
+
+    /// <summary>
+    /// Brings a sign-in made before the host used the package into a session, so the tokens its devices hold keep working.
+    /// The host checks the old token and names the session to make by <paramref name="key"/> (one key for every old token
+    /// of one sign-in, or one per old token); the first call makes the session, and every call for the key answers with that session's token, the same
+    /// for all of them. Once the session's token has been replaced by a refresh, an old token of the sign-in no longer
+    /// reaches it (<see cref="AuthRefreshStatus.UnknownToken"/>), and the session goes on. Needs
+    /// <see cref="AuthSessionOptions{TAccount}.RefreshTokenKey"/>.
+    /// </summary>
+    /// <param name="account">The account the old token names.</param>
+    /// <param name="key">The host's key of the sign-in, such as the account, the client and the sign-in time.</param>
+    /// <param name="hooks">The new session's fields, the host's checks of a session already made, the access token.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
+    public async Task<AuthRefreshResult<TSession>> AdoptAsync(TAccount account, string key, AuthSessionHooks<TSession, TAccount> hooks,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(hooks);
+
+        if (options.RefreshTokenKey is null)
+            throw new InvalidOperationException("Adopting old tokens needs a refresh token key.");
+
+        EnsureReady();
+
+        if (!account.CanSignIn)
+            return new(AuthRefreshStatus.Ended, Reason: SessionRevokeReason.AccountUnavailable);
+
+        return await ChangeAsync(account.ID, () => AdoptLockedAsync(account, key, hooks, cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -133,7 +191,7 @@ public sealed class AuthSessions<TSession, TAccount>
     {
         ArgumentException.ThrowIfNullOrEmpty(refreshToken);
 
-        EnsureIdle();
+        EnsureReady();
 
         var found = await FindByTokenAsync(refreshToken, cancellationToken);
 
@@ -150,7 +208,7 @@ public sealed class AuthSessions<TSession, TAccount>
     {
         CheckReason(reason);
 
-        EnsureIdle();
+        EnsureReady();
 
         return await ChangeAsync(accountID, () => RevokeLockedAsync(accountID, sessionID, reason, cancellationToken), cancellationToken);
     }
@@ -165,7 +223,7 @@ public sealed class AuthSessions<TSession, TAccount>
     {
         CheckReason(reason);
 
-        EnsureIdle();
+        EnsureReady();
 
         return await ChangeAsync(
             accountID,
@@ -183,11 +241,22 @@ public sealed class AuthSessions<TSession, TAccount>
     /// <param name="sessionID">This device's session, from the access token's <c>sid</c>.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
-    public async Task<AuthSignOutOthersResult<TSession>> SignOutOthersAsync(long accountID, long sessionID, CancellationToken cancellationToken)
-    {
-        EnsureIdle();
+    public Task<AuthSignOutOthersResult<TSession>> SignOutOthersAsync(long accountID, long sessionID, CancellationToken cancellationToken) =>
+        SignOutOthersAsync(accountID, sessionID, NoHooks, cancellationToken);
 
-        return await ChangeAsync(accountID, () => SignOutOthersLockedAsync(accountID, sessionID, cancellationToken), cancellationToken);
+    /// <summary>
+    /// Signs out every other device of the account, as <see cref="SignOutOthersAsync(long, long, CancellationToken)"/>, with
+    /// the shape of the host's access token.
+    /// </summary>
+    /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
+    public async Task<AuthSignOutOthersResult<TSession>> SignOutOthersAsync(long accountID, long sessionID,
+        AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(hooks);
+
+        EnsureReady();
+
+        return await ChangeAsync(accountID, () => SignOutOthersLockedAsync(accountID, sessionID, hooks, cancellationToken), cancellationToken);
     }
 
     /// <summary>One session of an account, live or ended, not tracked; null when the account has no session of that ID.</summary>
@@ -208,17 +277,40 @@ public sealed class AuthSessions<TSession, TAccount>
     }
 
     /// <summary>
-    /// Whether a session of the account is live now (see <see cref="IsLive"/>): the check for a call that acts on the
-    /// account's sessions, with the account and session from the access token, which outlives a sign-out by its lifetime.
+    /// The session a refresh token belongs to (its current token, the one it replaced, or a token of the old format the
+    /// host's hook reads), live or ended, not tracked; null when none. It changes nothing: a host reads the account to lock
+    /// before it refreshes.
     /// </summary>
     /// <exception cref="AuthSessionUnavailableException">The database could not be read.</exception>
-    public async Task<bool> IsLiveAsync(long accountID, long sessionID, CancellationToken cancellationToken) =>
-        await FindAsync(accountID, sessionID, cancellationToken) is { } session && IsLive(session);
+    public async Task<TSession?> FindByRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(refreshToken);
+
+        var found = await FindByTokenAsync(refreshToken, cancellationToken);
+
+        return found is null
+            ? null
+            : await FindAsync(found.AccountID, found.SessionID, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether a session of the account is live now (see <see cref="IsLive"/>), and not behind the account's security
+    /// version: the check for a call that acts on the account's sessions, with the account and session from the access
+    /// token, which outlives a sign-out by its lifetime.
+    /// </summary>
+    /// <exception cref="AuthSessionUnavailableException">The database could not be read.</exception>
+    public async Task<bool> IsLiveAsync(long accountID, long sessionID, CancellationToken cancellationToken)
+    {
+        if (await FindAsync(accountID, sessionID, cancellationToken) is not { } session || !IsLive(session))
+            return false;
+
+        return !BehindVersion(session, await ReadVersionForListAsync(accountID, cancellationToken));
+    }
 
     /// <summary>
     /// The account's live sessions, the most recently used first, then, when <paramref name="endedSince"/> is given, the
-    /// sessions ended since then, the most recently ended first, each with its reason. A session past a lifetime is
-    /// neither, until its next refresh marks it ended.
+    /// sessions ended since then, the most recently ended first, each with its reason. A session past a lifetime, or behind
+    /// the account's security version, is neither, until its next refresh marks it ended.
     /// </summary>
     /// <exception cref="AuthSessionUnavailableException">The database could not be read.</exception>
     public async Task<IReadOnlyList<TSession>> ListAsync(long accountID, CancellationToken cancellationToken, DateTimeOffset? endedSince = null)
@@ -244,9 +336,10 @@ public sealed class AuthSessions<TSession, TAccount>
         }
 
         var now = Clock.GetUtcNow();
+        var version = await ReadVersionForListAsync(accountID, cancellationToken);
 
         var live = rows
-            .Where(x => x.RevokedAt is null && EndOf(x, now) is null)
+            .Where(x => x.RevokedAt is null && EndOf(x, now) is null && !BehindVersion(x, version))
             .OrderByDescending(x => x.LastSeenAt);
 
         var ended = rows
@@ -261,7 +354,8 @@ public sealed class AuthSessions<TSession, TAccount>
 
     /// <summary>
     /// Whether a session is live now: not ended, and within every lifetime the host sets. A session past a lifetime is
-    /// marked ended at its next refresh; until then it is not live either.
+    /// marked ended at its next refresh; until then it is not live either. It does not read the account's security
+    /// version: <see cref="IsLiveAsync"/> does.
     /// </summary>
     public bool IsLive(TSession session)
     {
@@ -270,8 +364,8 @@ public sealed class AuthSessions<TSession, TAccount>
         return session.RevokedAt is null && EndOf(session, Clock.GetUtcNow()) is null;
     }
 
-    private async Task<AuthSignInResult<TSession>> SignInLockedAsync(TAccount account, string? deviceID, Action<TSession>? describe,
-        CancellationToken cancellationToken)
+    private async Task<AuthSignInResult<TSession>> SignInLockedAsync(TAccount account, string? deviceID,
+        AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
     {
         var now = Clock.GetUtcNow();
 
@@ -288,26 +382,64 @@ public sealed class AuthSessions<TSession, TAccount>
 
         var refreshToken = NewRefreshToken();
 
-        var session = new TSession
-        {
-            AccountID = account.ID,
-            DeviceID = deviceID,
-            RefreshTokenHash = Hash(refreshToken),
-            SignedInAt = now,
-            LastSeenAt = now,
-            ExpiresAt = now + options.AbsoluteLifetime,
-            SecurityVersion = await ReadSecurityVersionAsync(account.ID, cancellationToken),
-        };
-
-        describe?.Invoke(session);
-
-        db.Set<TSession>().Add(session);
+        var session = await NewSessionAsync(account, deviceID, refreshToken, now, hooks, cancellationToken);
 
         await SaveAsync(cancellationToken);
 
-        var tokens = await IssueAsync(account, session, refreshToken, now, cancellationToken);
+        var tokens = await IssueAsync(account, session, refreshToken, now, hooks, cancellationToken);
 
         return new(AuthSignInStatus.SignedIn, session, tokens);
+    }
+
+    private async Task<AuthRefreshResult<TSession>> AdoptLockedAsync(TAccount account, string key,
+        AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
+    {
+        var now = Clock.GetUtcNow();
+        var adoptionKey = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+        var adopted = Derive("adopt:" + key)!;
+
+        var session = await db.Set<TSession>()
+            .IgnoreQueryFilters()
+            .SingleOrDefaultAsync(x => x.AccountID == account.ID && x.AdoptionKey == adoptionKey, cancellationToken);
+
+        if (session is null)
+        {
+            session = await NewSessionAsync(account, null, adopted, now, hooks, cancellationToken);
+            session.AdoptionKey = adoptionKey;
+
+            await SaveAsync(cancellationToken);
+
+            var first = await IssueAsync(account, session, adopted, now, hooks, cancellationToken);
+
+            return new(AuthRefreshStatus.Refreshed, session, first);
+        }
+
+        if (session.RevokedAt is not null)
+            return new(AuthRefreshStatus.Ended, session, Reason: session.RevokeReason);
+
+        var answer = AdoptedAnswer(session, adopted, now);
+
+        if (answer is null)
+            return new(AuthRefreshStatus.UnknownToken);
+
+        return await ContinueRefreshAsync(session, () => answer, now, hooks, cancellationToken);
+    }
+
+    // Every old token of an adopted sign-in answers with the token the session was adopted with, rotation or not, so tabs
+    // of one browser that held different old tokens all end with the same one. A rotation of it repeated inside its
+    // window lands on that rotation's result; after that the old tokens no longer reach the session.
+    private string? AdoptedAnswer(TSession session, string adopted, DateTimeOffset now)
+    {
+        if (HashMatches(session.RefreshTokenHash, adopted))
+            return adopted;
+
+        var rotated = Derive(adopted);
+
+        var repeated = HashMatches(session.PreviousRefreshTokenHash, adopted)
+            && InsideGraceWindow(session, now)
+            && HashMatches(session.RefreshTokenHash, rotated);
+
+        return repeated ? rotated : null;
     }
 
     private async Task<bool> RevokeLockedAsync(long accountID, long sessionID, SessionRevokeReason reason, CancellationToken cancellationToken)
@@ -347,8 +479,8 @@ public sealed class AuthSessions<TSession, TAccount>
         return live.Count;
     }
 
-    private async Task<AuthRefreshResult<TSession>> RefreshLockedAsync(Found found, string refreshToken, Action<TSession>? update,
-        CancellationToken cancellationToken)
+    private async Task<AuthRefreshResult<TSession>> RefreshLockedAsync(Found found, string refreshToken,
+        AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
     {
         var now = Clock.GetUtcNow();
 
@@ -374,6 +506,14 @@ public sealed class AuthSessions<TSession, TAccount>
             return new(AuthRefreshStatus.Ended, session, Reason: SessionRevokeReason.RefreshTokenReused);
         }
 
+        return await ContinueRefreshAsync(session, Next(session, token, refreshToken, now), now, hooks, cancellationToken);
+    }
+
+    // The rest of a refresh, once the token reached the session: the package's checks, the host's, then the new tokens.
+    // The next refresh token is worked out before the checks and written only if they pass, as the row is saved only then.
+    private async Task<AuthRefreshResult<TSession>> ContinueRefreshAsync(TSession session, Func<string> next, DateTimeOffset now,
+        AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
+    {
         var (account, end) = await CheckLiveAsync(session, now, cancellationToken);
 
         if (end is not null)
@@ -383,25 +523,60 @@ public sealed class AuthSessions<TSession, TAccount>
             return new(AuthRefreshStatus.Ended, session, Reason: end);
         }
 
-        // A replaced token inside its window gets a new one whatever the setting: the token the device should hold is
-        // stored only as a hash, so it cannot be given back.
-        var next = options.RotateRefreshTokens || token == TokenMatch.Replaced
-            ? Replace(session, now, options.ReuseGraceWindow)
-            : refreshToken;
+        if (hooks.Check is { } check)
+        {
+            var decision = await check(session, account!);
+
+            if (decision.Result == AuthRefreshCheckResult.Hold)
+                return new(AuthRefreshStatus.Held, session);
+
+            if (decision.Result == AuthRefreshCheckResult.End)
+            {
+                var reason = decision.Reason ?? throw new InvalidOperationException("A check that ends the session names the reason.");
+
+                CheckReason(reason);
+
+                await EndAsync(session, now, reason, cancellationToken);
+
+                return new(AuthRefreshStatus.Ended, session, Reason: reason);
+            }
+        }
+
+        var refreshToken = next();
 
         session.LastSeenAt = now;
 
-        update?.Invoke(session);
+        hooks.Update?.Invoke(session);
 
         await SaveAsync(cancellationToken);
 
-        var tokens = await IssueAsync(account!, session, next, now, cancellationToken);
+        var tokens = await IssueAsync(account!, session, refreshToken, now, hooks, cancellationToken);
 
         return new(AuthRefreshStatus.Refreshed, session, tokens);
     }
 
+    // The refresh token a refresh answers with, set on the session when it is called.
+    private Func<string> Next(TSession session, TokenMatch token, string presented, DateTimeOffset now)
+    {
+        if (token == TokenMatch.Replaced)
+        {
+            // Two refreshes of one token at once: the second lands on the token the first one issued.
+            if (Derive(presented) is { } repeat && HashMatches(session.RefreshTokenHash, repeat))
+                return () => repeat;
+
+            // Otherwise a re-key or an old-format token was replaced: a new token whatever the setting, since the token
+            // the device should hold is stored only as a hash and cannot be given back.
+            return () => Replace(session, now, options.ReuseGraceWindow, Derive(presented) ?? NewRefreshToken());
+        }
+
+        if (!options.RotateRefreshTokens)
+            return () => presented;
+
+        return () => Replace(session, now, options.ReuseGraceWindow, Derive(presented)!);
+    }
+
     private async Task<AuthSignOutOthersResult<TSession>> SignOutOthersLockedAsync(long accountID, long sessionID,
-        CancellationToken cancellationToken)
+        AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
     {
         var now = Clock.GetUtcNow();
 
@@ -432,15 +607,43 @@ public sealed class AuthSessions<TSession, TAccount>
         foreach (var other in others)
             Revoke(other, now, SessionRevokeReason.SignedOutOthers);
 
-        var next = Replace(session, now, options.ReissueGraceWindow);
+        // A random token, not a derived one: the server never holds the current token in the clear to derive from.
+        var next = Replace(session, now, options.ReissueGraceWindow, NewRefreshToken());
 
         session.LastSeenAt = now;
 
         await SaveAsync(cancellationToken);
 
-        var tokens = await IssueAsync(account!, session, next, now, cancellationToken);
+        var tokens = await IssueAsync(account!, session, next, now, hooks, cancellationToken);
 
         return new(AuthSignOutOthersStatus.SignedOutOthers, session, tokens, others.Count);
+    }
+
+    // A new session row, added to the context and not yet saved.
+    private async Task<TSession> NewSessionAsync(TAccount account, string? deviceID, string refreshToken, DateTimeOffset now,
+        AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
+    {
+        var absoluteEnd = now + options.AbsoluteLifetime;
+
+        var session = new TSession
+        {
+            AccountID = account.ID,
+            DeviceID = deviceID,
+            RefreshTokenHash = Hash(refreshToken),
+            SignedInAt = now,
+            LastSeenAt = now,
+            ExpiresAt = absoluteEnd,
+            SecurityVersion = await ReadSecurityVersionAsync(account.ID, cancellationToken),
+        };
+
+        hooks.Describe?.Invoke(session);
+
+        // The host may end the session sooner (a deadline its old token carried), never later than the absolute lifetime.
+        session.ExpiresAt = Earliest(session.ExpiresAt, absoluteEnd);
+
+        db.Set<TSession>().Add(session);
+
+        return session;
     }
 
     // Whether a session not yet marked ended may go on: its account, or the reason it ends now.
@@ -469,10 +672,8 @@ public sealed class AuthSessions<TSession, TAccount>
     }
 
     // Gives the session a new refresh token; the one it replaces still refreshes for the window.
-    private static string Replace(TSession session, DateTimeOffset now, TimeSpan window)
+    private static string Replace(TSession session, DateTimeOffset now, TimeSpan window, string next)
     {
-        var next = NewRefreshToken();
-
         session.PreviousRefreshTokenHash = session.RefreshTokenHash;
         session.PreviousRefreshTokenValidUntil = now + window;
         session.RefreshTokenHash = Hash(next);
@@ -503,6 +704,9 @@ public sealed class AuthSessions<TSession, TAccount>
         return TokenMatch.None;
     }
 
+    private static bool HashMatches(byte[]? stored, string? token) =>
+        stored is not null && token is not null && CryptographicOperations.FixedTimeEquals(stored, Hash(token));
+
     private static bool InsideGraceWindow(TSession session, DateTimeOffset now) =>
         session.PreviousRefreshTokenValidUntil is { } until && now <= until;
 
@@ -521,6 +725,35 @@ public sealed class AuthSessions<TSession, TAccount>
         return null;
     }
 
+    // The last moment the session's refresh token works if it is not used before then.
+    private DateTimeOffset? RefreshTokenEnd(TSession session)
+    {
+        var idleEnd = session.LastSeenAt + options.IdleTimeout;
+        var tokenEnd = (session.RotatedAt ?? session.SignedInAt) + options.RefreshTokenLifetime;
+
+        return Earliest(Earliest(session.ExpiresAt, idleEnd), tokenEnd);
+    }
+
+    private static DateTimeOffset? Earliest(DateTimeOffset? first, DateTimeOffset? second) =>
+        first is { } a && second is { } b
+            ? (a <= b ? a : b)
+            : first ?? second;
+
+    private bool BehindVersion(TSession session, long? version) =>
+        options.ReadSecurityVersion is not null && session.SecurityVersion is { } signedInWith && version != signedInWith;
+
+    private async Task<long?> ReadVersionForListAsync(long accountID, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await ReadSecurityVersionAsync(accountID, cancellationToken);
+        }
+        catch (DbException e)
+        {
+            throw new AuthSessionUnavailableException("Sessions unavailable.", e);
+        }
+    }
+
     private async Task EndAsync(TSession session, DateTimeOffset now, SessionRevokeReason reason, CancellationToken cancellationToken)
     {
         Revoke(session, now, reason);
@@ -528,8 +761,15 @@ public sealed class AuthSessions<TSession, TAccount>
         await SaveAsync(cancellationToken);
     }
 
-    private static void Revoke(TSession session, DateTimeOffset now, SessionRevokeReason reason)
+    private void Revoke(TSession session, DateTimeOffset now, SessionRevokeReason reason)
     {
+        if (options.DeleteEndedSessions)
+        {
+            db.Set<TSession>().Remove(session);
+
+            return;
+        }
+
         session.RevokedAt = now;
         session.RevokeReason = reason;
     }
@@ -584,39 +824,65 @@ public sealed class AuthSessions<TSession, TAccount>
             : null;
 
     private async Task<AuthTokens> IssueAsync(TAccount account, TSession session, string refreshToken, DateTimeOffset now,
-        CancellationToken cancellationToken)
+        AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
     {
+        var shape = hooks.AccessToken?.Invoke(session, account);
+
+        if (shape is not null && string.IsNullOrWhiteSpace(shape.Subject))
+            throw new InvalidOperationException("The host's access token names its subject.");
+
         var claims = new List<Claim>
         {
-            new(JwtRegisteredClaimNames.Sub, account.ID.ToString(CultureInfo.InvariantCulture)),
+            new(JwtRegisteredClaimNames.Sub, shape?.Subject ?? account.ID.ToString(CultureInfo.InvariantCulture)),
             new(JwtRegisteredClaimNames.Sid, session.ID.ToString(CultureInfo.InvariantCulture)),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
             new(JwtRegisteredClaimNames.Iat, EpochTime.GetIntDate(now.UtcDateTime).ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64),
         };
 
-        if (options.Claims is not null)
-        {
-            foreach (var claim in await options.Claims.GetClaimsAsync(account, session.ID, cancellationToken))
-            {
-                if (PackageClaims.Contains(claim.Type))
-                    throw new InvalidOperationException($"The claim '{claim.Type}' is the package's own: the host's claims cannot set it.");
+        var hostClaims = shape is not null
+            ? shape.Claims
+            : options.Claims is not null
+                ? await options.Claims.GetClaimsAsync(account, session.ID, cancellationToken)
+                : [];
 
-                claims.Add(claim);
-            }
+        foreach (var claim in hostClaims)
+        {
+            if (PackageClaims.Contains(claim.Type))
+                throw new InvalidOperationException($"The claim '{claim.Type}' is the package's own: the host's claims cannot set it.");
+
+            claims.Add(claim);
         }
 
-        var expires = now + options.AccessTokenLifetime;
-        var accessToken = keys.WriteToken(options.Issuer, options.Audience, claims, null, expires.UtcDateTime);
+        // An access token never outlives its session.
+        var expires = Earliest(now + options.AccessTokenLifetime, session.ExpiresAt)!.Value;
+        var audience = shape?.Audience ?? options.Audience;
+        // Valid from its issue (nbf), as the tokens ShiftIdentity wrote before sessions: its validators require it.
+        var accessToken = keys.WriteToken(options.Issuer, audience, claims, now.UtcDateTime, expires.UtcDateTime);
 
-        return new(accessToken, expires, refreshToken);
+        return new(accessToken, expires, refreshToken, RefreshTokenEnd(session));
     }
 
     /// <summary>
-    /// Runs <paramref name="change"/> in a transaction of its own under the account's lock on SQL Server, and again when a
-    /// row version shows another change got there first. Database failures become <see cref="AuthSessionUnavailableException"/>.
+    /// Runs <paramref name="change"/> under the account's lock on SQL Server: in a transaction of its own, again when a
+    /// row version shows another change got there first, with database failures as
+    /// <see cref="AuthSessionUnavailableException"/>; or, with <see cref="AuthSessionOptions{TAccount}.HostTransactions"/>,
+    /// once inside the host's transaction, whose failures are the host's to handle.
     /// </summary>
     private async Task<T> ChangeAsync<T>(long accountID, Func<Task<T>> change, CancellationToken cancellationToken)
     {
+        var resource = LockPrefix + accountID.ToString(CultureInfo.InvariantCulture);
+
+        if (options.HostTransactions)
+        {
+            // The host's pending changes go first, so what is read here (the security version) is what it has decided.
+            if (db.ChangeTracker.HasChanges())
+                await SaveAsync(cancellationToken);
+
+            await AuthDatabase.LockAsync(db, resource, cancellationToken);
+
+            return await change();
+        }
+
         for (var attempt = 1; ; attempt++)
         {
             var before = AuthDatabase.Tracked(db);
@@ -625,7 +891,7 @@ public sealed class AuthSessions<TSession, TAccount>
             {
                 await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
 
-                await AuthDatabase.LockAsync(db, LockPrefix + accountID.ToString(CultureInfo.InvariantCulture), cancellationToken);
+                await AuthDatabase.LockAsync(db, resource, cancellationToken);
 
                 var result = await change();
 
@@ -656,8 +922,16 @@ public sealed class AuthSessions<TSession, TAccount>
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private void EnsureIdle()
+    private void EnsureReady()
     {
+        if (options.HostTransactions)
+        {
+            if (db.Database.CurrentTransaction is null)
+                throw new InvalidOperationException("Sessions run in the host's transaction (HostTransactions): open one first.");
+
+            return;
+        }
+
         if (db.ChangeTracker.HasChanges())
             throw new InvalidOperationException("Sessions save on their own: call them on a context with no pending changes.");
 
@@ -672,6 +946,13 @@ public sealed class AuthSessions<TSession, TAccount>
         if (!known && reason < SessionRevokeReason.HostReasons)
             throw new ArgumentOutOfRangeException(nameof(reason), "A reason is one of the package's, or a host's own from HostReasons up.");
     }
+
+    // The token that follows another, the same every time for the same one, so two refreshes of one token agree. Null
+    // without a key.
+    private string? Derive(string token) =>
+        options.RefreshTokenKey is { } key
+            ? Base64Url.EncodeToString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(token)))
+            : null;
 
     // 256 random bits: nothing to sign or parse, and the database holds only the hash.
     private static string NewRefreshToken() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));

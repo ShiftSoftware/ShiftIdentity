@@ -52,6 +52,29 @@ public sealed class AuthoritySettingsModel
     public int? RefreshLifetimeSeconds { get; set; }
 
     /// <summary>
+    /// Refresh tokens are signed tokens either way. False (the default): nothing is stored per device, and a refresh token
+    /// keeps working however often it is used; a security change (a password change, MFA, a deactivation, an
+    /// administrator's sign-out) still ends every device. True: every sign-in is stored as the device's session, which its
+    /// refresh token names, the device list shows it, and every refresh answers with a new refresh token; the replaced one
+    /// used after <see cref="RefreshReuseGraceSeconds"/> signs the device out. Turning it on signs nobody out: a token
+    /// issued without a session starts one at its next refresh, once. Turning it off signs nobody out either: a token that
+    /// names a session keeps working until it expires. One setting for every app of this host.
+    /// </summary>
+    public bool RotateRefreshTokens { get; set; }
+
+    /// <summary>
+    /// With rotation on, how long a replaced refresh token still refreshes, for two refreshes sent at once (two tabs of one
+    /// browser). Defaults to 10 seconds; 0 to 300.
+    /// </summary>
+    public int RefreshReuseGraceSeconds { get; set; } = 10;
+
+    /// <summary>
+    /// How long the refresh token that signing out every other device replaced still refreshes, for a device that lost
+    /// the answer. Defaults to 2 minutes; 0 to 3600.
+    /// </summary>
+    public int RefreshReissueGraceSeconds { get; set; } = 120;
+
+    /// <summary>
     /// Maximum age of actual password and applicable MFA authentication for protected administrator actions.
     /// Defaults to 20 hours; must be positive. Read at startup. Token renewal never extends this interval.
     /// This does not change the separate five-minute confirmation-operation deadline.

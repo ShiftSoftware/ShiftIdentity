@@ -1,5 +1,8 @@
+using System.Security.Cryptography;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
+using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
+using ShiftSoftware.ShiftIdentity.Data.Entities;
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 
@@ -43,6 +46,41 @@ internal sealed record IdentityAdmissionServices(
         _ => null
     };
     internal IdentityMaterialProtector LinkProtector => FactorProtector.CreateProtector("SecurityLinks.v1");
+
+    /// <summary>The request's User-Agent, kept on a new session to name the device; at most 512 characters, none when blank.</summary>
+    internal string? UserAgent
+    {
+        get;
+        init => field = string.IsNullOrWhiteSpace(value) ? null : value.Length > 512 ? value[..512] : value;
+    }
+
+    /// <summary>The users' signed-in devices, on the store's context, issuing inside its admissions.</summary>
+    internal AuthSessions<UserSession, User> Sessions => field ??= Store.Sessions(Tokens.AccessKeys, SessionOptions(Options), Clock);
+
+    /// <summary>
+    /// The session settings: the refresh lifetime is the idle timeout (each refresh gives it again, as the signed refresh
+    /// token did), with no absolute lifetime beyond a converted legacy session's deadline. A session that ends is deleted
+    /// at once. The derivation key comes from the refresh key, so the host needs no new secret.
+    /// </summary>
+    internal static AuthSessionOptions<User> SessionOptions(IdentityAdmissionOptions options)
+    {
+        var sessions = new AuthSessionOptions<User>
+        {
+            Issuer = options.Issuer,
+            AccessTokenLifetime = TimeSpan.FromSeconds(options.AccessLifetimeSeconds),
+            RotateRefreshTokens = options.RotateRefreshTokens,
+            RefreshTokenKey = HMACSHA256.HashData(options.RefreshKey, "ShiftIdentity refresh token derivation v1"u8),
+            HostTransactions = true,
+            ReuseGraceWindow = TimeSpan.FromSeconds(options.RefreshReuseGraceSeconds),
+            ReissueGraceWindow = TimeSpan.FromSeconds(options.RefreshReissueGraceSeconds),
+            RefreshTokenLifetime = null,
+            IdleTimeout = TimeSpan.FromSeconds(options.RefreshLifetimeSeconds),
+            AbsoluteLifetime = null,
+            DeleteEndedSessions = true,
+        };
+
+        return sessions.UseSecurityState<UserSecurityState>();
+    }
 }
 
 internal sealed record SecurityDeliveryLimits(int CooldownSeconds = 60, int PerUserPerHour = 5, int PublicPerIpPer15Minutes = 20,
@@ -64,7 +102,13 @@ internal sealed record IdentityAdmissionOptions(
     int RefreshLifetimeSeconds = 2592000,
     int AdministratorAuthenticationGraceSeconds = Core.Authentication.AdministratorAuthentication.DefaultGracePeriodSeconds,
     // Public keys (Base64 PKCS#1) whose access tokens stay accepted besides AccessPrivateKey's, during a key rotation.
-    IReadOnlyList<string>? AcceptedAccessPublicKeys = null);
+    IReadOnlyList<string>? AcceptedAccessPublicKeys = null,
+    // Off: signed refresh tokens without a session, as before sessions, and no rows. On: every sign-in is a session row,
+    // its refresh token names it, and each refresh answers with a new one; the replaced one used after the reuse window
+    // ends the device.
+    bool RotateRefreshTokens = false,
+    int RefreshReuseGraceSeconds = 10,
+    int RefreshReissueGraceSeconds = 120);
 
 internal sealed record SessionProof(
     long UserID, long SecurityVersion, long PolicyRevision, long FactorGeneration,
@@ -76,7 +120,11 @@ internal sealed record SessionProof(
     // so AuthenticatedAt is that fresh proof. An ordinary provider sign-in may reuse the provider's own session.
 }
 
-internal sealed record SignedInContext(SessionProof Proof, DateTimeOffset ExpiresAt);
+/// <summary>
+/// A validated token: its proof, its expiry and, for a token issued with rotation on, its device's session (<c>sid</c>);
+/// a refresh token of a session also has the session's token ID (its <c>jti</c>).
+/// </summary>
+internal sealed record SignedInContext(SessionProof Proof, DateTimeOffset ExpiresAt, long? SessionID = null, string? TokenID = null);
 
 /// <summary>Only the admission coordinator creates this after evaluating current state.</summary>
 internal sealed record IssuanceDecision(

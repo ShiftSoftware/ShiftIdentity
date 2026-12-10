@@ -280,6 +280,8 @@ public class SqlIdentityFixture : IAsyncLifetime
         await db.Set<DeviceAuthorization>().ExecuteDeleteAsync();
         await db.Set<AuthenticationOperation>().ExecuteDeleteAsync();
         await db.Set<AuthenticationAuditEvent>().ExecuteDeleteAsync();
+        await db.Set<UserSession>().ExecuteDeleteAsync();
+        await db.Set<UsedRefreshToken>().ExecuteDeleteAsync();
         var user = await db.Users.SingleAsync(x => x.ID == UserID);
         var hash = HashService.GenerateHash(Password);
         user.PasswordHash = hash.PasswordHash; user.Salt = hash.Salt;
@@ -298,8 +300,11 @@ public class SqlIdentityFixture : IAsyncLifetime
         policy.Revision = 1; policy.MfaEnabled = true; policy.MfaMandatory = false; policy.RequireVerifiedEmail = false;
         policy.TotpDigits = 6; policy.TotpPeriodSeconds = 30; policy.TotpWindowPast = 1; policy.TotpWindowFuture = 1;
         await db.SaveChangesAsync();
-        Options = Options with { PolicyRevision = 1 };
+        Options = Options with { PolicyRevision = 1, RotateRefreshTokens = false };
     }
+
+    /// <summary>The host's refresh token rotation, for hosts made after the call. ResetAsync turns it off again.</summary>
+    public void RotateRefreshTokens(bool rotate) => Options = Options with { RotateRefreshTokens = rotate };
 
     // Controls for the isolated consumer preview. These never read application configuration.
     public async Task ChangeMfaPolicyAsync(bool mandatory)

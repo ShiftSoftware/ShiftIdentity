@@ -52,7 +52,9 @@ export type AuthOutcome =
   | ProviderLinksRead
   | DeviceAuthorizationStarted
   | DeviceAuthorizationView
-  | AppCodeIssued;
+  | AppCodeIssued
+  | SignedInDevicesRead
+  | DevicesSignedOut;
 
 export const AuthPurpose = {
   none: 0,
@@ -225,6 +227,11 @@ export interface DeviceUserCodeRequest {
   userCode: string;
 }
 
+export interface DevicesSignedOut {
+  kind: "devicesSignedOut";
+  count: number;
+}
+
 export interface EmailDTO {
   email: string;
   isVerified: boolean;
@@ -384,6 +391,22 @@ export interface SignInProviders {
   microsoftDomains: string[] | null;
 }
 
+export interface SignedInDeviceView {
+  id: number;
+  app: string;
+  provider: SignInProvider | null;
+  browser: string | null;
+  operatingSystem: string | null;
+  signedInAt: string;
+  lastSeenAt: string;
+  current: boolean;
+}
+
+export interface SignedInDevicesRead {
+  kind: "signedInDevices";
+  devices: SignedInDeviceView[];
+}
+
 export interface StartProviderSignInRequest {
   codeChallenge: string;
   language: string | null;
@@ -467,5 +490,12 @@ export const IdentityV2Routes = {
   deviceToken: "device/token",
   device: "device/{userCode}",
   deviceApprove: "device/approve",
-  deviceDeny: "device/deny"
+  deviceDeny: "device/deny",
+  sessions: "sessions",
+  sessionsByUserKey: "sessions/{userKey}",
+  sessionsSignOut: "sessions/sign-out",
+  sessionsSignOutOthers: "sessions/sign-out-others",
+  adminSessionsSignOut: "admin/sessions/sign-out",
+  adminSessionsSignOutEverywhere: "admin/sessions/sign-out-everywhere",
+  logout: "logout"
 } as const;

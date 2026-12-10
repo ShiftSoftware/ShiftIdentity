@@ -189,15 +189,15 @@ public partial class AuthService
         if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
         var reference = await AdmissionOperations.ReadAsync(services, request.Handle, AuthenticationOperationPurpose.ProviderLogin, ct);
         if (reference is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, unit =>
+        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
             var refusal = AdmissionOperations.Check(services, unit, reference, request.CodeVerifier,
                 AuthenticationOperationPurpose.ProviderLogin, AuthenticationOperationState.AwaitingProviderCompletion);
-            if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
+            if (refusal is not null) return refusal;
             var op = unit.Operation!;
-            if (op.SessionProvider is null) return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidGrant));
-            if (ProviderRefusal(services, op.SessionProvider) is { } providerRefusal) return Task.FromResult<AuthOutcome>(providerRefusal);
-            if (SignInMethodRefusal(services, unit.User, op.SessionProvider, op.SessionTenant) is { } method) return Task.FromResult<AuthOutcome>(method);
+            if (op.SessionProvider is null) return Refuse(AuthenticationFailure.InvalidGrant);
+            if (ProviderRefusal(services, op.SessionProvider) is { } providerRefusal) return providerRefusal;
+            if (SignInMethodRefusal(services, unit.User, op.SessionProvider, op.SessionTenant) is { } method) return method;
             var now = services.Clock.GetUtcNow();
             var challenge = op.CodeChallenge;
             var provenAt = op.PasswordProvenAt!.Value;
@@ -207,9 +207,9 @@ public partial class AuthService
             AdmissionOperations.Finish(op, now);
             unit.User.UserLog ??= new Data.Entities.UserLog();
             unit.User.UserLog.LastSeen = now;
-            return Task.FromResult<AuthOutcome>(step switch
+            return step switch
             {
-                null => Issue(services, unit, Proof(unit, services, false, provenAt), now),
+                null => await IssueAsync(services, unit, Proof(unit, services, false, provenAt), now, ct),
                 // The step runs from the provider's proof, as a password sign-in's step runs from its password proof.
                 AuthenticationStep.ExistingMfa => AdmissionOperations.Create(services, unit, AuthenticationOperationPurpose.Login,
                     AuthenticationOperationState.AwaitingMfa, challenge, provenAt, provenAt.AddMinutes(5), passwordProvenAt: provenAt,
@@ -218,7 +218,7 @@ public partial class AuthService
                     AuthenticationOperationState.AwaitingNewFactor, challenge, provenAt, provenAt.AddMinutes(10), passwordProvenAt: provenAt,
                     prepareNewFactor: true, sessionProvider: provider, sessionTenant: tenant),
                 { } other => Restricted(other, now)
-            });
+            };
         }, ct);
     });
 

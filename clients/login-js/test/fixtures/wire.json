@@ -268,6 +268,41 @@
         ]
       }
     },
+    "signedInDevices": {
+      "status": 200,
+      "body": {
+        "kind": "signedInDevices",
+        "devices": [
+          {
+            "id": 7,
+            "app": "Dashboard",
+            "provider": null,
+            "browser": "Edge",
+            "operatingSystem": "Windows",
+            "signedInAt": "2026-10-08T10:05:00+00:00",
+            "lastSeenAt": "2026-10-08T10:05:00+00:00",
+            "current": true
+          },
+          {
+            "id": 8,
+            "app": "Mobile",
+            "provider": 2,
+            "browser": "Safari",
+            "operatingSystem": "iOS 18",
+            "signedInAt": "2026-10-08T10:05:00+00:00",
+            "lastSeenAt": "2026-10-08T10:05:00+00:00",
+            "current": false
+          }
+        ]
+      }
+    },
+    "devicesSignedOut": {
+      "status": 200,
+      "body": {
+        "kind": "devicesSignedOut",
+        "count": 1
+      }
+    },
     "deviceAuthorizationStarted": {
       "status": 200,
       "body": {
@@ -581,6 +616,41 @@
             "LastUsedAt": "2026-10-08T10:05:00+00:00"
           }
         ]
+      }
+    },
+    "signedInDevices": {
+      "status": 200,
+      "body": {
+        "kind": "signedInDevices",
+        "Devices": [
+          {
+            "ID": 7,
+            "App": "Dashboard",
+            "Provider": null,
+            "Browser": "Edge",
+            "OperatingSystem": "Windows",
+            "SignedInAt": "2026-10-08T10:05:00+00:00",
+            "LastSeenAt": "2026-10-08T10:05:00+00:00",
+            "Current": true
+          },
+          {
+            "ID": 8,
+            "App": "Mobile",
+            "Provider": 2,
+            "Browser": "Safari",
+            "OperatingSystem": "iOS 18",
+            "SignedInAt": "2026-10-08T10:05:00+00:00",
+            "LastSeenAt": "2026-10-08T10:05:00+00:00",
+            "Current": false
+          }
+        ]
+      }
+    },
+    "devicesSignedOut": {
+      "status": 200,
+      "body": {
+        "kind": "devicesSignedOut",
+        "Count": 1
       }
     },
     "deviceAuthorizationStarted": {
