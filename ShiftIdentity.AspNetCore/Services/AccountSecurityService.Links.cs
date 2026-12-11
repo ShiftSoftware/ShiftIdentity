@@ -454,15 +454,19 @@ internal static partial class AccountSecurityService
             return read.Failure;
 
         var snapshot = read.Snapshot!;
-        var failure = services.CheckNewPassword(request.NewPassword, snapshot.User.Username);
 
-        if (failure is not null)
-            return await RefuseResetPasswordAsync(services, reference, failure.Value, ct);
+        var prepared = services.Passwords.Prepare(
+            snapshot.User,
+            snapshot.Security,
+            snapshot.User.Username,
+            request.NewPassword);
 
-        if (AuthPasswordHash.Verify(request.NewPassword, snapshot.User.Salt, snapshot.User.PasswordHash))
-            return await RefuseResetPasswordAsync(services, reference, PasswordPolicyFailure.SameAsCurrent, ct);
-
-        var candidate = AuthPasswordHash.Create(request.NewPassword);
+        if (prepared.Failure is { } failure)
+            return await RefuseResetPasswordAsync(
+                services,
+                reference,
+                IdentityAdmissionServices.PolicyFailure(failure),
+                ct);
 
         services.Observe?.Invoke("ResetPasswordPrepared");
 
@@ -473,7 +477,7 @@ internal static partial class AccountSecurityService
             if (refusal is not null)
                 return Task.FromResult<AuthOutcome>(refusal);
 
-            if (!SameCredential(snapshot, unit))
+            if (!services.Passwords.IsCurrent(prepared, unit.User, unit.Security))
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidGrant));
 
             var op = unit.Operation!;
@@ -482,10 +486,7 @@ internal static partial class AccountSecurityService
             if (!ValidPage(services, request.PageHandle, out _))
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidGrant));
 
-            unit.User.PasswordHash = candidate.Hash;
-            unit.User.Salt = candidate.Salt;
-            unit.User.RequireChangePassword = false;
-            unit.Security.SecurityVersion = checked(unit.Security.SecurityVersion + 1);
+            services.Passwords.Set(prepared.Password!, unit.User, unit.Security);
 
             if (op.Purpose == AuthenticationOperationPurpose.PasswordResetEmail)
             {

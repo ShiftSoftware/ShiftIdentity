@@ -34,24 +34,25 @@ internal sealed record IdentityAdmissionServices(
     /// <summary>The authenticator on the configured keys and the services' clock.</summary>
     internal AuthAuthenticator Authenticator => field ??= new(FactorProtector.Material, MfaMaterial.Issuer) { Clock = Clock };
 
+    /// <summary>Setting a password (a reset, a change, an administrator's), under <see cref="PasswordPolicy"/>.</summary>
+    internal AuthPasswords Passwords => field ??= new(PasswordPolicy);
+
     /// <summary>
     /// The new-password rule's verdict as the failure the routes answer with; null when the password is allowed.
     /// </summary>
-    internal Core.Authentication.PasswordPolicyFailure? CheckNewPassword(string? password, string username)
-    {
-        var failure = PasswordPolicy.Validate(password, username);
+    internal Core.Authentication.PasswordPolicyFailure? CheckNewPassword(string? password, string username) =>
+        PasswordPolicy.Validate(password, username) is { } failure ? PolicyFailure(failure) : null;
 
-        return failure switch
-        {
-            null => null,
-            AuthPasswordFailure.TooShort => Core.Authentication.PasswordPolicyFailure.TooShort,
-            AuthPasswordFailure.TooLong => Core.Authentication.PasswordPolicyFailure.TooLong,
-            AuthPasswordFailure.InvalidText => Core.Authentication.PasswordPolicyFailure.InvalidText,
-            AuthPasswordFailure.Blocked => Core.Authentication.PasswordPolicyFailure.Blocked,
-            AuthPasswordFailure.SameAsCurrent => Core.Authentication.PasswordPolicyFailure.SameAsCurrent,
-            _ => throw new ArgumentOutOfRangeException(nameof(password), failure, "Unknown password failure."),
-        };
-    }
+    /// <summary>The package's reason for refusing a new password as the failure the routes answer with.</summary>
+    internal static Core.Authentication.PasswordPolicyFailure PolicyFailure(AuthPasswordFailure failure) => failure switch
+    {
+        AuthPasswordFailure.TooShort => Core.Authentication.PasswordPolicyFailure.TooShort,
+        AuthPasswordFailure.TooLong => Core.Authentication.PasswordPolicyFailure.TooLong,
+        AuthPasswordFailure.InvalidText => Core.Authentication.PasswordPolicyFailure.InvalidText,
+        AuthPasswordFailure.Blocked => Core.Authentication.PasswordPolicyFailure.Blocked,
+        AuthPasswordFailure.SameAsCurrent => Core.Authentication.PasswordPolicyFailure.SameAsCurrent,
+        _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, "Unknown password failure."),
+    };
 
     /// <summary>
     /// Every action tree the host registered with TypeAuth. An operator's rights are built over all of them when they

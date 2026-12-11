@@ -60,15 +60,17 @@ internal static partial class AccountSecurityService
             return read.Failure;
 
         var snapshot = read.Snapshot!;
-        var failure = services.CheckNewPassword(request.NewPassword, snapshot.User.Username);
 
-        if (failure is not null)
-            return new AuthenticationRefused(AuthenticationFailure.InvalidNewPassword, failure);
+        var prepared = services.Passwords.Prepare(
+            snapshot.User,
+            snapshot.Security,
+            snapshot.User.Username,
+            request.NewPassword);
 
-        if (AuthPasswordHash.Verify(request.NewPassword, snapshot.User.Salt, snapshot.User.PasswordHash))
-            return new AuthenticationRefused(AuthenticationFailure.InvalidNewPassword, PasswordPolicyFailure.SameAsCurrent);
-
-        var candidate = AuthPasswordHash.Create(request.NewPassword);
+        if (prepared.Failure is { } failure)
+            return new AuthenticationRefused(
+                AuthenticationFailure.InvalidNewPassword,
+                IdentityAdmissionServices.PolicyFailure(failure));
 
         services.Observe?.Invoke("AdminPasswordPrepared");
 
@@ -81,7 +83,7 @@ internal static partial class AccountSecurityService
                 return Task.FromResult<AuthOutcome>(refusal);
 
             // A credential that changed since the snapshot (self-service change, reset, another operator) is never overwritten.
-            if (!SameCredential(snapshot, unit))
+            if (!services.Passwords.IsCurrent(prepared, unit.User, unit.Security))
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
 
             // Checked again under this lock: device sign-in may have been allowed since the snapshot.
@@ -90,8 +92,11 @@ internal static partial class AccountSecurityService
 
             var now = services.Clock.GetUtcNow();
 
-            ApplyPassword(unit, candidate, request.RequireChangeAtNextLogin);
-            Bump(unit);
+            services.Passwords.Set(
+                prepared.Password!,
+                unit.User,
+                unit.Security,
+                request.RequireChangeAtNextLogin);
 
             unit.Audit(PasswordAudit(request.RequireChangeAtNextLogin), now, actorUserID: actor.User.ID);
 

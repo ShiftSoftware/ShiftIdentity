@@ -278,6 +278,8 @@ public sealed class PasswordSignInTests : IAsyncLifetime
         public byte[] PasswordHash { get; set; } = [];
 
         public byte[] Salt { get; set; } = [];
+
+        public bool RequireChangePassword { get; set; }
     }
 
     private sealed class State : IAuthSecurityState

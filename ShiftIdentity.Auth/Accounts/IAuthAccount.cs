@@ -42,4 +42,10 @@ public interface IPasswordAuthAccount : IAuthAccount
 
     /// <summary>The salt the hash was made with.</summary>
     byte[] Salt { get; set; }
+
+    /// <summary>
+    /// Whether the account owes a new password at its next sign-in. The package sets and clears it with the password
+    /// (<see cref="Passwords.AuthPasswords"/>); asking for the change at sign-in is the host's step.
+    /// </summary>
+    bool RequireChangePassword { get; set; }
 }

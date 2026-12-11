@@ -240,8 +240,7 @@ internal static partial class AccountSecurityService
                     var changed = (PasswordChanged)await ApplyPasswordChangeAsync(
                         services,
                         unit,
-                        op.PendingPasswordHash!,
-                        op.PendingPasswordSalt!,
+                        new(op.PendingPasswordHash!, op.PendingPasswordSalt!),
                         now,
                         ct);
 

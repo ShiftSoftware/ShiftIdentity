@@ -144,16 +144,20 @@ internal static partial class AccountSecurityService
             return read.Failure;
 
         var snapshot = read.Snapshot!;
-        var failure = services.CheckNewPassword(request.NewPassword, snapshot.User.Username);
-
-        if (failure is not null)
-            return new AuthenticationRefused(AuthenticationFailure.InvalidNewPassword, failure);
-
-        if (AuthPasswordHash.Verify(request.NewPassword, snapshot.User.Salt, snapshot.User.PasswordHash))
-            return new AuthenticationRefused(AuthenticationFailure.InvalidNewPassword, PasswordPolicyFailure.SameAsCurrent);
 
         // Expensive KDF runs outside the SQL lock; the original credential and all bindings are checked again below.
-        var candidate = AuthPasswordHash.Create(request.NewPassword);
+        var prepared = services.Passwords.Prepare(
+            snapshot.User,
+            snapshot.Security,
+            snapshot.User.Username,
+            request.NewPassword);
+
+        if (prepared.Failure is { } failure)
+            return new AuthenticationRefused(
+                AuthenticationFailure.InvalidNewPassword,
+                IdentityAdmissionServices.PolicyFailure(failure));
+
+        var candidate = prepared.Password!;
 
         services.Observe?.Invoke("PasswordPrepared");
 
@@ -170,7 +174,7 @@ internal static partial class AccountSecurityService
             if (refusal is not null)
                 return refusal;
 
-            if (!SameCredential(snapshot, unit) || unit.Operation!.PasswordProvenAt is null)
+            if (!services.Passwords.IsCurrent(prepared, unit.User, unit.Security) || unit.Operation!.PasswordProvenAt is null)
                 return Refuse(AuthenticationFailure.StaleOperation);
 
             var op = unit.Operation;
@@ -191,7 +195,7 @@ internal static partial class AccountSecurityService
                 return AdmissionOperations.Advance(services, op, AuthenticationOperationState.AwaitingMfa);
             }
 
-            return await ApplyPasswordChangeAsync(services, unit, candidate.Hash, candidate.Salt, now, ct);
+            return await ApplyPasswordChangeAsync(services, unit, candidate, now, ct);
         }, ct);
     });
 
@@ -230,7 +234,7 @@ internal static partial class AccountSecurityService
                 return refusal;
 
             return op.PendingPasswordHash is { } hash && op.PendingPasswordSalt is { } salt
-                ? await ApplyPasswordChangeAsync(services, unit, hash, salt, services.Clock.GetUtcNow(), ct)
+                ? await ApplyPasswordChangeAsync(services, unit, new(hash, salt), services.Clock.GetUtcNow(), ct)
                 : AdmissionOperations.Advance(services, op, AuthenticationOperationState.AwaitingNewPassword);
         }, ct);
     });
@@ -281,14 +285,11 @@ internal static partial class AccountSecurityService
 
     // The raised security version ends the device's previous session at its next refresh, and every other one.
     private static async Task<AuthOutcome> ApplyPasswordChangeAsync(IdentityAdmissionServices services, IdentitySecurityTransaction unit,
-        byte[] hash, byte[] salt, DateTimeOffset now, CancellationToken ct)
+        AuthHashedPassword password, DateTimeOffset now, CancellationToken ct)
     {
         var op = unit.Operation!;
 
-        unit.User.PasswordHash = hash;
-        unit.User.Salt = salt;
-        unit.User.RequireChangePassword = false;
-        unit.Security.SecurityVersion = checked(unit.Security.SecurityVersion + 1);
+        services.Passwords.Set(password, unit.User, unit.Security);
 
         services.Observe?.Invoke("PasswordMutation");
 
