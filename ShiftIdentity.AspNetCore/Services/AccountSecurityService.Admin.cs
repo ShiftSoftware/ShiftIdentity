@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.Core;
@@ -325,7 +326,7 @@ internal static partial class AccountSecurityService
         if (string.Equals(unit.User.Username, username, StringComparison.Ordinal))
             return (null, false);
 
-        if (await services.Store.IdentifierInUseAsync(username, unit.User.ID, ct))
+        if (await services.Store.Identifiers.InUseAsync(AuthIdentifierKind.Username, username, unit.User.ID, ct))
             return (Refuse(AuthenticationFailure.DuplicateIdentifier), false);
 
         unit.User.Username = username;
@@ -353,7 +354,7 @@ internal static partial class AccountSecurityService
         if (RecoveryContact.Key(unit.User.Email) == RecoveryContact.Key(email))
             return (null, false);
 
-        if (email is not null && await services.Store.IdentifierInUseAsync(email, unit.User.ID, ct))
+        if (email is not null && await services.Store.Identifiers.InUseAsync(AuthIdentifierKind.Email, email, unit.User.ID, ct))
             return (Refuse(AuthenticationFailure.DuplicateIdentifier), false);
 
         RecoveryContact.ApplyAuthorizedEmailChange(

@@ -76,6 +76,12 @@ public interface IIdentitySecurityStore
     Task<bool> IdentifierInUseAsync(string value, long exceptUserID, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The username and email columns as the package's identifier lookup: a username by <c>User.Username</c>, an email by
+    /// its lookup key, the in-use check by <see cref="IdentifierInUseAsync"/>. No phone identifiers.
+    /// </summary>
+    Auth.Identifiers.IAuthIdentifierLookup Identifiers { get; }
+
+    /// <summary>
     /// Counts one request, now, against the bucket <paramref name="key"/>. Returns false when the bucket is full. When
     /// <paramref name="refusalAudit"/> is given, the first refused request in a window writes one audit row with that
     /// outcome, in the same transaction. The row names no user and does not contain the key.

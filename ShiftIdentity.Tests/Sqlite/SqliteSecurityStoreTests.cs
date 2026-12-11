@@ -1,4 +1,5 @@
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
+using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using System.Data;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -103,6 +104,45 @@ public sealed class SqliteSecurityStoreTests : IAsyncLifetime
         Assert.True(await store.IdentifierInUseAsync(" bob@example.com", aliceID, Ct));    // bob's email key
         Assert.False(await store.IdentifierInUseAsync("bob", bobID, Ct));                  // bob's own
         Assert.False(await store.IdentifierInUseAsync("carol", aliceID, Ct));
+    }
+
+    [Fact]
+    public async Task The_identifier_lookup_finds_a_username_as_sign_in_does_and_an_email_by_its_key()
+    {
+        await db.Users.Where(x => x.ID == aliceID).ExecuteUpdateAsync(s => s.SetProperty(x => x.EmailVerified, true), Ct);
+
+        var lookup = store.Identifiers;
+
+        Assert.Equal(new AuthIdentifierMatch(aliceID, AuthIdentifierKind.Username, true), await lookup.FindAsync(AuthIdentifierKind.Username, "alice", Ct));
+        Assert.Equal(new AuthIdentifierMatch(aliceID, AuthIdentifierKind.Email, true), await lookup.FindAsync(AuthIdentifierKind.Email, " alice@example.com", Ct));
+        Assert.Equal(new AuthIdentifierMatch(bobID, AuthIdentifierKind.Email, false), await lookup.FindAsync(AuthIdentifierKind.Email, "BOB@EXAMPLE.COM", Ct));
+
+        // A username is not an email, nor the other way round, and ShiftIdentity takes no phones.
+        Assert.Null(await lookup.FindAsync(AuthIdentifierKind.Email, "alice", Ct));
+        Assert.Null(await lookup.FindAsync(AuthIdentifierKind.Username, "alice@example.com", Ct));
+        Assert.Null(await lookup.FindAsync(AuthIdentifierKind.Phone, "+1 202 555 0100", Ct));
+        Assert.Null(await lookup.FindAsync(AuthIdentifierKind.Username, "carol", Ct));
+
+        // A deleted user is never found.
+        await db.Users.Where(x => x.ID == bobID).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsDeleted, true), Ct);
+
+        Assert.Null(await lookup.FindAsync(AuthIdentifierKind.Username, "bob", Ct));
+        Assert.Null(await lookup.FindAsync(AuthIdentifierKind.Email, "bob@example.com", Ct));
+    }
+
+    [Fact]
+    public async Task The_identifier_lookups_in_use_check_is_the_stores_across_both_kinds()
+    {
+        var lookup = store.Identifiers;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, Ct);
+
+        Assert.True(await lookup.InUseAsync(AuthIdentifierKind.Username, "BOB", aliceID, Ct));
+        Assert.True(await lookup.InUseAsync(AuthIdentifierKind.Email, "bob", aliceID, Ct));
+        Assert.True(await lookup.InUseAsync(AuthIdentifierKind.Username, "bob@example.com", aliceID, Ct));
+        Assert.False(await lookup.InUseAsync(AuthIdentifierKind.Email, "bob@example.com", bobID, Ct));
+        Assert.False(await lookup.InUseAsync(AuthIdentifierKind.Username, "carol", aliceID, Ct));
+        await Assert.ThrowsAsync<NotSupportedException>(() => lookup.InUseAsync(AuthIdentifierKind.Phone, "+1 202 555 0100", aliceID, Ct));
     }
 
     [Fact]
