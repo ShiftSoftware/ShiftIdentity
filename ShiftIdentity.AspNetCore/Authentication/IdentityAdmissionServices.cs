@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
+using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
@@ -29,6 +30,9 @@ internal sealed record IdentityAdmissionServices(
 
     /// <summary>Password sign-in: a username found as sign-in has always found it, no attempt limits (Q2).</summary>
     internal AuthPasswordSignIn PasswordSignIn => field ??= new(Store.Identifiers, ProofBudget);
+
+    /// <summary>The authenticator on the configured keys and the services' clock.</summary>
+    internal AuthAuthenticator Authenticator => field ??= new(FactorProtector.Material, MfaMaterial.Issuer) { Clock = Clock };
 
     /// <summary>
     /// The new-password rule's verdict as the failure the routes answer with; null when the password is allowed.

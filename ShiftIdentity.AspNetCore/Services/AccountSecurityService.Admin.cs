@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
@@ -296,10 +297,7 @@ internal static partial class AccountSecurityService
     /// </summary>
     internal static void DisableActiveFactor(UserSecurityState security)
     {
-        security.FactorGeneration = checked(security.FactorGeneration + 1);
-        security.ProtectedTotpSecret = null;
-        security.LastAcceptedTotpStep = null;
-        security.TotpProtectionVersion = 0;
+        AuthAuthenticator.Remove(security);
         security.LocalMfaRecoveryRequired = true;
     }
 

@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
@@ -108,7 +109,8 @@ internal static partial class AccountSecurityService
             if (services.ProofBudget.IsExhausted(unit.Security) || unit.User.LockDownUntil > now.UtcDateTime)
                 return Refuse(AuthenticationFailure.AttemptsExhausted);
 
-            if (!AdmissionOperations.ActiveFactorAccepts(services, unit, request.Code, now, out _))
+            // An accepted code is recorded as used; turning off clears it with the secret.
+            if (!services.Authenticator.Accept(unit.Security, request.Code, MfaMaterial.Policy(unit)))
             {
                 // No operation holds this proof, so a wrong code counts against the account's own budget.
                 services.ProofBudget.Fail(unit.Security);
@@ -154,10 +156,7 @@ internal static partial class AccountSecurityService
         SupersedeRecovery(unit, now);
 
         security.MfaRecoveryOperationID = null;
-        security.FactorGeneration = checked(security.FactorGeneration + 1);
-        security.ProtectedTotpSecret = null;
-        security.LastAcceptedTotpStep = null;
-        security.TotpProtectionVersion = 0;
+        AuthAuthenticator.Remove(security);
         security.LocalMfaRecoveryRequired = false;
         unit.User.TotpSecret = null;
 

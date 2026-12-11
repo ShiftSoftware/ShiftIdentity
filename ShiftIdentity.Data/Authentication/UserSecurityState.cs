@@ -1,4 +1,4 @@
-using ShiftSoftware.ShiftIdentity.Auth.Accounts;
+using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 
 namespace ShiftSoftware.ShiftIdentity.Data.Authentication;
 
@@ -6,8 +6,11 @@ namespace ShiftSoftware.ShiftIdentity.Data.Authentication;
 /// Authoritative, non-temporal state. Not part of CRUD DTOs or replication. Its <see cref="SecurityVersion"/> is the
 /// package's security version: raising it signs the user out everywhere.
 /// </summary>
-public sealed class UserSecurityState : IAuthSecurityState
+public sealed class UserSecurityState : IAuthenticatorState
 {
+    // Explicit, so EF sees no new member: the account is the user.
+    long IAuthenticatorState.AccountID => UserID;
+
     public long UserID { get; set; }
     public long SecurityVersion { get; set; } = 1;
     public long ContactRevision { get; set; } = 1;

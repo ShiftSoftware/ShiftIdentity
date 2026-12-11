@@ -213,47 +213,17 @@ internal static class AdmissionOperations
 
         var now = services.Clock.GetUtcNow();
 
-        if (!ActiveFactorAccepts(services, unit, code, now, out var matchedStep))
+        if (!services.Authenticator.Accept(unit.Security, code, MfaMaterial.Policy(unit)))
         {
             FailedAttempt(services, unit, now, "InvalidMfa", op);
 
             return Refuse(AuthenticationFailure.InvalidProof);
         }
 
-        unit.Security.LastAcceptedTotpStep = matchedStep;
         op.MfaProvenAt = now;
         unit.Audit("MfaCompleted", now, op.ID);
 
         return null;
-    }
-
-    /// <summary>
-    /// A code from the active authenticator: valid within the policy's window and newer than the last accepted code,
-    /// so each code is accepted once. The caller records the step and the failure.
-    /// </summary>
-    internal static bool ActiveFactorAccepts(
-        IdentityAdmissionServices services,
-        IdentitySecurityTransaction unit,
-        string code,
-        DateTimeOffset now,
-        out long matchedStep)
-    {
-        var secret = MfaMaterial.ReadActive(services, unit.Security);
-
-        try
-        {
-            return new Totp(secret, unit.Policy.TotpPeriodSeconds, totpSize: unit.Policy.TotpDigits)
-                .VerifyTotp(
-                    now.UtcDateTime,
-                    code,
-                    out matchedStep,
-                    new VerificationWindow(unit.Policy.TotpWindowPast, unit.Policy.TotpWindowFuture)) &&
-                matchedStep > (unit.Security.LastAcceptedTotpStep ?? -1);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(secret);
-        }
     }
 
     internal static void FailedAttempt(

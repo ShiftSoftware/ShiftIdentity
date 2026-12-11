@@ -218,13 +218,8 @@ internal static partial class AccountSecurityService
             try
             {
                 var now = services.Clock.GetUtcNow();
-                var totp = new Totp(secret, unit.Policy.TotpPeriodSeconds, totpSize: unit.Policy.TotpDigits);
 
-                if (!totp.VerifyTotp(
-                    now.UtcDateTime,
-                    request.Code,
-                    out var step,
-                    new VerificationWindow(unit.Policy.TotpWindowPast, unit.Policy.TotpWindowFuture)))
+                if (!services.Authenticator.VerifyPending(secret, request.Code, MfaMaterial.Policy(unit), out var step))
                 {
                     AdmissionOperations.FailedAttempt(services, unit, now, "InvalidNewMfa");
 
@@ -233,7 +228,7 @@ internal static partial class AccountSecurityService
 
                 var authenticatedAt = replacing ? op.MfaProvenAt!.Value : op.PasswordProvenAt!.Value;
 
-                MfaMaterial.Activate(services, unit.Security, secret, step);
+                services.Authenticator.Activate(unit.Security, secret, step);
 
                 services.Observe?.Invoke("MfaMutation");
 
