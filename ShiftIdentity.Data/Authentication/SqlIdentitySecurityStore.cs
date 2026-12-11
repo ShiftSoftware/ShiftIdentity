@@ -78,8 +78,20 @@ public sealed partial class SqlIdentitySecurityStore(ShiftIdentityDbContext db) 
             if (ids.Count != 1)
                 return null;
 
+            return await ReadProofAsync(ids[0], client, ct);
+        }
+        catch (SqlException e)
+        {
+            throw new IdentitySecurityUnavailableException("Identity store unavailable.", e);
+        }
+    }
+
+    public async Task<IdentityProofSnapshot?> ReadProofAsync(long userID, AuthenticationClient client, CancellationToken ct)
+    {
+        try
+        {
             return await AdmitAsync(
-                ids[0],
+                userID,
                 null,
                 client,
                 unit => Task.FromResult(new IdentityProofSnapshot(unit.User, unit.Security, unit.Policy)),

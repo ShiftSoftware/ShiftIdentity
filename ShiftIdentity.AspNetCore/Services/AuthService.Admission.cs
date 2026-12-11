@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using static ShiftSoftware.ShiftIdentity.AspNetCore.Authentication.AdmissionRules;
 using System.ComponentModel.DataAnnotations;
@@ -41,21 +42,20 @@ public partial class AuthService
             if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge))
                 return Refuse(AuthenticationFailure.InvalidRequest);
 
-            var snapshot = await services.Store.ReadProofAsync(request.Username, services.Client, ct);
+            // ShiftIdentity sets no attempt limits on sign-in, so the start is found or not.
+            var start = await services.PasswordSignIn.FindAsync(AuthIdentifierKind.Username, request.Username, null, ct);
+
+            if (start.AccountID is not { } userID)
+                return Refuse(AuthenticationFailure.InvalidProof);
+
+            var snapshot = await services.Store.ReadProofAsync(userID, services.Client, ct);
 
             if (snapshot is null)
                 return Refuse(AuthenticationFailure.InvalidProof);
 
-            var validPassword = AuthPasswordHash.Verify(
-                request.Password,
-                snapshot.User.Salt,
-                snapshot.User.PasswordHash);
+            var check = services.PasswordSignIn.Check(snapshot.User, request.Password);
 
             var provenAt = services.Clock.GetUtcNow();
-
-            var upgrade = validPassword && AuthPasswordHash.NeedsUpgrade(snapshot.User.PasswordHash)
-                ? AuthPasswordHash.Create(request.Password)
-                : null;
 
             services.Observe?.Invoke("PasswordProof");
 
@@ -68,23 +68,29 @@ public partial class AuthService
                 if (refusal is not null)
                     return refusal;
 
-                if (!CryptographicOperations.FixedTimeEquals(snapshot.User.PasswordHash, unit.User.PasswordHash) ||
-                    !CryptographicOperations.FixedTimeEquals(snapshot.User.Salt, unit.User.Salt) ||
-                    snapshot.Security.FactorGeneration != unit.Security.FactorGeneration)
+                if (snapshot.Security.FactorGeneration != unit.Security.FactorGeneration)
                     return Refuse(AuthenticationFailure.StaleOperation);
 
-                if (services.ProofBudget.IsExhausted(unit.Security))
-                    return Refuse(AuthenticationFailure.AttemptsExhausted);
+                // The counter the direct issuer (an Azure Functions login) keeps is ShiftIdentity's own lock.
+                var lockedDown = unit.User.LockDownUntil is { } lockedUntil && lockedUntil > now.UtcDateTime;
 
-                if (unit.User.LockDownUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
-                    return Refuse(AuthenticationFailure.AttemptsExhausted);
+                var admission = services.PasswordSignIn.Admit(check, unit.User, unit.Security, lockedDown);
 
-                if (!validPassword)
+                switch (admission)
                 {
-                    services.ProofBudget.Fail(unit.Security);
-                    unit.Audit("InvalidPassword", now);
+                    case AuthPasswordAdmission.Stale:
+                        return Refuse(AuthenticationFailure.StaleOperation);
 
-                    return Refuse(AuthenticationFailure.InvalidProof);
+                    case AuthPasswordAdmission.CannotSignIn:
+                        return Refuse(AuthenticationFailure.AccountUnavailable);
+
+                    case AuthPasswordAdmission.Exhausted:
+                        return Refuse(AuthenticationFailure.AttemptsExhausted);
+
+                    case AuthPasswordAdmission.WrongPassword:
+                        unit.Audit("InvalidPassword", now);
+
+                        return Refuse(AuthenticationFailure.InvalidProof);
                 }
 
                 if (now >= startedAt.AddMinutes(5))
@@ -101,11 +107,7 @@ public partial class AuthService
                 unit.User.UserLog ??= new Data.Entities.UserLog();
                 unit.User.UserLog.LastSeen = now;
 
-                if (upgrade is not null)
-                {
-                    unit.User.PasswordHash = upgrade.Hash;
-                    unit.User.Salt = upgrade.Salt;
-                }
+                services.PasswordSignIn.Upgrade(check, unit.User);
 
                 return await ContinuePasswordLoginAsync(services, unit, request.CodeChallenge, startedAt, provenAt, ct);
             }, ct);

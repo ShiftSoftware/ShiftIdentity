@@ -27,6 +27,9 @@ internal sealed record IdentityAdmissionServices(
     /// <summary>The account's budget of wrong passwords and codes: ten in fifteen minutes, on the services' clock.</summary>
     internal AuthProofBudget ProofBudget => field ??= new() { Clock = Clock };
 
+    /// <summary>Password sign-in: a username found as sign-in has always found it, no attempt limits (Q2).</summary>
+    internal AuthPasswordSignIn PasswordSignIn => field ??= new(Store.Identifiers, ProofBudget);
+
     /// <summary>
     /// The new-password rule's verdict as the failure the routes answer with; null when the password is allowed.
     /// </summary>
