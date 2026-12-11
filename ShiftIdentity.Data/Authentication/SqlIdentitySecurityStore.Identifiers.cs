@@ -14,19 +14,43 @@ public sealed partial class SqlIdentitySecurityStore
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("Identifier uniqueness must be checked inside admission.");
+
         var key = RecoveryContact.Key(value);
-        if (key.Length is 0 or > 255) return true;
+
+        if (key.Length is 0 or > 255)
+            return true;
+
         try
         {
-            var usernames = await Hinted<UserSecurityState>("HOLDLOCK", nameof(UserSecurityState.UsernameLookupKey), key, indexOn: nameof(UserSecurityState.UsernameLookupKey))
-                .AsNoTracking().ToArrayAsync(ct);
-            var emails = await Hinted<UserSecurityState>("HOLDLOCK", nameof(UserSecurityState.EmailLookupKey), key, indexOn: nameof(UserSecurityState.EmailLookupKey))
-                .AsNoTracking().ToArrayAsync(ct);
-            if (usernames.Concat(emails).Any(x => x.UserID != exceptUserID)) return true;
+            var usernames = await Hinted<UserSecurityState>(
+                    "HOLDLOCK",
+                    nameof(UserSecurityState.UsernameLookupKey),
+                    key,
+                    indexOn: nameof(UserSecurityState.UsernameLookupKey))
+                .AsNoTracking()
+                .ToArrayAsync(ct);
+
+            var emails = await Hinted<UserSecurityState>(
+                    "HOLDLOCK",
+                    nameof(UserSecurityState.EmailLookupKey),
+                    key,
+                    indexOn: nameof(UserSecurityState.EmailLookupKey))
+                .AsNoTracking()
+                .ToArrayAsync(ct);
+
+            if (usernames.Concat(emails).Any(x => x.UserID != exceptUserID))
+                return true;
+
             var trimmed = value.Trim();
-            return await db.Users.IgnoreQueryFilters().AsNoTracking()
+
+            return await db.Users
+                .IgnoreQueryFilters()
+                .AsNoTracking()
                 .AnyAsync(x => !x.IsDeleted && x.ID != exceptUserID && (x.Username == trimmed || x.Email == trimmed), ct);
         }
-        catch (SqlException e) { throw new IdentitySecurityUnavailableException("Identifier check unavailable.", e); }
+        catch (SqlException e)
+        {
+            throw new IdentitySecurityUnavailableException("Identifier check unavailable.", e);
+        }
     }
 }

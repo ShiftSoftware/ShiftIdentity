@@ -454,7 +454,7 @@ public sealed class DeviceAuthorizationSqlTests(SqlIdentityFixture fixture) : IC
         await DenyAsync(host, denied.UserCode);
         clock.Advance(TimeSpan.FromMinutes(11));
         await using (var db = fixture.CreateContext())
-            await new SqlIdentitySecurityStore(db).CleanupDeviceAuthorizationsAsync(clock.GetUtcNow());
+            await new SqlIdentitySecurityStore(db) { Clock = clock }.CleanupDeviceAuthorizationsAsync();
         await using (var db = fixture.CreateContext())
         {
             var rows = await db.Set<DeviceAuthorization>().AsNoTracking().ToListAsync();
@@ -465,7 +465,7 @@ public sealed class DeviceAuthorizationSqlTests(SqlIdentityFixture fixture) : IC
         clock.Advance(TimeSpan.FromHours(25));
         await using (var db = fixture.CreateContext())
         {
-            await new SqlIdentitySecurityStore(db).CleanupDeviceAuthorizationsAsync(clock.GetUtcNow());
+            await new SqlIdentitySecurityStore(db) { Clock = clock }.CleanupDeviceAuthorizationsAsync();
             Assert.Empty(await db.Set<DeviceAuthorization>().ToListAsync());
         }
     }

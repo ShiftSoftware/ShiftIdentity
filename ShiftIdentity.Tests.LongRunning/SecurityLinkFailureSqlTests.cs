@@ -112,7 +112,7 @@ public sealed class SecurityLinkFailureSqlTests : SecurityLinkTestBase, IClassFi
         clock.Advance(TimeSpan.FromMinutes(30));
         await using (var db = fixture.CreateContext())
         {
-            Assert.Equal(1, await new SqlIdentitySecurityStore(db).CleanupAsync(clock.GetUtcNow()));
+            Assert.Equal(1, await new SqlIdentitySecurityStore(db) { Clock = clock }.CleanupAsync());
             var op = await db.Set<AuthenticationOperation>().SingleAsync();
             Assert.Empty(op.HandleDigest); Assert.Null(op.OutstandingLinkSlot); Assert.Null(op.Destination);
         }
@@ -120,7 +120,7 @@ public sealed class SecurityLinkFailureSqlTests : SecurityLinkTestBase, IClassFi
         clock.Advance(TimeSpan.FromHours(25));
         await using (var db = fixture.CreateContext())
         {
-            await new SqlIdentitySecurityStore(db).CleanupAsync(clock.GetUtcNow());
+            await new SqlIdentitySecurityStore(db) { Clock = clock }.CleanupAsync();
             Assert.Empty(await db.Set<AuthenticationOperation>().ToArrayAsync());
         }
     }

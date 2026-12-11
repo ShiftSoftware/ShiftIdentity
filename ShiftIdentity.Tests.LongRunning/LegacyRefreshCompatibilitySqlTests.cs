@@ -203,14 +203,14 @@ public sealed class LegacyRefreshCompatibilitySqlTests(SqlIdentityFixture fixtur
             var renewed = await EntityAsync<TokenDTO>(await RefreshAsync(host.Client, exchanged.RefreshToken));
             await using (var db = fixture.CreateContext())
             {
-                Assert.Equal(0, await new SqlIdentitySecurityStore(db).CleanupAsync(clock.GetUtcNow()));
+                Assert.Equal(0, await new SqlIdentitySecurityStore(db) { Clock = clock }.CleanupAsync());
                 Assert.True(await db.Set<AuthenticationOperation>().AnyAsync(x => x.Purpose == AuthenticationOperationPurpose.LegacyRefreshExchange));
             }
             clock.Advance(TimeSpan.FromHours(24));
             Assert.Equal(HttpStatusCode.BadRequest, (await RefreshAsync(host.Client, renewed.RefreshToken)).StatusCode);
             await using (var db = fixture.CreateContext())
             {
-                Assert.Equal(0, await new SqlIdentitySecurityStore(db).CleanupAsync(clock.GetUtcNow()));
+                Assert.Equal(0, await new SqlIdentitySecurityStore(db) { Clock = clock }.CleanupAsync());
                 Assert.False(await db.Set<AuthenticationOperation>().AnyAsync(x => x.Purpose == AuthenticationOperationPurpose.LegacyRefreshExchange));
             }
         }

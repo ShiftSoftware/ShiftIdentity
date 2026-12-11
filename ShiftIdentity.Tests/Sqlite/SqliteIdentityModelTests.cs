@@ -151,7 +151,7 @@ public sealed class SqliteIdentityModelTests : IAsyncLifetime
         var stale = await approver.Set<DeviceAuthorization>().SingleAsync(x => x.ID == device.ID, Ct);
 
         await using (var maintenance = Context())
-            await new SqlIdentitySecurityStore(maintenance).CleanupDeviceAuthorizationsAsync(DateTimeOffset.UtcNow, Ct);
+            await new SqlIdentitySecurityStore(maintenance).CleanupDeviceAuthorizationsAsync(Ct);
 
         stale.State = DeviceAuthorizationState.Approved;
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => approver.SaveChangesAsync(Ct));

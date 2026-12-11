@@ -312,7 +312,7 @@ public sealed class AppCodeSqlTests(SqlIdentityFixture fixture)
             clock.Advance(TimeSpan.FromMinutes(5));
             Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(host.Client, expired.Code, verifier)).StatusCode);
             await using var db = fixture.CreateContext();
-            Assert.Equal(1, await new SqlIdentitySecurityStore(db).CleanupAsync(clock.GetUtcNow()));
+            Assert.Equal(1, await new SqlIdentitySecurityStore(db) { Clock = clock }.CleanupAsync());
             var cleared = await ReadAsync(expired.Code);
             Assert.Equal(AuthenticationOperationState.Cancelled, cleared.State);
             Assert.Empty(cleared.CodeChallenge);

@@ -21,11 +21,17 @@ namespace ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 public partial class AuthService
 {
     private readonly IUserRepository userRepo;
+
     private readonly ShiftIdentityConfiguration shiftIdentityConfigurations;
+
     private readonly TokenService tokenService;
+
     private readonly AuthCodeService authCodeService;
+
     private readonly ShiftIdentityLocalizer Loc;
+
     private readonly IHashIdService hashIdService;
+
     private readonly IServiceProvider? services;
 
     public AuthService(
@@ -37,8 +43,7 @@ public partial class AuthService
         IHashIdService hashIdService,
         // Unused. Kept so that a host that constructs this service directly still compiles; remove it once no host does.
         TotpService totpService,
-        IServiceProvider? services = null
-        )
+        IServiceProvider? services = null)
     {
         this.userRepo = userRepo;
         this.shiftIdentityConfigurations = shiftIdentityConfiguration;
@@ -55,9 +60,12 @@ public partial class AuthService
         // signs in through api/identity/v2/login.
         if (services?.GetService<IdentityAdmissionServices>() is not null)
             return new LoginResultModel(LoginResultEnum.PasswordIncorrect, Loc["Username or password is incorrect"]);
+
         var username = loginDto.Username?.Trim();
+
         if (string.IsNullOrEmpty(username))
             return new LoginResultModel(LoginResultEnum.UsernameIncorrect, Loc["Username or password is incorrect"]);
+
         var user = await userRepo.GetUserByUsernameAsync(username);
 
         if (user is null)
@@ -88,11 +96,15 @@ public partial class AuthService
 
         //If user is lockdown
         var lockdownUntil = user.LockDownUntil ?? new DateTime(0);
+
         if (lockdownUntil > DateTime.UtcNow)
-            return new LoginResultModel(LoginResultEnum.UserLockDown, Loc["User is lockdown for {0} minutes", shiftIdentityConfigurations.Security.LockDownInMinutes]);
+            return new LoginResultModel(
+                LoginResultEnum.UserLockDown,
+                Loc["User is lockdown for {0} minutes", shiftIdentityConfigurations.Security.LockDownInMinutes]);
 
         if (PasswordOnlyRefusal(user))
-            return new LoginResultModel(LoginResultEnum.PasswordIncorrect,
+            return new LoginResultModel(
+                LoginResultEnum.PasswordIncorrect,
                 "This account requires an interactive sign-in. Contact your administrator.");
 
         //If user credentials are correct, then reset loginattempt and lockdownuntil
@@ -100,7 +112,7 @@ public partial class AuthService
         user.LockDownUntil = null;
 
         //Update lastseen
-        if(user.UserLog is null)
+        if (user.UserLog is null)
             user.UserLog = new Data.Entities.UserLog { LastSeen = DateTimeOffset.UtcNow };
         else
             user.UserLog.LastSeen = DateTimeOffset.UtcNow;
@@ -108,6 +120,7 @@ public partial class AuthService
         await SaveBookkeepingAsync("a sign-in");
 
         TokenDTO tokenDTO = tokenService.IssueLoginToken(user);
+
         return new LoginResultModel(tokenDTO);
     }
 
@@ -126,8 +139,13 @@ public partial class AuthService
             var logger = services?.GetService<ILogger<AuthService>>();
 
             foreach (var failure in saved.Failures)
-                logger?.LogError(failure, "The sign-in bookkeeping of {What} was saved, but a step that runs after the commit failed. " +
-                    "The call goes on as saved.", what);
+            {
+                logger?.LogError(
+                    failure,
+                    "The sign-in bookkeeping of {What} was saved, but a step that runs after the commit failed. " +
+                    "The call goes on as saved.",
+                    what);
+            }
         }
     }
 
@@ -139,7 +157,9 @@ public partial class AuthService
     public TokenDTO? IssueLoginToken(User user, bool mfaSatisfiedThisSession = false)
     {
         // A bare user/Boolean is not a staged proof. Compatibility completions carry their SQL operation instead.
-        if (services?.GetService<IdentityAdmissionServices>() is not null) return null;
+        if (services?.GetService<IdentityAdmissionServices>() is not null)
+            return null;
+
         if (user is null || !user.IsActive || user.IsDeleted || PasswordOnlyRefusal(user))
             return null;
 
@@ -149,12 +169,17 @@ public partial class AuthService
     public async Task<TokenDTO?> GenrerateExternalTokenWithAppIdOnly(GenerateExternalTokenWithAppIdOnlyDTO dto)
     {
         if (services?.GetService<IdentityAdmissionServices>() is { } admission)
-            return (await ExchangeAppCodeAsync(admission, DeployedExchangeRequest(dto), CancellationToken.None) as SessionIssued)?.Session;
+        {
+            return (await ExchangeAppCodeAsync(admission, DeployedExchangeRequest(dto), CancellationToken.None) as SessionIssued)
+                ?.Session;
+        }
+
         var authCode = await authCodeService.VerifyCodeByAppIdOnly(dto.AppId, dto.AuthCode, dto.CodeVerifier);
 
         if (authCode is null)
         {
             Console.WriteLine("VerifyCodeByAppIdOnly returnd null");
+
             return null;
         }
 
@@ -163,6 +188,7 @@ public partial class AuthService
         if (user is null)
         {
             Console.WriteLine("userRepo returnd null");
+
             return null;
         }
 
@@ -171,34 +197,45 @@ public partial class AuthService
         return token;
     }
 
-    private bool PasswordOnlyRefusal(User user) => shiftIdentityConfigurations.Security.PasswordOnly &&
-        (user.RequireChangePassword || shiftIdentityConfigurations.MfaSettings.Mandatory ||
-         (user.SecurityState is { } state
-             ? state.ProtectedTotpSecret is not null || state.LocalMfaRecoveryRequired ||
-               (state.FactorGeneration <= 1 && user.TotpSecret is not null)
-             : user.TotpSecret is not null));
+    private bool PasswordOnlyRefusal(User user) =>
+        shiftIdentityConfigurations.Security.PasswordOnly &&
+        (user.RequireChangePassword ||
+            shiftIdentityConfigurations.MfaSettings.Mandatory ||
+            (user.SecurityState is { } state
+                ? state.ProtectedTotpSecret is not null ||
+                    state.LocalMfaRecoveryRequired ||
+                    (state.FactorGeneration <= 1 && user.TotpSecret is not null)
+                : user.TotpSecret is not null));
 
     public async Task<TokenDTO?> RefreshAsync(string refreshToken)
     {
         if (services?.GetService<IdentityAdmissionServices>() is { } admission)
-            return (await RenewCompatibleSessionAsync(admission, new(refreshToken), CancellationToken.None) as SessionIssued)?.Session;
+        {
+            return (await RenewCompatibleSessionAsync(admission, new(refreshToken), CancellationToken.None) as SessionIssued)
+                ?.Session;
+        }
+
         try
         {
             var claimPrincipal = tokenService.GetPrincipalFromRefreshToken(refreshToken);
+
             if (claimPrincipal is null)
                 return null;
 
             var userId = claimPrincipal?.FindFirstValue(ClaimTypes.NameIdentifier);
+
             if (userId is null)
                 return null;
 
             // Accept both formats: hash-encoded (new) and raw numeric (pre-change) refresh tokens.
             var decodedUserId = hashIdService.Decode<UserDTO>(userId);
+
             if (decodedUserId <= 0 && long.TryParse(userId, out var rawUserId))
                 decodedUserId = rawUserId;
 
             var user = await userRepo.FindAsync(decodedUserId, disableDefaultDataLevelAccess: true, disableGlobalFilters: true);
-            if(user is null || !user.IsActive || user.IsDeleted || PasswordOnlyRefusal(user))
+
+            if (user is null || !user.IsActive || user.IsDeleted || PasswordOnlyRefusal(user))
                 return null;
 
             var token = tokenService.GenerateToken(user);

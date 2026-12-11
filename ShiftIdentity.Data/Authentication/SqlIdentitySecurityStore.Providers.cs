@@ -31,16 +31,24 @@ public sealed partial class SqlIdentitySecurityStore
             if (linked is not null || string.IsNullOrEmpty(emailLookupKey))
                 return linked;
 
-            var matches = await (from security in db.Set<UserSecurityState>().AsNoTracking()
-                                 join user in db.Users.IgnoreQueryFilters().AsNoTracking() on security.UserID equals user.ID
-                                 where security.EmailLookupKey == emailLookupKey && !user.IsDeleted
-                                 select security.UserID).Take(2).ToListAsync(ct);
+            var matches = await (
+                    from security in db.Set<UserSecurityState>().AsNoTracking()
+                    join user in db.Users.IgnoreQueryFilters().AsNoTracking() on security.UserID equals user.ID
+                    where security.EmailLookupKey == emailLookupKey && !user.IsDeleted
+                    select security.UserID)
+                .Take(2)
+                .ToListAsync(ct);
+
             return matches.Count == 1 ? matches[0] : null;
         }
-        catch (SqlException e) { throw new IdentitySecurityUnavailableException("Identity store unavailable.", e); }
+        catch (SqlException e)
+        {
+            throw new IdentitySecurityUnavailableException("Identity store unavailable.", e);
+        }
     }
 
-    public async Task<AuthProviderLink?> ReadProviderLinkAsync(SignInProvider provider, string tenantID, string objectID, CancellationToken ct)
+    public async Task<AuthProviderLink?> ReadProviderLinkAsync(SignInProvider provider, string tenantID, string objectID,
+        CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("A provider link is read for change only inside admission.");

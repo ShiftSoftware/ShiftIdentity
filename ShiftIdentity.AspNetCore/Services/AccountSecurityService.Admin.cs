@@ -29,40 +29,71 @@ internal static partial class AccountSecurityService
     internal static Task<AuthOutcome> SetPasswordAsync(IdentityAdmissionServices services, string? authorization,
         AdminSetPasswordRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
-        if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
+        if (!Valid(request))
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         var signedIn = ReadSignedIn(services, authorization);
-        if (signedIn is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        if (signedIn.Proof.UserID == request.UserID) return Refuse(AuthenticationFailure.ClientDenied);
+
+        if (signedIn is null)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        if (signedIn.Proof.UserID == request.UserID)
+            return Refuse(AuthenticationFailure.ClientDenied);
+
         var who = new AdminActor(signedIn.Proof.UserID, signedIn);
+
         // First admission checks the operator and captures the target credential; the expensive hash runs outside the lock.
         var read = await services.Store.AdmitAdminAsync(who.UserID, request.UserID, services.Client, (actor, unit) =>
         {
             // A new password always needs cover (UserAccountChange.NeedsCover).
             var refusal = AdminTargetRefusal(services, actor, unit, who, coverRequired: true) ??
-                PasswordUseRefusal(services, unit.User.Email, unit.User) ?? ChangeRequestRefusal(unit, request.RequireChangeAtNextLogin);
+                PasswordUseRefusal(services, unit.User.Email, unit.User) ??
+                ChangeRequestRefusal(unit, request.RequireChangeAtNextLogin);
+
             return Task.FromResult(new SnapshotResult(refusal is null ? new(unit.User, unit.Security, unit.Policy) : null, refusal));
         }, ct);
-        if (read.Failure is not null) return read.Failure;
+
+        if (read.Failure is not null)
+            return read.Failure;
+
         var snapshot = read.Snapshot!;
         var failure = services.PasswordPolicy.Validate(request.NewPassword, snapshot.User.Username);
-        if (failure is not null) return new AuthenticationRefused(AuthenticationFailure.InvalidNewPassword, failure);
+
+        if (failure is not null)
+            return new AuthenticationRefused(AuthenticationFailure.InvalidNewPassword, failure);
+
         if (HashService.VerifyVersionedPassword(request.NewPassword, snapshot.User.Salt, snapshot.User.PasswordHash))
             return new AuthenticationRefused(AuthenticationFailure.InvalidNewPassword, PasswordPolicyFailure.SameAsCurrent);
+
         var candidate = HashService.GenerateVersionedHash(request.NewPassword);
+
         services.Observe?.Invoke("AdminPasswordPrepared");
+
         return await services.Store.AdmitAdminAsync<AuthOutcome>(who.UserID, request.UserID, services.Client, (actor, unit) =>
         {
-            var refusal = AdminTargetRefusal(services, actor, unit, who, coverRequired: true) ?? PasswordUseRefusal(services, unit.User.Email, unit.User);
-            if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
+            var refusal = AdminTargetRefusal(services, actor, unit, who, coverRequired: true) ??
+                PasswordUseRefusal(services, unit.User.Email, unit.User);
+
+            if (refusal is not null)
+                return Task.FromResult<AuthOutcome>(refusal);
+
             // A credential that changed since the snapshot (self-service change, reset, another operator) is never overwritten.
-            if (!SameCredential(snapshot, unit)) return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
+            if (!SameCredential(snapshot, unit))
+                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
+
             // Checked again under this lock: device sign-in may have been allowed since the snapshot.
-            if (ChangeRequestRefusal(unit, request.RequireChangeAtNextLogin) is { } changeRefusal) return Task.FromResult<AuthOutcome>(changeRefusal);
+            if (ChangeRequestRefusal(unit, request.RequireChangeAtNextLogin) is { } changeRefusal)
+                return Task.FromResult<AuthOutcome>(changeRefusal);
+
             var now = services.Clock.GetUtcNow();
+
             ApplyPassword(unit, candidate, request.RequireChangeAtNextLogin);
             Bump(unit);
+
             unit.Audit(PasswordAudit(request.RequireChangeAtNextLogin), now, actorUserID: actor.User.ID);
+
             services.Observe?.Invoke("AdminAccountMutation");
+
             return Task.FromResult<AuthOutcome>(new AdminAccountChanged(AdminAccountChange.Password, true, unit.Security.SecurityVersion));
         }, ct);
     });
@@ -71,25 +102,47 @@ internal static partial class AccountSecurityService
         AdminUsernameChangeRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
         var username = request?.Username?.Trim();
-        if (!Valid(request) || string.IsNullOrEmpty(username) || username.Any(char.IsControl)) return Refuse(AuthenticationFailure.InvalidRequest);
+
+        if (!Valid(request) || string.IsNullOrEmpty(username) || username.Any(char.IsControl))
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         var signedIn = ReadSignedIn(services, authorization);
-        if (signedIn is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        if (signedIn.Proof.UserID == request!.UserID) return Refuse(AuthenticationFailure.ClientDenied);
+
+        if (signedIn is null)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        if (signedIn.Proof.UserID == request!.UserID)
+            return Refuse(AuthenticationFailure.ClientDenied);
+
         var who = new AdminActor(signedIn.Proof.UserID, signedIn);
+
         return await services.Store.AdmitAdminAsync<AuthOutcome>(who.UserID, request.UserID, services.Client, async (actor, unit) =>
         {
             var refusal = AdminTargetRefusal(services, actor, unit, who, NeedsCover(unit, user => new()
             {
-                User = user, Username = string.Equals(user.Username, username, StringComparison.Ordinal) ? null : username
+                User = user,
+                Username = string.Equals(user.Username, username, StringComparison.Ordinal) ? null : username,
             }));
-            if (refusal is not null) return refusal;
+
+            if (refusal is not null)
+                return refusal;
+
             var (failure, applied) = await ApplyUsernameAsync(services, unit, username, ct);
-            if (failure is not null) return failure;
-            if (!applied) return new AdminAccountChanged(AdminAccountChange.Username, false, unit.Security.SecurityVersion);
+
+            if (failure is not null)
+                return failure;
+
+            if (!applied)
+                return new AdminAccountChanged(AdminAccountChange.Username, false, unit.Security.SecurityVersion);
+
             var now = services.Clock.GetUtcNow();
+
             Bump(unit);
+
             unit.Audit("AdminUsernameChanged", now, actorUserID: actor.User.ID);
+
             services.Observe?.Invoke("AdminAccountMutation");
+
             return new AdminAccountChanged(AdminAccountChange.Username, true, unit.Security.SecurityVersion);
         }, ct);
     });
@@ -97,54 +150,102 @@ internal static partial class AccountSecurityService
     internal static Task<AuthOutcome> ChangeEmailAsync(IdentityAdmissionServices services, string? authorization,
         AdminEmailChangeRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
-        if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
+        if (!Valid(request))
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         var email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
-        if (email is not null && !IsDeliveryAddress(email)) return Refuse(AuthenticationFailure.InvalidRequest);
+
+        if (email is not null && !IsDeliveryAddress(email))
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         var signedIn = ReadSignedIn(services, authorization);
-        if (signedIn is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        if (signedIn.Proof.UserID == request.UserID) return Refuse(AuthenticationFailure.ClientDenied);
+
+        if (signedIn is null)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        if (signedIn.Proof.UserID == request.UserID)
+            return Refuse(AuthenticationFailure.ClientDenied);
+
         var who = new AdminActor(signedIn.Proof.UserID, signedIn);
+
         var outcome = await services.Store.AdmitAdminAsync<AuthOutcome>(who.UserID, request.UserID, services.Client, async (actor, unit) =>
         {
             var refusal = AdminTargetRefusal(services, actor, unit, who, NeedsCover(unit, user => new()
             {
-                User = user, EmailChanged = RecoveryContact.Key(user.Email) != RecoveryContact.Key(email), Email = email
+                User = user,
+                EmailChanged = RecoveryContact.Key(user.Email) != RecoveryContact.Key(email),
+                Email = email,
             }));
-            if (refusal is not null) return refusal;
+
+            if (refusal is not null)
+                return refusal;
+
             var now = services.Clock.GetUtcNow();
             var (failure, applied) = await ApplyEmailAsync(services, unit, email, now, ct);
-            if (failure is not null) return failure;
-            if (!applied) return new AdminAccountChanged(AdminAccountChange.Email, false, unit.Security.SecurityVersion);
+
+            if (failure is not null)
+                return failure;
+
+            if (!applied)
+                return new AdminAccountChanged(AdminAccountChange.Email, false, unit.Security.SecurityVersion);
+
             unit.Audit("AdminEmailChanged", now, actorUserID: actor.User.ID);
+
             services.Observe?.Invoke("AdminAccountMutation");
+
             return new AdminAccountChanged(AdminAccountChange.Email, true, unit.Security.SecurityVersion);
         }, ct);
-        if (outcome is not AdminAccountChanged { Applied: true } changed || email is null || !request.SendVerification) return outcome;
+
+        if (outcome is not AdminAccountChanged { Applied: true } changed ||
+            email is null ||
+            !request.SendVerification)
+            return outcome;
+
         // The contact change has committed. Verification is a separate grant with its own budget, audit and awaited handoff.
-        return changed with { Delivery = await AdminSecurityLinkAsync(services, who, request.UserID, AuthenticationOperationPurpose.EmailVerify, ct) };
+        return changed with
+        {
+            Delivery = await AdminSecurityLinkAsync(services, who, request.UserID, AuthenticationOperationPurpose.EmailVerify, ct)
+        };
     });
 
     internal static Task<AuthOutcome> SetActiveAsync(IdentityAdmissionServices services, string? authorization,
         AdminAccountStatusRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
-        if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
+        if (!Valid(request))
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         var signedIn = ReadSignedIn(services, authorization);
-        if (signedIn is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        if (signedIn.Proof.UserID == request.UserID) return Refuse(AuthenticationFailure.ClientDenied);
+
+        if (signedIn is null)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        if (signedIn.Proof.UserID == request.UserID)
+            return Refuse(AuthenticationFailure.ClientDenied);
+
         var who = new AdminActor(signedIn.Proof.UserID, signedIn);
+
         return await services.Store.AdmitAdminAsync<AuthOutcome>(who.UserID, request.UserID, services.Client, (actor, unit) =>
         {
             var refusal = AdminTargetRefusal(services, actor, unit, who, NeedsCover(unit, user => new()
             {
-                User = user, IsActive = user.IsActive == request.Active ? null : request.Active
+                User = user,
+                IsActive = user.IsActive == request.Active ? null : request.Active,
             }));
-            if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
+
+            if (refusal is not null)
+                return Task.FromResult<AuthOutcome>(refusal);
+
             if (!ApplyStatus(unit, request.Active))
                 return Task.FromResult<AuthOutcome>(new AdminAccountChanged(AdminAccountChange.Active, false, unit.Security.SecurityVersion));
+
             var now = services.Clock.GetUtcNow();
+
             Bump(unit);
+
             unit.Audit(request.Active ? "AccountActivated" : "AccountDeactivated", now, actorUserID: actor.User.ID);
+
             services.Observe?.Invoke("AdminAccountMutation");
+
             return Task.FromResult<AuthOutcome>(new AdminAccountChanged(AdminAccountChange.Active, true, unit.Security.SecurityVersion));
         }, ct);
     });
@@ -180,7 +281,9 @@ internal static partial class AccountSecurityService
     /// is never held to a tenant.
     /// </summary>
     internal static AuthenticationRefused? PasswordUseRefusal(IdentityAdmissionServices services, string? email, Data.Entities.User user) =>
-        !user.IsProtected && services.TrustedTenants.ForEmail(email) is not null ? Refuse(AuthenticationFailure.PasswordSignInDisabled) : null;
+        !user.IsProtected && services.TrustedTenants.ForEmail(email) is not null
+            ? Refuse(AuthenticationFailure.PasswordSignInDisabled)
+            : null;
 
     /// <summary>
     /// Disables the authenticator and requires individual local recovery, whatever the global MFA policy says: the
@@ -201,9 +304,11 @@ internal static partial class AccountSecurityService
     /// <summary>Ends the outstanding recovery root and its children. A reissued code starts a new family; turning MFA off leaves none.</summary>
     internal static void SupersedeRecovery(IdentitySecurityTransaction unit, DateTimeOffset now)
     {
-        foreach (var previous in unit.RecoveryFamily.Where(x => x.State is AuthenticationOperationState.AwaitingRecoveryProof or AuthenticationOperationState.AwaitingNewFactor))
+        foreach (var previous in unit.RecoveryFamily.Where(x =>
+            x.State is AuthenticationOperationState.AwaitingRecoveryProof or AuthenticationOperationState.AwaitingNewFactor))
         {
             AdmissionOperations.Finish(previous, now, cancelled: true);
+
             previous.State = AuthenticationOperationState.Superseded;
         }
     }
@@ -213,11 +318,18 @@ internal static partial class AccountSecurityService
         IdentitySecurityTransaction unit, string username, CancellationToken ct)
     {
         // Uninitialized lookup keys are an operational gap, not something a request silently repairs.
-        if (!RecoveryContact.LookupMatches(unit.User, unit.Security)) return (Refuse(AuthenticationFailure.Unavailable), false);
-        if (string.Equals(unit.User.Username, username, StringComparison.Ordinal)) return (null, false);
-        if (await services.Store.IdentifierInUseAsync(username, unit.User.ID, ct)) return (Refuse(AuthenticationFailure.DuplicateIdentifier), false);
+        if (!RecoveryContact.LookupMatches(unit.User, unit.Security))
+            return (Refuse(AuthenticationFailure.Unavailable), false);
+
+        if (string.Equals(unit.User.Username, username, StringComparison.Ordinal))
+            return (null, false);
+
+        if (await services.Store.IdentifierInUseAsync(username, unit.User.ID, ct))
+            return (Refuse(AuthenticationFailure.DuplicateIdentifier), false);
+
         unit.User.Username = username;
         unit.Security.UsernameLookupKey = RecoveryContact.Key(username);
+
         return (null, true);
     }
 
@@ -230,20 +342,38 @@ internal static partial class AccountSecurityService
         IdentitySecurityTransaction unit, string? email, DateTimeOffset now, CancellationToken ct)
     {
         email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
-        if (email is not null && !IsDeliveryAddress(email)) return (Refuse(AuthenticationFailure.InvalidRequest), false);
-        if (!RecoveryContact.LookupMatches(unit.User, unit.Security)) return (Refuse(AuthenticationFailure.Unavailable), false);
-        if (RecoveryContact.Key(unit.User.Email) == RecoveryContact.Key(email)) return (null, false);
-        if (email is not null && await services.Store.IdentifierInUseAsync(email, unit.User.ID, ct)) return (Refuse(AuthenticationFailure.DuplicateIdentifier), false);
-        RecoveryContact.ApplyAuthorizedEmailChange(unit, unit.Security.SecurityVersion, unit.Security.ContactRevision, email,
-            RecoveryEmailProvenance.TrustedAdminAssignment, now);
+
+        if (email is not null && !IsDeliveryAddress(email))
+            return (Refuse(AuthenticationFailure.InvalidRequest), false);
+
+        if (!RecoveryContact.LookupMatches(unit.User, unit.Security))
+            return (Refuse(AuthenticationFailure.Unavailable), false);
+
+        if (RecoveryContact.Key(unit.User.Email) == RecoveryContact.Key(email))
+            return (null, false);
+
+        if (email is not null && await services.Store.IdentifierInUseAsync(email, unit.User.ID, ct))
+            return (Refuse(AuthenticationFailure.DuplicateIdentifier), false);
+
+        RecoveryContact.ApplyAuthorizedEmailChange(
+            unit,
+            unit.Security.SecurityVersion,
+            unit.Security.ContactRevision,
+            email,
+            RecoveryEmailProvenance.TrustedAdminAssignment,
+            now);
+
         return (null, true);
     }
 
     /// <summary>Changes the active status. Re-enabling counts as a change too: credentials issued before deactivation never come back.</summary>
     internal static bool ApplyStatus(IdentitySecurityTransaction unit, bool active)
     {
-        if (unit.User.IsActive == active) return false;
+        if (unit.User.IsActive == active)
+            return false;
+
         unit.User.IsActive = active;
+
         return true;
     }
 
@@ -254,18 +384,26 @@ internal static partial class AccountSecurityService
     /// </summary>
     internal static bool ApplyDeviceSignIn(IdentitySecurityTransaction unit, bool allowed)
     {
-        if (unit.User.AllowDeviceSignIn == allowed) return false;
+        if (unit.User.AllowDeviceSignIn == allowed)
+            return false;
+
         unit.User.AllowDeviceSignIn = allowed;
-        if (allowed) unit.User.RequireChangePassword = false;
+
+        if (allowed)
+            unit.User.RequireChangePassword = false;
+
         return true;
     }
 
     /// <summary>Replaces the saved phone (already formatted by the caller) and clears its verification.</summary>
     internal static bool ApplyPhone(IdentitySecurityTransaction unit, string? phone)
     {
-        if (string.Equals(unit.User.Phone, phone, StringComparison.Ordinal)) return false;
+        if (string.Equals(unit.User.Phone, phone, StringComparison.Ordinal))
+            return false;
+
         unit.User.Phone = phone;
         unit.User.PhoneVerified = false;
+
         return true;
     }
 
@@ -279,16 +417,28 @@ internal static partial class AccountSecurityService
         SignedInContext signedIn, Func<TypeAuthContext, bool> permitted, bool requireRecent = true)
     {
         var refusal = SignedInRefusal(services, actor, signedIn);
-        if (refusal is not null) return refusal;
-        if (!Permitted(actor, permitted)) return Refuse(AuthenticationFailure.ClientDenied);
+
+        if (refusal is not null)
+            return refusal;
+
+        if (!Permitted(actor, permitted))
+            return Refuse(AuthenticationFailure.ClientDenied);
+
         var now = services.Clock.GetUtcNow();
         var step = SessionStep(services, actor, signedIn.Proof.Provider, signedIn.Proof.MfaSatisfied, signedIn.Proof.Tenant);
-        if (step is not null && step != AuthenticationStep.ExistingMfa) return Refuse(AuthenticationFailure.InvalidProof);
+
+        if (step is not null && step != AuthenticationStep.ExistingMfa)
+            return Refuse(AuthenticationFailure.InvalidProof);
+
         // A provider sign-in proves no password: protected changes ask for the administrator's own confirmation. A session
         // from a provider confirmation (a fresh sign-in at the provider, in the confirmation popup) is that confirmation.
-        if (requireRecent && ((signedIn.Proof.Provider is not null && !signedIn.Proof.ProviderConfirmed) || now < signedIn.Proof.AuthenticatedAt ||
-            now >= signedIn.Proof.AuthenticatedAt.AddSeconds(services.Options.AdministratorAuthenticationGraceSeconds) || step == AuthenticationStep.ExistingMfa))
+        if (requireRecent &&
+            ((signedIn.Proof.Provider is not null && !signedIn.Proof.ProviderConfirmed) ||
+                now < signedIn.Proof.AuthenticatedAt ||
+                now >= signedIn.Proof.AuthenticatedAt.AddSeconds(services.Options.AdministratorAuthenticationGraceSeconds) ||
+                step == AuthenticationStep.ExistingMfa))
             return Refuse(AuthenticationFailure.ReauthenticationRequired);
+
         return step is not null ? Refuse(AuthenticationFailure.InvalidProof) : null;
     }
 
@@ -299,10 +449,18 @@ internal static partial class AccountSecurityService
     internal static AuthenticationRefused? ActorRefusal(IdentityAdmissionServices services, IdentitySecurityTransaction actor,
         AdminActor who, Func<TypeAuthContext, bool> permitted, bool requireRecent = true)
     {
-        if (who.Session is { } signedIn) return ActorRefusal(services, actor, signedIn, permitted, requireRecent);
-        if (actor.User.ID != who.UserID) return Refuse(AuthenticationFailure.InvalidGrant);
-        if (!actor.User.IsActive || actor.User.IsDeleted) return Refuse(AuthenticationFailure.AccountUnavailable);
-        if (services.Options.PolicyRevision != actor.Policy.Revision) return Refuse(AuthenticationFailure.Unavailable);
+        if (who.Session is { } signedIn)
+            return ActorRefusal(services, actor, signedIn, permitted, requireRecent);
+
+        if (actor.User.ID != who.UserID)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        if (!actor.User.IsActive || actor.User.IsDeleted)
+            return Refuse(AuthenticationFailure.AccountUnavailable);
+
+        if (services.Options.PolicyRevision != actor.Policy.Revision)
+            return Refuse(AuthenticationFailure.Unavailable);
+
         return Permitted(actor, permitted) ? null : Refuse(AuthenticationFailure.ClientDenied);
     }
 
@@ -326,7 +484,9 @@ internal static partial class AccountSecurityService
         Uncovered(services, actor, Data.UserCover.HeldTrees(unit.User)) is { Count: > 0 } uncovered
             ? new AuthenticationRefused(AuthenticationFailure.AccessNotCovered)
             {
-                Uncovered = uncovered.Select(x => new UncoveredAccess(x.Key.Name ?? x.Key.Path ?? "", x.Value)).ToList()
+                Uncovered = uncovered
+                    .Select(x => new UncoveredAccess(x.Key.Name ?? x.Key.Path ?? "", x.Value))
+                    .ToList()
             }
             : null;
 
@@ -341,9 +501,16 @@ internal static partial class AccountSecurityService
         IdentitySecurityTransaction unit, AdminActor who, bool coverRequired = false)
     {
         var refusal = ActorRefusal(services, actor, who, permissions => permissions.CanWrite(ShiftIdentityActions.Users));
-        if (refusal is not null) return refusal;
-        if (unit.User.IsDeleted) return Refuse(AuthenticationFailure.AccountUnavailable);
-        if (unit.User.IsProtected) return Refuse(AuthenticationFailure.ClientDenied);
+
+        if (refusal is not null)
+            return refusal;
+
+        if (unit.User.IsDeleted)
+            return Refuse(AuthenticationFailure.AccountUnavailable);
+
+        if (unit.User.IsProtected)
+            return Refuse(AuthenticationFailure.ClientDenied);
+
         return coverRequired ? CoverRefusal(services, actor, unit) : null;
     }
 }

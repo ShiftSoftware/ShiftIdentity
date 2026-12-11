@@ -173,13 +173,13 @@ public sealed class SecurityEmailLookupSqlTests(SqlIdentityFixture fixture) : IC
             await seed.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
         await using var db = fixture.CreateContext();
-        var store = new SqlIdentitySecurityStore(db);
+        var store = new SqlIdentitySecurityStore(db) { Clock = new ControlledClock(now) };
 
-        Assert.Equal(1, await store.CleanupAsync(now, TestContext.Current.CancellationToken));
+        Assert.Equal(1, await store.CleanupAsync(TestContext.Current.CancellationToken));
         Assert.Equal(8, await db.Set<AuthenticationOperation>().CountAsync(TestContext.Current.CancellationToken));
         Assert.Equal(5, await db.Set<AuthenticationOperation>().CountAsync(x => x.CompletedAt < now.AddHours(-24), TestContext.Current.CancellationToken));
         Assert.Equal(6, await db.Set<AuthThrottleBucket>().CountAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(0, await store.CleanupAsync(now, TestContext.Current.CancellationToken));
+        Assert.Equal(0, await store.CleanupAsync(TestContext.Current.CancellationToken));
 
         var retained = await db.Set<AuthenticationOperation>().AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
         Assert.Equal(3, retained.Count);

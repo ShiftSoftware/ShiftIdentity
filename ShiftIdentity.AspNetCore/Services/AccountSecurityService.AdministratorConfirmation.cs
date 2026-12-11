@@ -15,24 +15,44 @@ internal static partial class AccountSecurityService
     internal static Task<AuthOutcome> BeginAdministratorConfirmationAsync(IdentityAdmissionServices services,
         string authorization, StartPasswordChangeRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
-        if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge)) return Refuse(AuthenticationFailure.InvalidRequest);
+        if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge))
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         var session = ReadSignedIn(services, authorization);
-        if (session is null || session.Proof.External) return Refuse(AuthenticationFailure.InvalidGrant);
+
+        if (session is null || session.Proof.External)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
         return await services.Store.AdmitAsync<AuthOutcome>(session.Proof.UserID, null, services.Client, unit =>
         {
             var refusal = ConfirmationSessionRefusal(services, unit, session);
-            if (refusal is not null) return Task.FromResult<AuthOutcome>(refusal);
+
+            if (refusal is not null)
+                return Task.FromResult<AuthOutcome>(refusal);
+
             var now = services.Clock.GetUtcNow();
             var deadline = now.AddMinutes(5) < session.ExpiresAt ? now.AddMinutes(5) : session.ExpiresAt;
+
             // An account held to a trusted tenant has no password: it confirms with a fresh Microsoft sign-in instead.
             var microsoftOnly = RequiredTenant(services, unit.User) is not null;
-            if (microsoftOnly && services.Microsoft is null) return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.ClientDenied));
-            var challenge = AdmissionOperations.Create(services, unit, AuthenticationOperationPurpose.AdministratorConfirmation,
+
+            if (microsoftOnly && services.Microsoft is null)
+                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.ClientDenied));
+
+            var challenge = AdmissionOperations.Create(
+                services,
+                unit,
+                AuthenticationOperationPurpose.AdministratorConfirmation,
                 microsoftOnly ? AuthenticationOperationState.AwaitingProviderCompletion : AuthenticationOperationState.AwaitingPassword,
-                request.CodeChallenge, now, deadline, sourceSessionDigest: SessionDigest(authorization));
+                request.CodeChallenge,
+                now,
+                deadline,
+                sourceSessionDigest: SessionDigest(authorization));
+
             // The provider that can also confirm it with a fresh sign-in, for the page to offer beside (or instead of) the password.
             return Task.FromResult<AuthOutcome>(ConfirmingProvider(services, unit, session) is { } provider
-                ? challenge with { Challenge = challenge.Challenge with { Provider = provider } } : challenge);
+                ? challenge with { Challenge = challenge.Challenge with { Provider = provider } }
+                : challenge);
         }, ct);
     });
 
@@ -46,11 +66,16 @@ internal static partial class AccountSecurityService
     /// tenant, a guest, or a session from before sessions carried a tenant. Those confirm with the password (owner,
     /// 25 October 2026).
     /// </summary>
-    private static SignInProvider? ConfirmingProvider(IdentityAdmissionServices services, IdentitySecurityTransaction unit, SignedInContext session) =>
-        RequiredTenant(services, unit.User) is not null ? services.Microsoft is null ? null : SignInProvider.Microsoft
-            : session.Proof.Provider is not { } provider || services.Provider(provider) is null ? null
-            : provider == SignInProvider.Microsoft && (session.Proof.Tenant is null || session.Proof.Tenant == MicrosoftLogin.ConsumerTenant) ? null
-            : provider;
+    private static SignInProvider? ConfirmingProvider(IdentityAdmissionServices services, IdentitySecurityTransaction unit,
+        SignedInContext session) =>
+        RequiredTenant(services, unit.User) is not null
+            ? services.Microsoft is null ? null : SignInProvider.Microsoft
+            : session.Proof.Provider is not { } provider || services.Provider(provider) is null
+                ? null
+                : provider == SignInProvider.Microsoft &&
+                    (session.Proof.Tenant is null || session.Proof.Tenant == MicrosoftLogin.ConsumerTenant)
+                    ? null
+                    : provider;
 
     /// <summary>
     /// Opens the provider sign-in that proves an administrator confirmation: the popup's authorize URL, bound to this
@@ -61,25 +86,61 @@ internal static partial class AccountSecurityService
     internal static Task<AuthOutcome> StartAdministratorProviderAsync(IdentityAdmissionServices services, HttpRequest http,
         string authorization, AdministratorProviderConfirmationRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
-        if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
+        if (!Valid(request))
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         var session = ReadSignedIn(services, authorization);
-        if (session is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        var reference = await AdmissionOperations.ReadAsync(services, request.Handle, AuthenticationOperationPurpose.AdministratorConfirmation, ct);
-        if (reference is null || reference.UserID != session.Proof.UserID) return Refuse(AuthenticationFailure.InvalidGrant);
+
+        if (session is null)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        var reference = await AdmissionOperations.ReadAsync(
+            services,
+            request.Handle,
+            AuthenticationOperationPurpose.AdministratorConfirmation,
+            ct);
+
+        if (reference is null || reference.UserID != session.Proof.UserID)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
         return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, unit =>
         {
-            var failure = CheckConfirmation(services, unit, session, authorization, reference, request.CodeVerifier,
-                AuthenticationOperationState.AwaitingPassword, AuthenticationOperationState.AwaitingProviderCompletion);
-            if (failure is not null) return Task.FromResult<AuthOutcome>(failure);
+            var failure = CheckConfirmation(
+                services,
+                unit,
+                session,
+                authorization,
+                reference,
+                request.CodeVerifier,
+                AuthenticationOperationState.AwaitingPassword,
+                AuthenticationOperationState.AwaitingProviderCompletion);
+
+            if (failure is not null)
+                return Task.FromResult<AuthOutcome>(failure);
+
             var op = unit.Operation!;
-            if (op.PasswordProvenAt is not null) return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
+
+            if (op.PasswordProvenAt is not null)
+                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
+
             if (ConfirmingProvider(services, unit, session) is not { } provider || services.Provider(provider) is not { } signIn)
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.ClientDenied));
+
             var email = unit.User.Email?.Trim();
+
             var domain = email is null || provider != SignInProvider.Microsoft || RequiredTenant(services, unit.User) is null
-                ? null : email[(email.LastIndexOf('@') + 1)..];
-            return Task.FromResult<AuthOutcome>(new ProviderRedirect(AuthService.ProviderConfirmationUrl(services, signIn, op.ID,
-                op.CodeChallenge, op.ExpiresAt, signIn.CallbackUri(http), email, domain)));
+                ? null
+                : email[(email.LastIndexOf('@') + 1)..];
+
+            return Task.FromResult<AuthOutcome>(new ProviderRedirect(AuthService.ProviderConfirmationUrl(
+                services,
+                signIn,
+                op.ID,
+                op.CodeChallenge,
+                op.ExpiresAt,
+                signIn.CallbackUri(http),
+                email,
+                domain)));
         }, ct);
     });
 
@@ -94,15 +155,35 @@ internal static partial class AccountSecurityService
         CancellationToken ct)
     {
         static AuthOutcome Returned(AuthenticationFailure? failure) => new ProviderConfirmationReturned(failure);
-        if (services.Clock.GetUtcNow() >= expiresAt) return Returned(AuthenticationFailure.Expired);
-        if (error is not null || code is not { Length: > 0 and <= 4096 }) return Returned(AuthenticationFailure.InvalidGrant);
+
+        if (services.Clock.GetUtcNow() >= expiresAt)
+            return Returned(AuthenticationFailure.Expired);
+
+        if (error is not null || code is not { Length: > 0 and <= 4096 })
+            return Returned(AuthenticationFailure.InvalidGrant);
+
         ProviderIdentity? identity;
-        try { identity = await signIn.Tokens.RedeemAsync(code, verifier, redirectUri, nonce, ct); }
-        catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException or InvalidOperationException)
-        { return Returned(AuthenticationFailure.Unavailable); }
-        if (identity is null) return Returned(AuthenticationFailure.InvalidGrant);
-        if (!identity.EmailVerified || identity.Email is null) return Returned(AuthenticationFailure.ProviderEmailUnverified);
+
+        try
+        {
+            identity = await signIn.Tokens.RedeemAsync(code, verifier, redirectUri, nonce, ct);
+        }
+        catch (Exception e) when (e is HttpRequestException
+            or System.Text.Json.JsonException
+            or TaskCanceledException
+            or InvalidOperationException)
+        {
+            return Returned(AuthenticationFailure.Unavailable);
+        }
+
+        if (identity is null)
+            return Returned(AuthenticationFailure.InvalidGrant);
+
+        if (!identity.EmailVerified || identity.Email is null)
+            return Returned(AuthenticationFailure.ProviderEmailUnverified);
+
         var provenAt = services.Clock.GetUtcNow();
+
         // The popup asks the provider for a new sign-in (prompt=login, max_age=0), but the browser carries that request and
         // can drop it, and the provider then answers from its own session. Only the token's auth_time shows the sign-in
         // happened now, so it is required (review, 25 October 2026): Google sends it when the request asks for it,
@@ -110,41 +191,71 @@ internal static partial class AccountSecurityService
         if (identity.AuthenticatedAt is not { } authenticated)
         {
             services.Observe?.Invoke("ProviderConfirmationWithoutAuthTime");
+
             return Returned(AuthenticationFailure.InvalidGrant);
         }
+
         if (authenticated < provenAt.AddMinutes(-5).AddSeconds(-30) || authenticated > provenAt.AddSeconds(30))
             return Returned(AuthenticationFailure.Expired);
+
         var found = await services.Store.ReadOperationAsync(confirmation, ct);
-        if (found is null || found.Purpose != AuthenticationOperationPurpose.AdministratorConfirmation) return Returned(AuthenticationFailure.InvalidGrant);
+
+        if (found is null || found.Purpose != AuthenticationOperationPurpose.AdministratorConfirmation)
+            return Returned(AuthenticationFailure.InvalidGrant);
+
         return await services.Store.AdmitAsync<AuthOutcome>(found.UserID, confirmation, services.Client, async unit =>
         {
             var op = unit.Operation;
             var now = services.Clock.GetUtcNow();
-            if (op is null || op.ID != confirmation || op.UserID != unit.User.ID || op.Purpose != AuthenticationOperationPurpose.AdministratorConfirmation ||
+
+            if (op is null ||
+                op.ID != confirmation ||
+                op.UserID != unit.User.ID ||
+                op.Purpose != AuthenticationOperationPurpose.AdministratorConfirmation ||
                 op.State is not (AuthenticationOperationState.AwaitingPassword or AuthenticationOperationState.AwaitingProviderCompletion) ||
                 op.PasswordProvenAt is not null ||
-                op.ClientID != services.Client.ID || op.Audience != services.Client.Audience || op.External != services.Client.External)
+                op.ClientID != services.Client.ID ||
+                op.Audience != services.Client.Audience ||
+                op.External != services.Client.External)
                 return Returned(AuthenticationFailure.InvalidGrant);
-            if (now >= op.ExpiresAt || now < op.CreatedAt) return Returned(AuthenticationFailure.Expired);
-            if (CommonRefusal(services, unit, op.SecurityVersion, op.PolicyRevision) is { } common) return Returned(common.Code);
-            if (unit.Security.FactorGeneration != op.FactorGeneration) return Returned(AuthenticationFailure.StaleOperation);
+
+            if (now >= op.ExpiresAt || now < op.CreatedAt)
+                return Returned(AuthenticationFailure.Expired);
+
+            if (CommonRefusal(services, unit, op.SecurityVersion, op.PolicyRevision) is { } common)
+                return Returned(common.Code);
+
+            if (unit.Security.FactorGeneration != op.FactorGeneration)
+                return Returned(AuthenticationFailure.StaleOperation);
+
             // An account held to a trusted tenant takes only a Microsoft account of that tenant; any account takes only
             // its own provider account: the one linked to it, or one with its email.
             var provider = signIn.Provider;
             var tenant = identity.SessionTenant(provider);
-            if (SignInMethodRefusal(services, unit.User, provider, tenant) is { } method) return Returned(method.Code);
+
+            if (SignInMethodRefusal(services, unit.User, provider, tenant) is { } method)
+                return Returned(method.Code);
+
             if (!RecoveryContact.LookupMatches(unit.User, unit.Security) || unit.Security.EmailLookupKey is not { } accountKey)
                 return Returned(AuthenticationFailure.ProviderAccountNotFound);
+
             var link = await services.Store.ReadProviderLinkAsync(provider, identity.Directory, identity.Subject, ct);
             var linked = link is not null && link.HoldsFor(unit.User.ID, accountKey);
-            if ((link is not null && link.AccountID != unit.User.ID) || (!linked && RecoveryContact.Key(identity.Email) != accountKey))
+
+            if ((link is not null && link.AccountID != unit.User.ID) ||
+                (!linked && RecoveryContact.Key(identity.Email) != accountKey))
                 return Returned(AuthenticationFailure.ProviderAccountNotFound);
-            if (linked) link!.LastUsedAt = now;
+
+            if (linked)
+                link!.LastUsedAt = now;
+
             op.PasswordProvenAt = now;
             op.SessionProvider = provider;
             op.SessionTenant = tenant;
             op.State = AuthenticationOperationState.AwaitingProviderCompletion;
+
             unit.Audit("AdministratorProviderProven", now, op.ID);
+
             return Returned(null);
         }, ct);
     }
@@ -157,19 +268,44 @@ internal static partial class AccountSecurityService
     internal static Task<AuthOutcome> CompleteAdministratorProviderAsync(IdentityAdmissionServices services,
         string authorization, AdministratorProviderConfirmationRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
-        if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
+        if (!Valid(request))
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         var session = ReadSignedIn(services, authorization);
-        if (session is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        var reference = await AdmissionOperations.ReadAsync(services, request.Handle, AuthenticationOperationPurpose.AdministratorConfirmation, ct);
-        if (reference is null || reference.UserID != session.Proof.UserID) return Refuse(AuthenticationFailure.InvalidGrant);
+
+        if (session is null)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        var reference = await AdmissionOperations.ReadAsync(
+            services,
+            request.Handle,
+            AuthenticationOperationPurpose.AdministratorConfirmation,
+            ct);
+
+        if (reference is null || reference.UserID != session.Proof.UserID)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
         return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
             // Before the provider returns, a confirmation that also takes the password still waits for it.
-            var failure = CheckConfirmation(services, unit, session, authorization, reference, request.CodeVerifier,
-                AuthenticationOperationState.AwaitingPassword, AuthenticationOperationState.AwaitingProviderCompletion);
-            if (failure is not null) return failure;
+            var failure = CheckConfirmation(
+                services,
+                unit,
+                session,
+                authorization,
+                reference,
+                request.CodeVerifier,
+                AuthenticationOperationState.AwaitingPassword,
+                AuthenticationOperationState.AwaitingProviderCompletion);
+
+            if (failure is not null)
+                return failure;
+
             var op = unit.Operation!;
-            if (op.PasswordProvenAt is null || op.SessionProvider is null) return Refuse(AuthenticationFailure.AuthorizationPending);
+
+            if (op.PasswordProvenAt is null || op.SessionProvider is null)
+                return Refuse(AuthenticationFailure.AuthorizationPending);
+
             return ConfirmationStep(services, unit, false) switch
             {
                 null => await CompleteAdministratorConfirmationAsync(services, unit, session, ct),
@@ -180,7 +316,8 @@ internal static partial class AccountSecurityService
     });
 
     // The step the confirmation still owes: a password confirmation owes the local steps, a Microsoft one its session's.
-    private static AuthenticationStep? ConfirmationStep(IdentityAdmissionServices services, IdentitySecurityTransaction unit, bool mfaSatisfied) =>
+    private static AuthenticationStep? ConfirmationStep(IdentityAdmissionServices services, IdentitySecurityTransaction unit,
+        bool mfaSatisfied) =>
         unit.Operation?.SessionProvider is { } provider
             ? SessionStep(services, unit, provider, mfaSatisfied, unit.Operation.SessionTenant)
             : LocalStep(unit, mfaSatisfied);
@@ -188,32 +325,72 @@ internal static partial class AccountSecurityService
     internal static Task<AuthOutcome> ProveAdministratorPasswordAsync(IdentityAdmissionServices services,
         string authorization, AdministratorPasswordProofRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
-        if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
+        if (!Valid(request))
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         var session = ReadSignedIn(services, authorization);
-        if (session is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        var reference = await AdmissionOperations.ReadAsync(services, request.Handle, AuthenticationOperationPurpose.AdministratorConfirmation, ct);
-        if (reference is null || reference.UserID != session.Proof.UserID) return Refuse(AuthenticationFailure.InvalidGrant);
+
+        if (session is null)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        var reference = await AdmissionOperations.ReadAsync(
+            services,
+            request.Handle,
+            AuthenticationOperationPurpose.AdministratorConfirmation,
+            ct);
+
+        if (reference is null || reference.UserID != session.Proof.UserID)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
         var read = await services.Store.AdmitAsync(reference.UserID, reference.ID, services.Client, unit =>
         {
-            var failure = CheckConfirmation(services, unit, session, authorization, reference, request.CodeVerifier, AuthenticationOperationState.AwaitingPassword);
+            var failure = CheckConfirmation(
+                services,
+                unit,
+                session,
+                authorization,
+                reference,
+                request.CodeVerifier,
+                AuthenticationOperationState.AwaitingPassword);
+
             return Task.FromResult(new SnapshotResult(failure is null ? new(unit.User, unit.Security, unit.Policy) : null, failure));
         }, ct);
-        if (read.Failure is not null) return read.Failure;
+
+        if (read.Failure is not null)
+            return read.Failure;
+
         var snapshot = read.Snapshot!;
         var valid = HashService.VerifyVersionedPassword(request.CurrentPassword, snapshot.User.Salt, snapshot.User.PasswordHash);
         var provenAt = services.Clock.GetUtcNow();
+
         services.Observe?.Invoke("AdministratorPasswordProof");
+
         return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
-            var failure = CheckConfirmation(services, unit, session, authorization, reference, request.CodeVerifier, AuthenticationOperationState.AwaitingPassword);
-            if (failure is not null) return failure;
-            if (!SameCredential(snapshot, unit)) return Refuse(AuthenticationFailure.StaleOperation);
+            var failure = CheckConfirmation(
+                services,
+                unit,
+                session,
+                authorization,
+                reference,
+                request.CodeVerifier,
+                AuthenticationOperationState.AwaitingPassword);
+
+            if (failure is not null)
+                return failure;
+
+            if (!SameCredential(snapshot, unit))
+                return Refuse(AuthenticationFailure.StaleOperation);
+
             if (!valid)
             {
                 AdmissionOperations.FailedAttempt(unit, services.Clock.GetUtcNow(), "InvalidPassword");
+
                 return Refuse(AuthenticationFailure.InvalidProof);
             }
+
             unit.Operation!.PasswordProvenAt = provenAt;
+
             return LocalStep(unit, false) == AuthenticationStep.ExistingMfa
                 ? AdmissionOperations.Advance(services, unit.Operation, AuthenticationOperationState.AwaitingMfa)
                 : await CompleteAdministratorConfirmationAsync(services, unit, session, ct);
@@ -223,18 +400,42 @@ internal static partial class AccountSecurityService
     internal static Task<AuthOutcome> ProveAdministratorMfaAsync(IdentityAdmissionServices services,
         string authorization, AdministratorMfaProofRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
-        if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
+        if (!Valid(request))
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         var session = ReadSignedIn(services, authorization);
-        if (session is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        var reference = await AdmissionOperations.ReadAsync(services, request.Handle, AuthenticationOperationPurpose.AdministratorConfirmation, ct);
-        if (reference is null || reference.UserID != session.Proof.UserID) return Refuse(AuthenticationFailure.InvalidGrant);
+
+        if (session is null)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        var reference = await AdmissionOperations.ReadAsync(
+            services,
+            request.Handle,
+            AuthenticationOperationPurpose.AdministratorConfirmation,
+            ct);
+
+        if (reference is null || reference.UserID != session.Proof.UserID)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
         return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
-            var failure = CheckConfirmation(services, unit, session, authorization, reference, request.CodeVerifier, AuthenticationOperationState.AwaitingMfa);
-            if (failure is not null) return failure;
+            var failure = CheckConfirmation(
+                services,
+                unit,
+                session,
+                authorization,
+                reference,
+                request.CodeVerifier,
+                AuthenticationOperationState.AwaitingMfa);
+
+            if (failure is not null)
+                return failure;
+
             if (unit.Operation!.PasswordProvenAt is null || ConfirmationStep(services, unit, false) != AuthenticationStep.ExistingMfa)
                 return Refuse(AuthenticationFailure.StaleOperation);
+
             failure = AdmissionOperations.VerifyMfa(services, unit, request.Code);
+
             return failure ?? await CompleteAdministratorConfirmationAsync(services, unit, session, ct);
         }, ct);
     });
@@ -242,17 +443,30 @@ internal static partial class AccountSecurityService
     // The session may owe nothing. An account held to a trusted tenant owes what its Microsoft sessions owe.
     private static AuthenticationRefused? ConfirmationSessionRefusal(IdentityAdmissionServices services,
         IdentitySecurityTransaction unit, SignedInContext session) =>
-        SignedInRefusal(services, unit, session) ?? ((RequiredTenant(services, unit.User) is { } tenant
-            ? SessionStep(services, unit, SignInProvider.Microsoft, true, tenant.ID) : LocalStep(unit, true)) is not null
-            ? Refuse(AuthenticationFailure.InvalidProof) : null);
+        SignedInRefusal(services, unit, session) ??
+            ((RequiredTenant(services, unit.User) is { } tenant
+                ? SessionStep(services, unit, SignInProvider.Microsoft, true, tenant.ID)
+                : LocalStep(unit, true)) is not null
+                ? Refuse(AuthenticationFailure.InvalidProof)
+                : null);
 
     private static AuthenticationRefused? CheckConfirmation(IdentityAdmissionServices services, IdentitySecurityTransaction unit,
-        SignedInContext session, string authorization, AdmissionOperations.Reference reference, string verifier, params AuthenticationOperationState[] states)
+        SignedInContext session, string authorization, AdmissionOperations.Reference reference, string verifier,
+        params AuthenticationOperationState[] states)
     {
-        if (session.Proof.UserID != reference.UserID || session.Proof.External || unit.Operation?.SourceSessionDigest is not { } digest ||
-            !CryptographicOperations.FixedTimeEquals(digest, SessionDigest(authorization))) return Refuse(AuthenticationFailure.InvalidGrant);
-        return ConfirmationSessionRefusal(services, unit, session) ?? AdmissionOperations.Check(services, unit, reference, verifier,
-            AuthenticationOperationPurpose.AdministratorConfirmation, states);
+        if (session.Proof.UserID != reference.UserID ||
+            session.Proof.External ||
+            unit.Operation?.SourceSessionDigest is not { } digest ||
+            !CryptographicOperations.FixedTimeEquals(digest, SessionDigest(authorization)))
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        return ConfirmationSessionRefusal(services, unit, session) ?? AdmissionOperations.Check(
+            services,
+            unit,
+            reference,
+            verifier,
+            AuthenticationOperationPurpose.AdministratorConfirmation,
+            states);
     }
 
     private static async Task<AuthOutcome> CompleteAdministratorConfirmationAsync(IdentityAdmissionServices services,
@@ -260,11 +474,17 @@ internal static partial class AccountSecurityService
     {
         var operation = unit.Operation!;
         var now = services.Clock.GetUtcNow();
+
         // A provider confirmation marks its session, so the operator's protected changes accept it as recent proof.
         var proof = Proof(unit, services, operation.MfaProvenAt is not null, operation.PasswordProvenAt!.Value) with
-        { ProviderConfirmed = operation.SessionProvider is not null };
+        {
+            ProviderConfirmed = operation.SessionProvider is not null
+        };
+
         AdmissionOperations.Finish(operation, now);
+
         unit.Audit("AdministratorConfirmed", now, operation.ID);
+
         // Only actual password and applicable MFA proof creates this authentication time. Renewal keeps it.
         // The device asking holds the confirmed session from now on, in place of its own.
         return await IssueAsync(services, unit, proof, now, ct, replaces: session.SessionID);

@@ -347,7 +347,7 @@ public sealed class AppCodeV2SqlTests(SqlIdentityFixture fixture)
 
             await using var db = fixture.CreateContext();
 
-            Assert.Equal(1, await new SqlIdentitySecurityStore(db).CleanupAsync(clock.GetUtcNow()));
+            Assert.Equal(1, await new SqlIdentitySecurityStore(db) { Clock = clock }.CleanupAsync());
 
             var cleared = await ReadOperationAsync(expired.Code);
 

@@ -163,13 +163,13 @@ public sealed partial class MfaLifecycleSqlTests
         var before = await State();
         clock.Advance(TimeSpan.FromMinutes(5));
         await using var db = fixture.CreateContext();
-        Assert.Equal(1, await new SqlIdentitySecurityStore(db).CleanupAsync(clock.GetUtcNow()));
+        Assert.Equal(1, await new SqlIdentitySecurityStore(db) { Clock = clock }.CleanupAsync());
         var after = await State();
         Assert.Equal(before.ProtectedTotpSecret, after.ProtectedTotpSecret); Assert.Equal(before.SecurityVersion, after.SecurityVersion);
         Assert.IsType<AuthenticationRefused>(await host.ConfirmFactorAsync(ready.Challenge.Handle!, Code(ready.Challenge), ready.Verifier));
         await AssertNoPendingMaterial();
         clock.Advance(TimeSpan.FromHours(25));
-        await new SqlIdentitySecurityStore(db).CleanupAsync(clock.GetUtcNow());
+        await new SqlIdentitySecurityStore(db) { Clock = clock }.CleanupAsync();
         Assert.False(await db.Set<AuthenticationOperation>().AnyAsync(x => x.Purpose == AuthenticationOperationPurpose.MfaReplacement));
     }
 

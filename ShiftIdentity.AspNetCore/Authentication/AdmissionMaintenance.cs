@@ -25,10 +25,14 @@ internal sealed class AdmissionMaintenance(IServiceScopeFactory scopes, ILogger<
                     var admission = scope.ServiceProvider.GetRequiredService<IdentityAdmissionServices>();
                     var db = scope.ServiceProvider.GetRequiredService<ShiftIdentityDbContext>();
                     var store = new SqlIdentitySecurityStore(db);
-                    await store.CleanupAsync(admission.Clock.GetUtcNow(), stoppingToken);
+
+                    await store.CleanupAsync(stoppingToken);
+
                     // Only a host that configured device sign-in has applied the migration that adds its table.
-                    if (admission.Device is not null) await store.CleanupDeviceAuthorizationsAsync(admission.Clock.GetUtcNow(), stoppingToken);
-                    await store.CleanupUsedRefreshTokensAsync(admission.Clock.GetUtcNow(), stoppingToken);
+                    if (admission.Device is not null)
+                        await store.CleanupDeviceAuthorizationsAsync(stoppingToken);
+
+                    await store.CleanupUsedRefreshTokensAsync(stoppingToken);
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
