@@ -69,12 +69,8 @@ internal static partial class AccountSecurityService
             return read.Failure;
 
         var snapshot = read.Snapshot!;
-        var validPassword = AuthPasswordHash.Verify(request.CurrentPassword, snapshot.User.Salt, snapshot.User.PasswordHash);
+        var check = services.PasswordSignIn.Check(snapshot.User, request.CurrentPassword);
         var provenAt = services.Clock.GetUtcNow();
-
-        var upgrade = validPassword && AuthPasswordHash.NeedsUpgrade(snapshot.User.PasswordHash)
-            ? AuthPasswordHash.Create(request.CurrentPassword)
-            : null;
 
         services.Observe?.Invoke("PasswordChangeProof");
 
@@ -96,7 +92,7 @@ internal static partial class AccountSecurityService
 
             var now = services.Clock.GetUtcNow();
 
-            if (!validPassword)
+            if (!check.Valid)
             {
                 AdmissionOperations.FailedAttempt(services, unit, now, "InvalidPassword");
 
@@ -105,11 +101,7 @@ internal static partial class AccountSecurityService
 
             unit.Operation.PasswordProvenAt = provenAt;
 
-            if (upgrade is not null)
-            {
-                unit.User.PasswordHash = upgrade.Hash;
-                unit.User.Salt = upgrade.Salt;
-            }
+            services.PasswordSignIn.Upgrade(check, unit.User);
 
             var next = LocalStep(unit, false, ignorePasswordChange: true);
 

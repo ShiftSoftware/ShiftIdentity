@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using System.Security.Cryptography;
 using System.Text;
@@ -216,41 +217,75 @@ public partial class AuthService
         ApproveDeviceRequest request, string address, CancellationToken ct) => AtBoundary(async () =>
     {
         var startedAt = services.Clock.GetUtcNow();
-        if (request is null) return Refuse(AuthenticationFailure.InvalidRequest);
+
+        if (request is null)
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         request = request with { Username = request.Username?.Trim()! };
-        if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
+
+        if (!Valid(request))
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         var (found, code, refusal) = await FindDeviceAsync(services, request.UserCode, address, ct);
-        if (refusal is not null) return refusal;
-        var snapshot = await services.Store.ReadProofAsync(request.Username, services.Client, ct);
-        if (snapshot is null) return Refuse(AuthenticationFailure.InvalidProof);
-        var validPassword = AuthPasswordHash.Verify(request.Password, snapshot.User.Salt, snapshot.User.PasswordHash);
+
+        if (refusal is not null)
+            return refusal;
+
+        var start = await services.PasswordSignIn.FindAsync(AuthIdentifierKind.Username, request.Username, null, ct);
+
+        if (start.AccountID is not { } userID)
+            return Refuse(AuthenticationFailure.InvalidProof);
+
+        var snapshot = await services.Store.ReadProofAsync(userID, services.Client, ct);
+
+        if (snapshot is null)
+            return Refuse(AuthenticationFailure.InvalidProof);
+
+        var check = services.PasswordSignIn.Check(snapshot.User, request.Password);
+
         var provenAt = services.Clock.GetUtcNow();
-        var upgrade = validPassword && AuthPasswordHash.NeedsUpgrade(snapshot.User.PasswordHash)
-            ? AuthPasswordHash.Create(request.Password) : null;
+
         services.Observe?.Invoke("PasswordProof");
+
         return await services.Store.AdmitAsync<AuthOutcome>(snapshot.User.ID, null, services.Client, async unit =>
         {
             var now = services.Clock.GetUtcNow();
+
             var common = CommonRefusal(services, unit, snapshot.Security.SecurityVersion, snapshot.Policy.Revision);
-            if (common is not null) return common;
-            if (!CryptographicOperations.FixedTimeEquals(snapshot.User.PasswordHash, unit.User.PasswordHash) ||
-                !CryptographicOperations.FixedTimeEquals(snapshot.User.Salt, unit.User.Salt) ||
-                snapshot.Security.FactorGeneration != unit.Security.FactorGeneration)
+
+            if (common is not null)
+                return common;
+
+            if (snapshot.Security.FactorGeneration != unit.Security.FactorGeneration)
                 return Refuse(AuthenticationFailure.StaleOperation);
-            if (services.ProofBudget.IsExhausted(unit.Security) || unit.User.LockDownUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
-                return Refuse(AuthenticationFailure.AttemptsExhausted);
-            if (!validPassword)
+
+            // The counter the direct issuer (an Azure Functions login) keeps is ShiftIdentity's own lock.
+            var lockedDown = unit.User.LockDownUntil is { } lockedUntil && lockedUntil > now.UtcDateTime;
+
+            var admission = services.PasswordSignIn.Admit(check, unit.User, unit.Security, lockedDown);
+
+            switch (admission)
             {
-                services.ProofBudget.Fail(unit.Security);
-                unit.Audit("InvalidPassword", now, found!.ID);
-                return Refuse(AuthenticationFailure.InvalidProof);
+                case AuthPasswordAdmission.Stale:
+                    return Refuse(AuthenticationFailure.StaleOperation);
+
+                case AuthPasswordAdmission.CannotSignIn:
+                    return Refuse(AuthenticationFailure.AccountUnavailable);
+
+                case AuthPasswordAdmission.Exhausted:
+                    return Refuse(AuthenticationFailure.AttemptsExhausted);
+
+                case AuthPasswordAdmission.WrongPassword:
+                    unit.Audit("InvalidPassword", now, found!.ID);
+
+                    return Refuse(AuthenticationFailure.InvalidProof);
             }
-            if (now >= startedAt.AddMinutes(5)) return Refuse(AuthenticationFailure.Expired);
-            if (upgrade is not null)
-            {
-                unit.User.PasswordHash = upgrade.Hash;
-                unit.User.Salt = upgrade.Salt;
-            }
+
+            if (now >= startedAt.AddMinutes(5))
+                return Refuse(AuthenticationFailure.Expired);
+
+            services.PasswordSignIn.Upgrade(check, unit.User);
+
             // A device signs in with the account's password, which an account held to a trusted tenant does not use.
             if (SignInMethodRefusal(services, unit.User, null, null) is { } method)
             {

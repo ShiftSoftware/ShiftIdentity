@@ -63,9 +63,6 @@ public sealed class IdentitySecurityTransaction(
 /// <summary>Owns the consistent proof snapshot and SQL admission transaction, not token policy.</summary>
 public interface IIdentitySecurityStore
 {
-    Task<IdentityProofSnapshot?> ReadProofAsync(string username, AuthenticationClient client,
-        CancellationToken cancellationToken);
-
     /// <summary>The user's proof snapshot, read in an admission of its own, for a user already found by an identifier.</summary>
     Task<IdentityProofSnapshot?> ReadProofAsync(long userID, AuthenticationClient client,
         CancellationToken cancellationToken);

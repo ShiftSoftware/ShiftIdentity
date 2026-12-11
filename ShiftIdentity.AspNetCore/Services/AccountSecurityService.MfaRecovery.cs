@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.Core;
@@ -92,7 +93,12 @@ internal static partial class AccountSecurityService
         if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge))
             return Refuse(AuthenticationFailure.InvalidRequest);
 
-        var snapshot = await services.Store.ReadProofAsync(request.Username.Trim(), services.Client, ct);
+        // ShiftIdentity sets no attempt limits on sign-in, so the start is found or not.
+        var start = await services.PasswordSignIn.FindAsync(AuthIdentifierKind.Username, request.Username.Trim(), null, ct);
+
+        var snapshot = start.AccountID is { } userID
+            ? await services.Store.ReadProofAsync(userID, services.Client, ct)
+            : null;
 
         if (snapshot?.Security.MfaRecoveryOperationID is not { } rootID)
             return Refuse(AuthenticationFailure.InvalidProof);
