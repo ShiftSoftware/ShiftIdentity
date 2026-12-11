@@ -4,6 +4,7 @@ using ShiftSoftware.ShiftEntity.Core;
 using ShiftSoftware.ShiftEntity.EFCore;
 using ShiftSoftware.ShiftEntity.Model;
 using ShiftSoftware.ShiftEntity.Model.Dtos;
+using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.DTOs.User;
@@ -152,7 +153,7 @@ public class UserRepository :
             return null;
 
         // Both credential formats verify: the legacy HMAC and the versioned adaptive hash the staged writers store.
-        if (!HashService.VerifyVersionedPassword(dto.CurrentPassword, user.Salt, user.PasswordHash))
+        if (!AuthPasswordHash.Verify(dto.CurrentPassword, user.Salt, user.PasswordHash))
             throw new ShiftEntityException(new Message(Loc["Validation Error"], Loc["Current Password is incorrect"]));
 
         if (dto.CurrentPassword == dto.NewPassword)

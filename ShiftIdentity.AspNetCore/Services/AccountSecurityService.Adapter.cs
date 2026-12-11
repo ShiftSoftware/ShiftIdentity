@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
+using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.DTOs.User;
@@ -235,7 +236,11 @@ internal static partial class AccountSecurityService
 
             if (change.Password is { } candidate)
             {
-                ApplyPassword(unit, candidate, change.RequireChangeAtNextLogin);
+                var password = new AuthHashedPassword(
+                    candidate.PasswordHash,
+                    candidate.Salt);
+
+                ApplyPassword(unit, password, change.RequireChangeAtNextLogin);
 
                 audits.Add(PasswordAudit(change.RequireChangeAtNextLogin));
 

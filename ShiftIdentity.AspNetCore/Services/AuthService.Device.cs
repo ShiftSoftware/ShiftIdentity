@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using System.Security.Cryptography;
 using System.Text;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
@@ -222,10 +223,10 @@ public partial class AuthService
         if (refusal is not null) return refusal;
         var snapshot = await services.Store.ReadProofAsync(request.Username, services.Client, ct);
         if (snapshot is null) return Refuse(AuthenticationFailure.InvalidProof);
-        var validPassword = HashService.VerifyVersionedPassword(request.Password, snapshot.User.Salt, snapshot.User.PasswordHash);
+        var validPassword = AuthPasswordHash.Verify(request.Password, snapshot.User.Salt, snapshot.User.PasswordHash);
         var provenAt = services.Clock.GetUtcNow();
-        var upgrade = validPassword && VersionedPasswordHash.NeedsUpgrade(snapshot.User.PasswordHash)
-            ? HashService.GenerateVersionedHash(request.Password) : null;
+        var upgrade = validPassword && AuthPasswordHash.NeedsUpgrade(snapshot.User.PasswordHash)
+            ? AuthPasswordHash.Create(request.Password) : null;
         services.Observe?.Invoke("PasswordProof");
         return await services.Store.AdmitAsync<AuthOutcome>(snapshot.User.ID, null, services.Client, async unit =>
         {
@@ -247,7 +248,7 @@ public partial class AuthService
             if (now >= startedAt.AddMinutes(5)) return Refuse(AuthenticationFailure.Expired);
             if (upgrade is not null)
             {
-                unit.User.PasswordHash = upgrade.PasswordHash;
+                unit.User.PasswordHash = upgrade.Hash;
                 unit.User.Salt = upgrade.Salt;
             }
             // A device signs in with the account's password, which an account held to a trusted tenant does not use.

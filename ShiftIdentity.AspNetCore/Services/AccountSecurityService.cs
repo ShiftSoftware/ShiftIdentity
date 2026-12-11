@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using System.Security.Cryptography;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.Core;
@@ -68,11 +69,11 @@ internal static partial class AccountSecurityService
             return read.Failure;
 
         var snapshot = read.Snapshot!;
-        var validPassword = HashService.VerifyVersionedPassword(request.CurrentPassword, snapshot.User.Salt, snapshot.User.PasswordHash);
+        var validPassword = AuthPasswordHash.Verify(request.CurrentPassword, snapshot.User.Salt, snapshot.User.PasswordHash);
         var provenAt = services.Clock.GetUtcNow();
 
-        var upgrade = validPassword && VersionedPasswordHash.NeedsUpgrade(snapshot.User.PasswordHash)
-            ? HashService.GenerateVersionedHash(request.CurrentPassword)
+        var upgrade = validPassword && AuthPasswordHash.NeedsUpgrade(snapshot.User.PasswordHash)
+            ? AuthPasswordHash.Create(request.CurrentPassword)
             : null;
 
         services.Observe?.Invoke("PasswordChangeProof");
@@ -106,7 +107,7 @@ internal static partial class AccountSecurityService
 
             if (upgrade is not null)
             {
-                unit.User.PasswordHash = upgrade.PasswordHash;
+                unit.User.PasswordHash = upgrade.Hash;
                 unit.User.Salt = upgrade.Salt;
             }
 
@@ -143,16 +144,16 @@ internal static partial class AccountSecurityService
             return read.Failure;
 
         var snapshot = read.Snapshot!;
-        var failure = services.PasswordPolicy.Validate(request.NewPassword, snapshot.User.Username);
+        var failure = services.CheckNewPassword(request.NewPassword, snapshot.User.Username);
 
         if (failure is not null)
             return new AuthenticationRefused(AuthenticationFailure.InvalidNewPassword, failure);
 
-        if (HashService.VerifyVersionedPassword(request.NewPassword, snapshot.User.Salt, snapshot.User.PasswordHash))
+        if (AuthPasswordHash.Verify(request.NewPassword, snapshot.User.Salt, snapshot.User.PasswordHash))
             return new AuthenticationRefused(AuthenticationFailure.InvalidNewPassword, PasswordPolicyFailure.SameAsCurrent);
 
         // Expensive KDF runs outside the SQL lock; the original credential and all bindings are checked again below.
-        var candidate = HashService.GenerateVersionedHash(request.NewPassword);
+        var candidate = AuthPasswordHash.Create(request.NewPassword);
 
         services.Observe?.Invoke("PasswordPrepared");
 
@@ -181,7 +182,7 @@ internal static partial class AccountSecurityService
 
             if (next is AuthenticationStep.ExistingMfa or AuthenticationStep.NewMfa)
             {
-                op.PendingPasswordHash = candidate.PasswordHash;
+                op.PendingPasswordHash = candidate.Hash;
                 op.PendingPasswordSalt = candidate.Salt;
 
                 if (next == AuthenticationStep.NewMfa)
@@ -190,7 +191,7 @@ internal static partial class AccountSecurityService
                 return AdmissionOperations.Advance(services, op, AuthenticationOperationState.AwaitingMfa);
             }
 
-            return await ApplyPasswordChangeAsync(services, unit, candidate.PasswordHash, candidate.Salt, now, ct);
+            return await ApplyPasswordChangeAsync(services, unit, candidate.Hash, candidate.Salt, now, ct);
         }, ct);
     });
 

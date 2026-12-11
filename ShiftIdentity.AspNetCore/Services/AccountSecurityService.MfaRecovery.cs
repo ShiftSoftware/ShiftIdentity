@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
@@ -96,7 +97,7 @@ internal static partial class AccountSecurityService
         if (snapshot?.Security.MfaRecoveryOperationID is not { } rootID)
             return Refuse(AuthenticationFailure.InvalidProof);
 
-        var passwordValid = HashService.VerifyVersionedPassword(request.CurrentPassword, snapshot.User.Salt, snapshot.User.PasswordHash);
+        var passwordValid = AuthPasswordHash.Verify(request.CurrentPassword, snapshot.User.Salt, snapshot.User.PasswordHash);
         var provenAt = services.Clock.GetUtcNow();
 
         services.Observe?.Invoke("RecoveryProof");

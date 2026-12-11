@@ -1,4 +1,5 @@
-﻿using PhoneNumbers;
+﻿using ShiftSoftware.ShiftIdentity.Auth.Passwords;
+using PhoneNumbers;
 using ShiftSoftware.ShiftEntity.Core;
 using ShiftSoftware.ShiftEntity.Model.HashIds;
 using ShiftSoftware.ShiftIdentity.Core.Models;
@@ -72,7 +73,7 @@ public partial class AuthService
             return new LoginResultModel(LoginResultEnum.UsernameIncorrect, Loc["Username or password is incorrect"]);
 
         // Both credential formats verify: the legacy HMAC and the versioned adaptive hash the staged writers store.
-        if (!HashService.VerifyVersionedPassword(loginDto.Password, user.Salt, user.PasswordHash))
+        if (!AuthPasswordHash.Verify(loginDto.Password, user.Salt, user.PasswordHash))
         {
             //If password is incorrect update logigattempts
             user.LoginAttempts++;

@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
@@ -57,15 +58,15 @@ internal static partial class AccountSecurityService
             return read.Failure;
 
         var snapshot = read.Snapshot!;
-        var failure = services.PasswordPolicy.Validate(request.NewPassword, snapshot.User.Username);
+        var failure = services.CheckNewPassword(request.NewPassword, snapshot.User.Username);
 
         if (failure is not null)
             return new AuthenticationRefused(AuthenticationFailure.InvalidNewPassword, failure);
 
-        if (HashService.VerifyVersionedPassword(request.NewPassword, snapshot.User.Salt, snapshot.User.PasswordHash))
+        if (AuthPasswordHash.Verify(request.NewPassword, snapshot.User.Salt, snapshot.User.PasswordHash))
             return new AuthenticationRefused(AuthenticationFailure.InvalidNewPassword, PasswordPolicyFailure.SameAsCurrent);
 
-        var candidate = HashService.GenerateVersionedHash(request.NewPassword);
+        var candidate = AuthPasswordHash.Create(request.NewPassword);
 
         services.Observe?.Invoke("AdminPasswordPrepared");
 
@@ -254,9 +255,9 @@ internal static partial class AccountSecurityService
     // Each writes one kind of security-relevant change to the locked unit and nothing else. The caller decides the
     // version increment and the audit row, so a save that combines several changes increments the version once.
 
-    internal static void ApplyPassword(IdentitySecurityTransaction unit, HashModel candidate, bool requireChangeAtNextLogin)
+    internal static void ApplyPassword(IdentitySecurityTransaction unit, AuthHashedPassword candidate, bool requireChangeAtNextLogin)
     {
-        unit.User.PasswordHash = candidate.PasswordHash;
+        unit.User.PasswordHash = candidate.Hash;
         unit.User.Salt = candidate.Salt;
         unit.User.RequireChangePassword = requireChangeAtNextLogin;
     }

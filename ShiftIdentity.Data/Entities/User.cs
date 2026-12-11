@@ -47,7 +47,8 @@ public class User : ShiftEntity<User>,
     IShiftEntityProtectable,
     IUpsertsShiftRepository<User, UserListDTO, UserDTO>,
     IDeletesShiftRepository<User, UserListDTO, UserDTO>,
-    IEmailAuthAccount
+    IEmailAuthAccount,
+    IPasswordAuthAccount
 {
     // Explicit, so EF, the mappers and replication see no new member: an active user that is not deleted may sign in.
     bool IAuthAccount.CanSignIn => IsActive && !IsDeleted;

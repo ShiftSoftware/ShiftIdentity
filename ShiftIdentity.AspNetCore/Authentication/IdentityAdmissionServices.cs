@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
+using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
@@ -20,7 +21,27 @@ internal sealed record IdentityAdmissionServices(
     AdmissionTokenCodec Tokens,
     Action<string>? Observe = null)
 {
-    internal Core.Authentication.NewPasswordPolicy PasswordPolicy { get; init; } = new();
+    internal AuthPasswordPolicy PasswordPolicy { get; init; } = new();
+
+    /// <summary>
+    /// The new-password rule's verdict as the failure the routes answer with; null when the password is allowed.
+    /// </summary>
+    internal Core.Authentication.PasswordPolicyFailure? CheckNewPassword(string? password, string username)
+    {
+        var failure = PasswordPolicy.Validate(password, username);
+
+        return failure switch
+        {
+            null => null,
+            AuthPasswordFailure.TooShort => Core.Authentication.PasswordPolicyFailure.TooShort,
+            AuthPasswordFailure.TooLong => Core.Authentication.PasswordPolicyFailure.TooLong,
+            AuthPasswordFailure.InvalidText => Core.Authentication.PasswordPolicyFailure.InvalidText,
+            AuthPasswordFailure.Blocked => Core.Authentication.PasswordPolicyFailure.Blocked,
+            AuthPasswordFailure.SameAsCurrent => Core.Authentication.PasswordPolicyFailure.SameAsCurrent,
+            _ => throw new ArgumentOutOfRangeException(nameof(password), failure, "Unknown password failure."),
+        };
+    }
+
     /// <summary>
     /// Every action tree the host registered with TypeAuth. An operator's rights are built over all of them when they
     /// must cover what a target holds, so an access in any tree counts.

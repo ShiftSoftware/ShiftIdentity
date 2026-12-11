@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using System.Security.Cryptography;
 using OtpNet;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
@@ -103,7 +104,7 @@ internal static partial class AccountSecurityService
             return read.Failure;
 
         var snapshot = read.Snapshot!;
-        var valid = HashService.VerifyVersionedPassword(request.CurrentPassword, snapshot.User.Salt, snapshot.User.PasswordHash);
+        var valid = AuthPasswordHash.Verify(request.CurrentPassword, snapshot.User.Salt, snapshot.User.PasswordHash);
         var provenAt = services.Clock.GetUtcNow();
 
         services.Observe?.Invoke("MfaPasswordProof");

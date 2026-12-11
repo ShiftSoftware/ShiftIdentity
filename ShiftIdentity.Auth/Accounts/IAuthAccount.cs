@@ -30,3 +30,16 @@ public interface IEmailAuthAccount : IAuthAccount
     /// <summary>The account's email address.</summary>
     string? Email { get; }
 }
+
+/// <summary>
+/// An account that signs in with a password. The package reads and writes the hash and salt
+/// (<see cref="Passwords.AuthPasswordHash"/>); the password itself is never stored.
+/// </summary>
+public interface IPasswordAuthAccount : IAuthAccount
+{
+    /// <summary>The password's hash.</summary>
+    byte[] PasswordHash { get; set; }
+
+    /// <summary>The salt the hash was made with.</summary>
+    byte[] Salt { get; set; }
+}

@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using System.Diagnostics;
 using System.Net.Mail;
 using System.Security.Cryptography;
@@ -453,15 +454,15 @@ internal static partial class AccountSecurityService
             return read.Failure;
 
         var snapshot = read.Snapshot!;
-        var failure = services.PasswordPolicy.Validate(request.NewPassword, snapshot.User.Username);
+        var failure = services.CheckNewPassword(request.NewPassword, snapshot.User.Username);
 
         if (failure is not null)
             return await RefuseResetPasswordAsync(services, reference, failure.Value, ct);
 
-        if (HashService.VerifyVersionedPassword(request.NewPassword, snapshot.User.Salt, snapshot.User.PasswordHash))
+        if (AuthPasswordHash.Verify(request.NewPassword, snapshot.User.Salt, snapshot.User.PasswordHash))
             return await RefuseResetPasswordAsync(services, reference, PasswordPolicyFailure.SameAsCurrent, ct);
 
-        var candidate = HashService.GenerateVersionedHash(request.NewPassword);
+        var candidate = AuthPasswordHash.Create(request.NewPassword);
 
         services.Observe?.Invoke("ResetPasswordPrepared");
 
@@ -481,7 +482,7 @@ internal static partial class AccountSecurityService
             if (!ValidPage(services, request.PageHandle, out _))
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidGrant));
 
-            unit.User.PasswordHash = candidate.PasswordHash;
+            unit.User.PasswordHash = candidate.Hash;
             unit.User.Salt = candidate.Salt;
             unit.User.RequireChangePassword = false;
             unit.Security.SecurityVersion = checked(unit.Security.SecurityVersion + 1);

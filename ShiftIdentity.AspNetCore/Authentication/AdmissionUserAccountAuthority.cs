@@ -18,7 +18,7 @@ internal sealed class AdmissionUserAccountAuthority(IdentityAdmissionServices se
     IServiceScopeFactory scopes, ShiftIdentityLocalizer? localizer = null) : IUserAccountAuthority
 {
     public string? CheckNewPassword(string password, string username) =>
-        services.PasswordPolicy.Validate(password, username) is { } failure ? NewPasswordPolicy.Describe(failure) : null;
+        services.CheckNewPassword(password, username) is { } failure ? NewPasswordPolicy.Describe(failure) : null;
 
     public bool SignsInWithMicrosoftOnly(string? email) => services.TrustedTenants.ForEmail(email) is not null;
 

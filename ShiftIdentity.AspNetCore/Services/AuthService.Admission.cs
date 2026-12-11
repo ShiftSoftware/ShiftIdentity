@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using static ShiftSoftware.ShiftIdentity.AspNetCore.Authentication.AdmissionRules;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
@@ -45,15 +46,15 @@ public partial class AuthService
             if (snapshot is null)
                 return Refuse(AuthenticationFailure.InvalidProof);
 
-            var validPassword = HashService.VerifyVersionedPassword(
+            var validPassword = AuthPasswordHash.Verify(
                 request.Password,
                 snapshot.User.Salt,
                 snapshot.User.PasswordHash);
 
             var provenAt = services.Clock.GetUtcNow();
 
-            var upgrade = validPassword && VersionedPasswordHash.NeedsUpgrade(snapshot.User.PasswordHash)
-                ? HashService.GenerateVersionedHash(request.Password)
+            var upgrade = validPassword && AuthPasswordHash.NeedsUpgrade(snapshot.User.PasswordHash)
+                ? AuthPasswordHash.Create(request.Password)
                 : null;
 
             services.Observe?.Invoke("PasswordProof");
@@ -102,7 +103,7 @@ public partial class AuthService
 
                 if (upgrade is not null)
                 {
-                    unit.User.PasswordHash = upgrade.PasswordHash;
+                    unit.User.PasswordHash = upgrade.Hash;
                     unit.User.Salt = upgrade.Salt;
                 }
 
