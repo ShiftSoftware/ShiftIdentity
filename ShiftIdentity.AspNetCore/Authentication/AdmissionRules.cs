@@ -262,8 +262,7 @@ internal static class AdmissionRules
     {
         if (freshAuthentication)
         {
-            unit.Security.FailedProofs = 0;
-            unit.Security.FailureWindowStart = null;
+            services.ProofBudget.Clear(unit.Security);
             unit.Audit("SessionIssued", now);
         }
 
@@ -355,22 +354,6 @@ internal static class AdmissionRules
             user.Phone,
             user.Signature,
             user.Company?.CompanyType);
-    }
-
-    internal static bool BudgetExhausted(UserSecurityState security, DateTimeOffset now) =>
-        security.FailedProofs >= 10 &&
-        security.FailureWindowStart is { } start &&
-        now < start.AddMinutes(15);
-
-    internal static void FailedProof(UserSecurityState security, DateTimeOffset now)
-    {
-        if (security.FailureWindowStart is not { } start || now >= start.AddMinutes(15))
-        {
-            security.FailureWindowStart = now;
-            security.FailedProofs = 0;
-        }
-
-        security.FailedProofs++;
     }
 
     internal static bool Valid(object? value) =>

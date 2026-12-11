@@ -43,11 +43,13 @@
 	</ItemGroup>
 
 	<!-- The classes that read the time have an internal Clock property: the system clock, unless a test sets its own.
-	     ShiftIdentity.Data's store passes its own clock on to the throttle. -->
+	     ShiftIdentity.Data's store passes its own clock on to the throttle and the sessions, and the authority in
+	     ShiftIdentity.AspNetCore passes its clock on to the proof budget. -->
 	<ItemGroup>
 		<InternalsVisibleTo Include="ShiftIdentity.Auth.Tests" />
 		<InternalsVisibleTo Include="ShiftIdentity.Tests.LongRunning" />
 		<InternalsVisibleTo Include="ShiftSoftware.ShiftIdentity.Data" />
+		<InternalsVisibleTo Include="ShiftSoftware.ShiftIdentity.AspNetCore" />
 	</ItemGroup>
 
 </Project>

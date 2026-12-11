@@ -114,7 +114,7 @@ internal static class AdmissionOperations
         // Microsoft; their own MFA step, if any, is checked here again.
         if (purpose != AuthenticationOperationPurpose.ProviderLogin &&
             op.State != AuthenticationOperationState.AwaitingProviderCompletion &&
-            (BudgetExhausted(unit.Security, now) || op.FailedAttempts >= 5 || unit.User.LockDownUntil > now.UtcDateTime))
+            (services.ProofBudget.IsExhausted(unit.Security) || op.FailedAttempts >= 5 || unit.User.LockDownUntil > now.UtcDateTime))
             return Refuse(AuthenticationFailure.AttemptsExhausted);
 
         return null;
@@ -215,7 +215,7 @@ internal static class AdmissionOperations
 
         if (!ActiveFactorAccepts(services, unit, code, now, out var matchedStep))
         {
-            FailedAttempt(unit, now, "InvalidMfa", op);
+            FailedAttempt(services, unit, now, "InvalidMfa", op);
 
             return Refuse(AuthenticationFailure.InvalidProof);
         }
@@ -257,6 +257,7 @@ internal static class AdmissionOperations
     }
 
     internal static void FailedAttempt(
+        IdentityAdmissionServices services,
         IdentitySecurityTransaction unit,
         DateTimeOffset now,
         string outcome,
@@ -273,7 +274,7 @@ internal static class AdmissionOperations
             ClearPreparedSecrets(op);
         }
 
-        FailedProof(unit.Security, now);
+        services.ProofBudget.Fail(unit.Security);
 
         unit.Audit(outcome, now, op.ID);
     }

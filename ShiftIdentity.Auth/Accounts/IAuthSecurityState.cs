@@ -10,5 +10,11 @@ public interface IAuthSecurityState
     /// Raised by the host to sign the account out everywhere: a session whose sign-in saw a lower version ends at its
     /// next refresh.
     /// </summary>
-    long SecurityVersion { get; }
+    long SecurityVersion { get; set; }
+
+    /// <summary>The wrong proofs in the current window (<see cref="AuthProofBudget"/>).</summary>
+    int FailedProofs { get; set; }
+
+    /// <summary>When the current window of wrong proofs started; null when there is none.</summary>
+    DateTimeOffset? FailureWindowStart { get; set; }
 }

@@ -105,13 +105,13 @@ internal static partial class AccountSecurityService
             if (MfaMandatory(unit))
                 return Refuse(AuthenticationFailure.ClientDenied);
 
-            if (BudgetExhausted(unit.Security, now) || unit.User.LockDownUntil > now.UtcDateTime)
+            if (services.ProofBudget.IsExhausted(unit.Security) || unit.User.LockDownUntil > now.UtcDateTime)
                 return Refuse(AuthenticationFailure.AttemptsExhausted);
 
             if (!AdmissionOperations.ActiveFactorAccepts(services, unit, request.Code, now, out _))
             {
                 // No operation holds this proof, so a wrong code counts against the account's own budget.
-                FailedProof(unit.Security, now);
+                services.ProofBudget.Fail(unit.Security);
 
                 unit.Audit("InvalidMfa", now);
 

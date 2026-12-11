@@ -930,6 +930,10 @@ public sealed partial class SessionTests : IAsyncLifetime
         public long AccountKey { get; set; }
 
         public long SecurityVersion { get; set; }
+
+        public int FailedProofs { get; set; }
+
+        public DateTimeOffset? FailureWindowStart { get; set; }
     }
 
     public sealed class Device : AuthSession<Device>

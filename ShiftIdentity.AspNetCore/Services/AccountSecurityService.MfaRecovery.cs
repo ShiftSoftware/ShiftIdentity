@@ -136,14 +136,14 @@ internal static partial class AccountSecurityService
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.Expired));
             }
 
-            if (BudgetExhausted(unit.Security, now) || root.FailedAttempts >= 5 || unit.User.LockDownUntil > now.UtcDateTime)
+            if (services.ProofBudget.IsExhausted(unit.Security) || root.FailedAttempts >= 5 || unit.User.LockDownUntil > now.UtcDateTime)
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.AttemptsExhausted));
 
             var codeValid = MfaRecoveryCredential.Verify(request.RecoveryCode, root.RecoveryCodeDigest, services.Options.OperationKey);
 
             if (!passwordValid || !codeValid)
             {
-                AdmissionOperations.FailedAttempt(unit, now, "InvalidRecoveryProof");
+                AdmissionOperations.FailedAttempt(services, unit, now, "InvalidRecoveryProof");
 
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidProof));
             }

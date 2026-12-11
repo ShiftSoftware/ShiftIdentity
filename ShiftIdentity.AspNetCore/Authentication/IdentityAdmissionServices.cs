@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
@@ -22,6 +23,9 @@ internal sealed record IdentityAdmissionServices(
     Action<string>? Observe = null)
 {
     internal AuthPasswordPolicy PasswordPolicy { get; init; } = new();
+
+    /// <summary>The account's budget of wrong passwords and codes: ten in fifteen minutes, on the services' clock.</summary>
+    internal AuthProofBudget ProofBudget => field ??= new() { Clock = Clock };
 
     /// <summary>
     /// The new-password rule's verdict as the failure the routes answer with; null when the password is allowed.

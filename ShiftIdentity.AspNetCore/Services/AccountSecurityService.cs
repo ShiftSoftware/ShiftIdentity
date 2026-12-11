@@ -98,7 +98,7 @@ internal static partial class AccountSecurityService
 
             if (!validPassword)
             {
-                AdmissionOperations.FailedAttempt(unit, now, "InvalidPassword");
+                AdmissionOperations.FailedAttempt(services, unit, now, "InvalidPassword");
 
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidProof));
             }

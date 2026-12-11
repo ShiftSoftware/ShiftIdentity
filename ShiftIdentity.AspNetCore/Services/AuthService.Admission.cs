@@ -73,7 +73,7 @@ public partial class AuthService
                     snapshot.Security.FactorGeneration != unit.Security.FactorGeneration)
                     return Refuse(AuthenticationFailure.StaleOperation);
 
-                if (BudgetExhausted(unit.Security, now))
+                if (services.ProofBudget.IsExhausted(unit.Security))
                     return Refuse(AuthenticationFailure.AttemptsExhausted);
 
                 if (unit.User.LockDownUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
@@ -81,7 +81,7 @@ public partial class AuthService
 
                 if (!validPassword)
                 {
-                    FailedProof(unit.Security, now);
+                    services.ProofBudget.Fail(unit.Security);
                     unit.Audit("InvalidPassword", now);
 
                     return Refuse(AuthenticationFailure.InvalidProof);

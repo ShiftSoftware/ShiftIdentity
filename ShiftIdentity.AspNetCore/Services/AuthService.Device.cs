@@ -237,11 +237,11 @@ public partial class AuthService
                 !CryptographicOperations.FixedTimeEquals(snapshot.User.Salt, unit.User.Salt) ||
                 snapshot.Security.FactorGeneration != unit.Security.FactorGeneration)
                 return Refuse(AuthenticationFailure.StaleOperation);
-            if (BudgetExhausted(unit.Security, now) || unit.User.LockDownUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
+            if (services.ProofBudget.IsExhausted(unit.Security) || unit.User.LockDownUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
                 return Refuse(AuthenticationFailure.AttemptsExhausted);
             if (!validPassword)
             {
-                FailedProof(unit.Security, now);
+                services.ProofBudget.Fail(unit.Security);
                 unit.Audit("InvalidPassword", now, found!.ID);
                 return Refuse(AuthenticationFailure.InvalidProof);
             }
@@ -279,8 +279,7 @@ public partial class AuthService
             row.AuthenticatedAt = provenAt;
             row.SessionProvider = null;
             row.ApprovedAt = now;
-            unit.Security.FailedProofs = 0;
-            unit.Security.FailureWindowStart = null;
+            services.ProofBudget.Clear(unit.Security);
             unit.Audit("DeviceApproved", now, row.ID);
             return DeviceView(row, code, displayName, unit.User.FullName);
         }, ct);
