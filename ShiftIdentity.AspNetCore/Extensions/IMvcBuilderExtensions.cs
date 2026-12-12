@@ -36,8 +36,11 @@ public static class IMvcBuilderExtensions
     /// </summary>
     /// <remarks>
     /// A token is checked against the key its <c>kid</c> names; a token without <c>kid</c> against every listed key.
-    /// List the next or the previous key besides the current one while keys rotate.
+    /// List the next or the previous key besides the current one while keys rotate. The checks are
+    /// <c>AuthTokenValidation.CreateParameters</c>'s (RS256, issuer, lifetime with no skew on expiry and five minutes
+    /// on <c>nbf</c>, no audience); a token that expired gets the <c>IS-TOKEN-EXPIRED: true</c> response header.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">No public key, no issuer, or a key that is not a Base64 PKCS#1 RSA public key.</exception>
     public static IMvcBuilder AddShiftIdentity(this IMvcBuilder builder, string tokenIssuer, Action<ShiftIdentityBearerOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
@@ -48,10 +51,6 @@ public static class IMvcBuilderExtensions
         if (options.PublicKeysBase64.Count == 0)
             throw new InvalidOperationException("AddShiftIdentity needs at least one public key of the token issuer.");
 
-        var keys = options.PublicKeysBase64
-            .Select(k => (SecurityKey)ShiftSoftware.ShiftIdentity.Auth.Validation.AuthSigningKeys.FromPublicKey(k))
-            .ToList();
-
         var authentication = options.UseAsDefaultScheme
             ? builder.Services.AddAuthentication(a =>
             {
@@ -60,50 +59,17 @@ public static class IMvcBuilderExtensions
             })
             : builder.Services.AddAuthentication();
 
-        authentication.AddJwtBearer(o =>
-        {
-            o.TokenValidationParameters = new TokenValidationParameters
+        // The token rules are the validation package's, the same a service that only checks tokens uses.
+        authentication.AddShiftAuthBearer(
+            token =>
             {
-                ValidateAudience = false,
-                ValidateIssuer = true,
-                ValidIssuer = tokenIssuer,
-                RequireExpirationTime = true,
-                IssuerSigningKeys = keys,
-                TryAllIssuerSigningKeys = true,
-                ValidateIssuerSigningKey = true,
-                ValidateLifetime = true,
-                ClockSkew = TimeSpan.Zero,
-                LifetimeValidator = (DateTime? notBefore, DateTime? expires, SecurityToken securityToken,
-                                     TokenValidationParameters validationParameters) =>
-                {
-                    bool result = false;
-                    var now = DateTime.UtcNow;
+                token.Issuer = tokenIssuer;
+                token.Clock = options.Clock;
 
-                    if (notBefore != null && now < notBefore)
-                        result = false;
-
-                    if (expires != null)
-                        result = expires > now;
-
-                    if (!result)
-                        throw new SecurityTokenExpiredException("Token expired");
-
-                    return result;
-                }
-            };
-
-            o.Events = new JwtBearerEvents
-            {
-                OnAuthenticationFailed = context =>
-                {
-                    if (context.Exception.GetType() == typeof(SecurityTokenExpiredException))
-                    {
-                        context.Response.Headers.Add("IS-TOKEN-EXPIRED", "true");
-                    }
-                    return Task.CompletedTask;
-                }
-            };
-        });
+                foreach (var key in options.PublicKeysBase64)
+                    token.PublicKeysBase64.Add(key);
+            },
+            bearer => bearer.Events = new JwtBearerEvents { OnAuthenticationFailed = MarkExpired });
 
         builder.Services.AddAuthorization();
 
@@ -114,6 +80,15 @@ public static class IMvcBuilderExtensions
         builder.Services.AddTransient(x => new ShiftIdentityLocalizer(x, localizationResource));
 
         return builder;
+    }
+
+    /// <summary>Tells the client its token expired (rather than being refused for another reason), so it refreshes.</summary>
+    private static Task MarkExpired(AuthenticationFailedContext context)
+    {
+        if (context.Exception is SecurityTokenExpiredException)
+            context.Response.Headers["IS-TOKEN-EXPIRED"] = "true";
+
+        return Task.CompletedTask;
     }
 
     /// <summary>

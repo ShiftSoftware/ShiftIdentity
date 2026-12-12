@@ -29,4 +29,11 @@
 		<None Include="Images\icon.png" Pack="true" PackagePath="\" />
 	</ItemGroup>
 
+	<!-- The lifetime check reads an internal Clock: the system clock, unless a test sets its own. ShiftIdentity.AspNetCore
+	     passes on the clock a test host gives AddShiftIdentity, so the bearer check and the authority share it. -->
+	<ItemGroup>
+		<InternalsVisibleTo Include="ShiftIdentity.Auth.Tests" />
+		<InternalsVisibleTo Include="ShiftSoftware.ShiftIdentity.AspNetCore" />
+	</ItemGroup>
+
 </Project>

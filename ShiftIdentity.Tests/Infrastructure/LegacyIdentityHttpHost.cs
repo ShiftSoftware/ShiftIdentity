@@ -83,7 +83,9 @@ public sealed class LegacyIdentityHttpHost<TContext> : IDisposable where TContex
                 IdentityHttpHost.AddAdmissionServices(services, fixture, observe: observe, registerContext: false, runStartupMigration: false);
             var mvc = services.AddControllers();
             mvc.AddShiftEntityWeb(x => x.AddShiftIdentityDataAssembly());
-            mvc.AddShiftIdentity(settings.Token.Issuer, publicKey)
+            // The bearer check reads the fixture's clock, as the authority does: a test that moves the clock and
+            // renews presents a token issued at the moved time.
+            mvc.AddShiftIdentity(settings.Token.Issuer, o => { o.PublicKeysBase64.Add(publicKey); o.Clock = fixture.Clock; })
                 .AddShiftIdentityDashboard<TContext>(settings);
             configureServices?.Invoke(services);
         }).Configure(app =>

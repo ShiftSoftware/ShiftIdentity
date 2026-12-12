@@ -1,8 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.IdentityModel.Tokens;
 using ShiftSoftware.Azure.Functions.AspNetCore.Authorization.Extensions;
+using ShiftSoftware.ShiftIdentity.Auth.Validation;
 using ShiftSoftware.ShiftIdentity.Data.Replication;
-using System.Security.Cryptography;
 
 namespace Microsoft.Azure.Functions.Worker;
 
@@ -14,61 +13,37 @@ public static class IFunctionsWorkerApplicationBuilderExtension
     /// <summary>
     /// Accepts ShiftIdentity's access tokens signed with any of <paramref name="tokenRSAPublicKeysBase64"/> (Base64
     /// PKCS#1): the issuer's current key, and while keys rotate the next or the previous one. A token is checked
-    /// against the key its <c>kid</c> names, or against every key when it has none or names another.
+    /// against the key its <c>kid</c> names, or against every key when it has none or names another. The checks are
+    /// <see cref="AuthTokenValidation.CreateParameters"/>'s (RS256, issuer, lifetime with no skew on expiry and five
+    /// minutes on <c>nbf</c>, no audience); <paramref name="validateTokenLifeTime"/> false skips the lifetime check.
     /// </summary>
+    /// <exception cref="InvalidOperationException">No public key, no issuer, or a key that is not a Base64 PKCS#1 RSA public key.</exception>
     public static IFunctionsWorkerApplicationBuilder AddShiftIdentity(this IFunctionsWorkerApplicationBuilder builder, string tokenIssuer, IEnumerable<string> tokenRSAPublicKeysBase64, bool validateTokenLifeTime = true)
     {
         ArgumentNullException.ThrowIfNull(tokenRSAPublicKeysBase64);
 
-        var keys = new List<SecurityKey>();
-
-        foreach (var publicKey in tokenRSAPublicKeysBase64)
+        var options = new AuthTokenValidationOptions
         {
-            var rsa = RSA.Create();
-            rsa.ImportRSAPublicKey(Convert.FromBase64String(publicKey), out _);
-            keys.Add(new RsaSecurityKey(rsa));
-        }
-
-        if (keys.Count == 0)
-            throw new InvalidOperationException("AddShiftIdentity needs at least one public key of the token issuer.");
-
-        var o = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = tokenIssuer,
-            IssuerSigningKeys = keys,
-            TryAllIssuerSigningKeys = true,
-            ValidateIssuerSigningKey = true,
-            ValidateAudience = false,
-            ValidateLifetime = false,
-            RequireExpirationTime = false,
+            Issuer = tokenIssuer,
         };
 
-        if (validateTokenLifeTime)
+        foreach (var publicKey in tokenRSAPublicKeysBase64)
+            options.PublicKeysBase64.Add(publicKey);
+
+        if (options.PublicKeysBase64.Count == 0)
+            throw new InvalidOperationException("AddShiftIdentity needs at least one public key of the token issuer.");
+
+        // The token rules are the validation package's, the same an ASP.NET Core service uses.
+        var parameters = AuthTokenValidation.CreateParameters(options);
+
+        if (!validateTokenLifeTime)
         {
-            o.ValidateLifetime = true;
-            o.RequireExpirationTime = true;
-            o.ClockSkew = TimeSpan.Zero;
-            o.LifetimeValidator = (DateTime? notBefore, DateTime? expires, SecurityToken securityToken,
-                                 TokenValidationParameters validationParameters) =>
-            {
-                bool result = false;
-                var now = DateTime.UtcNow;
-
-                if (notBefore != null && now < notBefore)
-                    result = false;
-
-                if (expires != null)
-                    result = expires > now;
-
-                if (!result)
-                    throw new SecurityTokenExpiredException("Token expired");
-
-                return result;
-            };
+            // The lifetime check reads these two, so turning them off skips it.
+            parameters.ValidateLifetime = false;
+            parameters.RequireExpirationTime = false;
         }
 
-        builder.AddAuthentication().AddJwtBearer(o);
+        builder.AddAuthentication().AddJwtBearer(parameters);
 
         // The ShiftMapper mapper the identity catch-up replication (Replication/IdentityCatchUpReplicationExtensions)
         // maps through: ReplicateAllAsync and the per-entity ReplicateXAsync calls pass no mapping delegates, so the

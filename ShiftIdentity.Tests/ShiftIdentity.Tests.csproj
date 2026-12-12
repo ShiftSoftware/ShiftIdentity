@@ -15,6 +15,8 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" PrivateAssets="all" />
     <ProjectReference Include="..\ShiftIdentity.AspNetCore\ShiftIdentity.AspNetCore.csproj" />
     <ProjectReference Include="..\ShiftIdentity.Dashboard.AspNetCore\ShiftIdentity.Dashboard.AspNetCore.csproj" />
+    <!-- The Functions AddShiftIdentity is checked here with the ASP.NET Core one (ConsumerTokenRulesTests). -->
+    <ProjectReference Include="..\ShiftIdentity.AzureFunctions\ShiftIdentity.AzureFunctions.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Built with the tests but not referenced by them: a plain host must compile. That project file says why. -->

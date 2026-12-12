@@ -19,4 +19,7 @@ public sealed class ShiftIdentityBearerOptions
 
     /// <summary>The localization resource for ShiftIdentity's texts; null uses ShiftIdentity's own.</summary>
     public Type? LocalizationResource { get; set; }
+
+    /// <summary>The clock the token lifetime check reads: the system clock, unless a test host shares its authority's.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
 }
