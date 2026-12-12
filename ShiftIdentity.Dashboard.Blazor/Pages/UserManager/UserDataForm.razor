@@ -53,6 +53,11 @@ else
                 }
             }
         }
+        @* The account's signed-in devices, in a dialog; shown only while the Identity host keeps them. *@
+        @if (_mode == FormModes.View)
+        {
+            <SignedInDevicesButton />
+        }
         @* The host's profile guide, shown in every mode and for every account. *@
         @if (!string.IsNullOrWhiteSpace(DashboardOptions.ProfileHelpGuideUrl))
         {

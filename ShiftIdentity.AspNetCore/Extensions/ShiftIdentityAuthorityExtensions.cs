@@ -92,13 +92,14 @@ namespace Microsoft.AspNetCore.Builder
     {
         /// <summary>
         /// Maps the authority's routes under <c>api/identity/v2</c> when this host registered the authority; maps
-        /// nothing otherwise. <c>MapShiftIdentityDashboard</c> calls this.
+        /// nothing otherwise. The signed-in device routes are mapped only while <c>RotateRefreshTokens</c> is on.
+        /// <c>MapShiftIdentityDashboard</c> calls this.
         /// </summary>
         public static IEndpointRouteBuilder MapShiftIdentityAuthority(this IEndpointRouteBuilder endpoints)
         {
             ArgumentNullException.ThrowIfNull(endpoints);
-            if (endpoints.ServiceProvider.GetService<IdentityAuthorityRegistration>() is not null)
-                endpoints.MapIdentityAdmissionEndpoints();
+            if (endpoints.ServiceProvider.GetService<IdentityAuthorityRegistration>() is { } registration)
+                endpoints.MapIdentityAdmissionEndpoints(registration.Options.RotateRefreshTokens);
             return endpoints;
         }
     }

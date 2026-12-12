@@ -1,0 +1,223 @@
+@using ShiftSoftware.ShiftIdentity.Blazor.Services
+@using ShiftSoftware.ShiftIdentity.Blazor
+@using ShiftSoftware.ShiftIdentity.Core.Authentication
+@using ShiftSoftware.ShiftIdentity.Core.Enums
+@using ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Shared
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Services
+@inject ShiftIdentityLocalizer Loc
+
+@* The browsers and apps an account is signed in on, shown in the Signed-in devices dialog. The Identity host keeps them
+   only while it rotates refresh tokens, and maps their routes only then; the button that opens this shows only when the
+   list can be read. *@
+@if (devices is not null)
+{
+    <CascadingValue Value="feedback" IsFixed="true">
+    <section aria-label="@Loc["Signed-in devices"]" data-testid="signed-in-devices">
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+            @(Loc[UserKey is null
+                ? "Where this account is signed in. Sign out any device you don't recognize, then change your password."
+                : "Where this user is signed in. Signing out a device makes it sign in again."])
+        </MudText>
+
+        @if (devices.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="mt-2" data-testid="signed-in-devices-empty">@Loc["No device is signed in."]</MudText>
+        }
+
+        @foreach (var device in devices)
+        {
+            <MudDivider />
+            <div class="py-3" data-testid="signed-in-device">
+                <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Wrap="Wrap.NoWrap" Spacing="2">
+                    <MudStack Row AlignItems="AlignItems.Center" Wrap="Wrap.NoWrap" Spacing="3" Style="min-width: 0; flex: 1 1 auto;">
+                        <MudIcon Icon="@DeviceIcon(device)" Color="Color.Default" />
+                        <div style="min-width: 0;">
+                            <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudText Typo="Typo.body1"><strong>@(device.Browser ?? Loc["Unknown browser"].Value)</strong></MudText>
+                                @if (device.OperatingSystem is { } system)
+                                {
+                                    <MudText Typo="Typo.body2" Class="mud-text-secondary" data-testid="signed-in-device-system">@system</MudText>
+                                }
+                                @if (device.Current)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Primary" data-testid="signed-in-device-current">@Loc["This device"]</MudChip>
+                                }
+                            </MudStack>
+                            <div data-testid="signed-in-device-details">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@device.App · @Loc[ProviderName(device.Provider)]</MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                    @Loc["Signed in"]: @device.SignedInAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ·
+                                    @Loc["Last used"]: @device.LastSeenAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                                </MudText>
+                            </div>
+                        </div>
+                    </MudStack>
+                    @if (!device.Current && CanChange && confirming != device.ID)
+                    {
+                        <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" StartIcon="@Icons.Material.Filled.Logout" Style="flex-shrink: 0;"
+                                   Disabled="feedback.Attempting" OnClick="() => Confirm(device.ID)" data-testid="signed-in-device-sign-out">@Loc["Sign out"]</MudButton>
+                    }
+                </MudStack>
+                @if (!device.Current && CanChange && confirming == device.ID)
+                {
+                    <MudStack Row Wrap="Wrap.Wrap" Justify="Justify.FlexEnd" AlignItems="AlignItems.Center" Spacing="2" Class="mt-2" data-testid="signed-in-device-confirm">
+                        <MudText Typo="Typo.body2">@Loc["Sign out this device? It has to sign in again."]</MudText>
+                        <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="feedback.Attempting" OnClick="Cancel">@Loc["Cancel"]</MudButton>
+                        <MudButton Variant="Variant.Filled" Size="Size.Small" Color="Color.Error" Disabled="feedback.Attempting"
+                                   OnClick="() => feedback.AttemptAsync(() => SignOutDevice(device.ID))" data-testid="signed-in-device-confirm-sign-out">@Loc["Sign out"]</MudButton>
+                    </MudStack>
+                }
+            </div>
+        }
+
+        @if (CanChange && (UserKey is not null || devices.Any(x => !x.Current)))
+        {
+            <MudDivider />
+            @if (confirming == All)
+            {
+                <MudStack Row Wrap="Wrap.Wrap" Justify="Justify.FlexEnd" AlignItems="AlignItems.Center" Spacing="2" Class="mt-3" data-testid="signed-in-devices-confirm-all">
+                    <MudText Typo="Typo.body2">
+                        @(Loc[UserKey is null
+                            ? "Sign out every other device? Each has to sign in again. This device stays signed in."
+                            : "Sign this user out everywhere? Every device has to sign in again."])
+                    </MudText>
+                    <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="feedback.Attempting" OnClick="Cancel">@Loc["Cancel"]</MudButton>
+                    <MudButton Variant="Variant.Filled" Size="Size.Small" Color="Color.Error" Disabled="feedback.Attempting"
+                               OnClick="() => feedback.AttemptAsync(SignOutAll)" data-testid="signed-in-devices-confirm-sign-out-all">@Loc[AllLabel]</MudButton>
+                </MudStack>
+            }
+            else
+            {
+                <MudStack Row Justify="Justify.FlexEnd" Class="mt-3">
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" StartIcon="@Icons.Material.Filled.Logout"
+                               Disabled="feedback.Attempting" OnClick="() => Confirm(All)" data-testid="signed-in-devices-sign-out-all">@Loc[AllLabel]</MudButton>
+                </MudStack>
+            }
+        }
+
+        @* As with a security step's error, the answer closes before the next press and opens again with its result. *@
+        <AuthError @bind-Message="message" Context="text">
+            <MudAlert Severity="severity" Dense="true" Class="mt-3" data-testid="signed-in-devices-result">@text</MudAlert>
+        </AuthError>
+    </section>
+    </CascadingValue>
+}
+else if (loaded)
+{
+    <MudText Typo="Typo.body2" data-testid="signed-in-devices-unavailable">@Loc["The service is unavailable. Wait a moment and try again."]</MudText>
+}
+else
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@code {
+    /// <summary>The user's encoded key on the user form; null on the signed-in account's own profile.</summary>
+    [Parameter] public string? UserKey { get; set; }
+
+    /// <summary>
+    /// Whether an administrator may sign the user's devices out: the server asks for the right to edit users, and refuses
+    /// it for the administrator's own account. The profile ignores it: an account can always sign out its own devices.
+    /// </summary>
+    [Parameter] public bool CanSignOut { get; set; }
+
+    /// <summary>The flow and session to use; the registered ones when not given.</summary>
+    [Parameter] public AuthenticationFlow? AdmissionFlow { get; set; }
+    [Parameter] public IdentitySession? AdmissionSession { get; set; }
+
+    private const long All = -1;
+    private IReadOnlyList<SignedInDeviceView>? devices;
+    private bool loaded;
+    private string? loadedFor = "";
+    private long? confirming;
+    private readonly AuthFeedback feedback = new();
+    private string? message;
+    private Severity severity;
+
+    private AuthenticationFlow Flow => AdmissionFlow ?? Services.GetRequiredService<AuthenticationFlow>();
+    private IdentitySession Session => AdmissionSession ?? Services.GetRequiredService<IdentitySession>();
+    private bool CanChange => UserKey is null || CanSignOut;
+    private string AllLabel => UserKey is null ? "Sign out every other device" : "Sign out everywhere";
+
+    private static string ProviderName(SignInProvider? provider) => provider switch
+    {
+        SignInProvider.Microsoft => "Microsoft",
+        SignInProvider.Google => "Google",
+        _ => "Password"
+    };
+
+    private static string DeviceIcon(SignedInDeviceView device) => device.OperatingSystem switch
+    {
+        "Android" or "iOS" => Icons.Material.Outlined.PhoneAndroid,
+        null => Icons.Material.Outlined.Devices,
+        _ => Icons.Material.Outlined.Computer
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == UserKey && devices is not null) return;
+        loadedFor = UserKey;
+        await LoadAsync();
+    }
+
+    private async Task<string?> AccessAsync() =>
+        await Session.GetTokenAsync() is { Flow: AuthPurpose.None, Token: { Length: > 0 } token } ? token : null;
+
+    private async Task LoadAsync()
+    {
+        devices = await AccessAsync() is { } access && await Flow.ReadDevicesAsync(access, UserKey) is SignedInDevicesRead read
+            ? read.Devices
+            : null;
+        loaded = true;
+    }
+
+    private void Confirm(long id) => confirming = id;
+
+    private void Cancel() => confirming = null;
+
+    private async Task SignOutDevice(long sessionID)
+    {
+        await RunAsync(access => UserKey is null
+            ? Flow.SignOutDeviceAsync(access, sessionID)
+            : Flow.SignOutUserDeviceAsync(access, UserKey, sessionID),
+            result => result is DevicesSignedOut { Count: 0 }
+                ? Loc["That device had already signed out."]
+                : Loc["The device is signed out."]);
+    }
+
+    private async Task SignOutAll()
+    {
+        await RunAsync(access => UserKey is null
+            ? Flow.SignOutOtherDevicesAsync(access)
+            : Flow.SignOutUserEverywhereAsync(access, UserKey),
+            _ => UserKey is null ? Loc["Every other device is signed out."] : Loc["The user is signed out everywhere."]);
+    }
+
+    // Runs inside the feedback's attempt, which closes the last answer first and allows one press at a time.
+    private async Task RunAsync(Func<string, Task<AuthOutcome>> send, Func<AuthOutcome, string> done)
+    {
+        if (await AccessAsync() is not { } access)
+        {
+            (severity, message) = (Severity.Error, Loc["Sign in again, then try again."]);
+            return;
+        }
+
+        var result = await send(access);
+        confirming = null;
+        (severity, message) = result is AuthenticationRefused refused ? (Severity.Error, RefusalMessage(refused)) : (Severity.Success, done(result));
+        var before = devices;
+        await LoadAsync();
+        // The list may have become unreadable meanwhile (the device asking was signed out): keep the section so the
+        // answer shows, with the list it had.
+        devices ??= before ?? [];
+    }
+
+    private string RefusalMessage(AuthenticationRefused refused) => refused.Code switch
+    {
+        AuthenticationFailure.AccessNotCovered => AdministratorCover.Describe(x => Loc[x], refused),
+        AuthenticationFailure.ClientDenied => Loc["You can't sign out this user's devices. You need the right to edit users, and your own devices are signed out from your profile."],
+        AuthenticationFailure.Unavailable => Loc["The service is unavailable. Wait a moment and try again."],
+        _ => Loc["The devices could not be signed out. Sign in again, then try again."]
+    };
+}

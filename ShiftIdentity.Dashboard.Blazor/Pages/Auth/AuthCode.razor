@@ -1,6 +1,5 @@
 ﻿@attribute [Route($"{Constants.IdentityRoutePreifix}/Auth/AuthCode")]
 @attribute [Authorize]
-@inject Services.AuthService AuthService
 @inject IdentitySession Session
 @inject AuthenticationFlow Flow
 @inject NavigationManager NavManager
@@ -140,7 +139,8 @@ else
         if (SessionEnded(outcome))
         {
             reloading = true;
-            await AuthService.LogOutAsync();
+            // The host already ended it: forget it here, with nothing to end on the host.
+            await Session.RemoveTokenAsync();
             NavManager.NavigateTo(NavManager.Uri, forceLoad: true);
             return;
         }

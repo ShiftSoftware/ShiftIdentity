@@ -58,7 +58,10 @@ public sealed class AuthoritySettingsModel
     /// refresh token names, the device list shows it, and every refresh answers with a new refresh token; the replaced one
     /// used after <see cref="RefreshReuseGraceSeconds"/> signs the device out. Turning it on signs nobody out: a token
     /// issued without a session starts one at its next refresh, once. Turning it off signs nobody out either: a token that
-    /// names a session keeps working until it expires. One setting for every app of this host.
+    /// names a session keeps working until it expires. One setting for every app of this host. It is also the switch
+    /// for signed-in device management: only while it is on does the host map the device routes (the list, signing
+    /// out one device, every other one or everywhere, and log out), and only then does the dashboard show its
+    /// Signed-in devices section on the profile and the user form.
     /// </summary>
     public bool RotateRefreshTokens { get; set; }
 

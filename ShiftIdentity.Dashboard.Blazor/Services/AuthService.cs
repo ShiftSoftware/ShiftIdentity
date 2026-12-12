@@ -23,7 +23,7 @@ namespace ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Services
 
         public async Task LogOutAsync()
         {
-            await storageService.RemoveTokenAsync();
+            await storageService.LogOutAsync();
         }
     }
 }

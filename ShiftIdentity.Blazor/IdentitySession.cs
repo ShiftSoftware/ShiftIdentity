@@ -98,6 +98,31 @@ public sealed class IdentitySession
         return true;
     }
 
+    /// <summary>
+    /// Logs out: removes the saved session, then asks the Identity host to end this device, so its refresh token stops
+    /// working at once. The host is asked best effort and for a few seconds at most; the browser is signed out either way.
+    /// A host that keeps no device list (refresh tokens are not rotated) has nothing to end, and the token expires as before.
+    /// </summary>
+    public async Task LogOutAsync()
+    {
+        string? refreshToken;
+        await state.WaitAsync();
+        try
+        {
+            var token = await storage.ReadAsync();
+            // A restricted journey's temporary credential is no session of a device.
+            refreshToken = token is { Flow: AuthPurpose.None } ? token.RefreshToken : null;
+            generation++;
+            await storage.RemoveAsync();
+            known = false;
+        }
+        finally { state.Release(); }
+        Notify();
+
+        if (!string.IsNullOrWhiteSpace(refreshToken))
+            await transport.LogOutAsync(refreshToken);
+    }
+
     public async Task RemoveTokenAsync()
     {
         await state.WaitAsync();

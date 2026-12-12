@@ -506,11 +506,11 @@ public sealed class IdentitySessionTests
     }
 
     [Fact]
-    public void Session_is_sealed_with_only_the_four_public_operations_and_no_public_constructor()
+    public void Session_is_sealed_with_only_the_five_public_operations_and_no_public_constructor()
     {
         Assert.True(typeof(IdentitySession).IsSealed);
         Assert.Empty(typeof(IdentitySession).GetConstructors());
-        Assert.Equal(new[] { "GetToken", "GetTokenAsync", "RemoveTokenAsync", "StoreTokenAsync" },
+        Assert.Equal(new[] { "GetToken", "GetTokenAsync", "LogOutAsync", "RemoveTokenAsync", "StoreTokenAsync" },
             typeof(IdentitySession).GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.Instance)
                 .Select(m => m.Name).Order().ToArray());
     }

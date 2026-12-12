@@ -1,0 +1,74 @@
+@using ShiftSoftware.ShiftIdentity.Blazor.Services
+@using ShiftSoftware.ShiftIdentity.Blazor
+@using ShiftSoftware.ShiftIdentity.Core.Authentication
+@using ShiftSoftware.ShiftIdentity.Core.Enums
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Services
+@inject IDialogService DialogService
+@inject ShiftIdentityLocalizer Loc
+
+@* Opens the Signed-in devices dialog. Shown only when the list can be read: the Identity host maps the device routes only
+   while it rotates refresh tokens, and an operator needs the right to read users to see another user's. *@
+@if (count is { } shown)
+{
+    @* In a div, so a column layout does not stretch the button across the page. *@
+    <div class="@Class">
+        <MudButton OnClick="OpenAsync" Size="Size.Small" Color="Color.Primary" Variant="@Variant" Disabled="@Disabled"
+                   StartIcon="@Icons.Material.Outlined.Devices" data-testid="signed-in-devices-button">
+            @Loc["Signed-in devices"] (@shown)
+        </MudButton>
+    </div>
+}
+
+@code {
+    /// <summary>The user's encoded key on the user form; null on the signed-in account's own profile.</summary>
+    [Parameter] public string? UserKey { get; set; }
+
+    /// <summary>Whether an administrator may sign the user's devices out (see <see cref="SignedInDevicesPanel.CanSignOut"/>).</summary>
+    [Parameter] public bool CanSignOut { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public Variant Variant { get; set; } = Variant.Outlined;
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>The flow and session to use; the registered ones when not given.</summary>
+    [Parameter] public AuthenticationFlow? AdmissionFlow { get; set; }
+    [Parameter] public IdentitySession? AdmissionSession { get; set; }
+
+    private int? count;
+    private string? loadedFor = "";
+
+    private AuthenticationFlow Flow => AdmissionFlow ?? Services.GetRequiredService<AuthenticationFlow>();
+    private IdentitySession Session => AdmissionSession ?? Services.GetRequiredService<IdentitySession>();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == UserKey) return;
+        loadedFor = UserKey;
+        await CountAsync();
+    }
+
+    private async Task CountAsync()
+    {
+        count = await Session.GetTokenAsync() is { Flow: AuthPurpose.None, Token: { Length: > 0 } access } &&
+            await Flow.ReadDevicesAsync(access, UserKey) is SignedInDevicesRead read
+                ? read.Devices.Count
+                : null;
+    }
+
+    private async Task OpenAsync()
+    {
+        var parameters = new DialogParameters<SignedInDevicesDialog>
+        {
+            { x => x.UserKey, UserKey },
+            { x => x.CanSignOut, CanSignOut },
+            { x => x.AdmissionFlow, AdmissionFlow },
+            { x => x.AdmissionSession, AdmissionSession },
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true };
+        var dialog = await DialogService.ShowAsync<SignedInDevicesDialog>(Loc["Signed-in devices"], parameters, options);
+        await dialog.Result;
+        // Devices may have been signed out in the dialog.
+        await CountAsync();
+    }
+}

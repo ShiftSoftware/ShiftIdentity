@@ -53,7 +53,11 @@ internal static class AdmissionEndpoints
                     AuthenticationOperationPurpose.PasswordChange.ToString(), AuthenticationOperationPurpose.MfaReplacement.ToString(), AuthenticationOperationPurpose.MfaRecovery.ToString()));
     }
 
-    internal static void MapIdentityAdmissionEndpoints(this IEndpointRouteBuilder endpoints)
+    /// <summary>
+    /// Maps the authority's routes. <paramref name="sessionRoutes"/> maps the signed-in device routes too (the device
+    /// list, its sign-outs and log out): a host maps them only while refresh tokens rotate, when devices are stored.
+    /// </summary>
+    internal static void MapIdentityAdmissionEndpoints(this IEndpointRouteBuilder endpoints, bool sessionRoutes)
     {
         var group = endpoints.MapGroup(IdentityV2Routes.Base).AddEndpointFilter(async (context, next) =>
         {
@@ -205,6 +209,12 @@ internal static class AdmissionEndpoints
         group.MapPost(IdentityV2Routes.ProvidersComplete, async (CompleteProviderSignInRequest request,
             IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AuthService.CompleteProviderSignInAsync(services, request, ct)));
+        // Device sign-in for screens: authorize, token, lookup, approve and deny.
+        group.MapDeviceAuthorizationEndpoints();
+
+        if (!sessionRoutes)
+            return;
+
         // Signed-in devices: the account's own, an administrator's for a user, and logging out by refresh token.
         group.MapGet(IdentityV2Routes.Sessions, async (HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.ReadDevicesAsync(services, context.Request.Headers.Authorization, null, ct)));
@@ -222,8 +232,6 @@ internal static class AdmissionEndpoints
                 request with { UserID = LinkTarget(services, request.UserID, request.UserKey), UserKey = null }, ct)));
         group.MapPost(IdentityV2Routes.Logout, async (LogOutRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.LogOutAsync(services, request, ct)));
-        // Device sign-in for screens: authorize, token, lookup, approve and deny.
-        group.MapDeviceAuthorizationEndpoints();
     }
 
     private static long LinkTarget(IdentityAdmissionServices services, long id, string? key)

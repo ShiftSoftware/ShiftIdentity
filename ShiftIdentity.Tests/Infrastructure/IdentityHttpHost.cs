@@ -52,7 +52,7 @@ public sealed class IdentityHttpHost : IDisposable
             app.UseAuthorization();
             app.UseEndpoints(endpoints =>
             {
-                endpoints.MapIdentityAdmissionEndpoints();
+                endpoints.MapIdentityAdmissionEndpoints(sessionRoutes: true);
                 endpoints.MapGet("/fixture/resource", () => Results.Ok()).RequireAuthorization("FixtureResource");
             });
         }));
@@ -109,8 +109,9 @@ public sealed class IdentityHttpHost : IDisposable
                 x.ImplementationType == typeof(LegacyTotpMigration)));
     }
 
+    // The fixtures turn rotation on and off at run time, so these hosts map the device routes either way.
     public static void MapAdmissionEndpoints(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints) =>
-        endpoints.MapIdentityAdmissionEndpoints();
+        endpoints.MapIdentityAdmissionEndpoints(sessionRoutes: true);
 
     public static void AddResourceAuthentication(IServiceCollection services)
     {

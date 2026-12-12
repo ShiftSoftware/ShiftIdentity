@@ -21,11 +21,19 @@ internal abstract class IdentityRenewalTransport
     internal virtual TokenDTO? Readable(TokenDTO? token) => token;
     internal virtual void ValidateForStorage(TokenDTO token) { }
     internal abstract Task<IdentityRenewalResult> RenewAsync(string refreshToken);
+
+    // Asks the Identity host to end the device that holds this refresh token. Best effort: the session is already
+    // removed from the browser, and a host that keeps no device list has nothing to end.
+    internal virtual Task LogOutAsync(string refreshToken) => Task.CompletedTask;
 }
 
 internal sealed class AdmissionIdentityRenewalTransport(HttpClient http) : IdentityRenewalTransport
 {
     private const string Route = "api/identity/v2/refresh";
+    private const string LogOutRoute = "api/identity/v2/logout";
+
+    // How long a log out waits for the host before the app goes on: the user is signed out of this browser either way.
+    internal static readonly TimeSpan LogOutWait = TimeSpan.FromSeconds(3);
 
     // An address that an Identity host has only from the release of this package on. See HostRunsThisReleaseAsync.
     private const string ReleaseCheckRoute = "api/identity/v2/app-code/token";
@@ -34,6 +42,19 @@ internal sealed class AdmissionIdentityRenewalTransport(HttpClient http) : Ident
     internal override void ValidateForStorage(TokenDTO token)
     {
         if (!IsSession(token)) throw new ArgumentException("Only a current ordinary v2 session can be stored.", nameof(token));
+    }
+
+    internal override async Task LogOutAsync(string refreshToken)
+    {
+        using var wait = new CancellationTokenSource(LogOutWait);
+        try
+        {
+            // A 404 is a host that keeps no device list (refresh tokens are not rotated): nothing to end.
+            using var response = await http.PostAsJsonAsync(LogOutRoute, new LogOutRequest(refreshToken), wait.Token);
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or OperationCanceledException or NotSupportedException)
+        {
+        }
     }
 
     internal override async Task<IdentityRenewalResult> RenewAsync(string refreshToken)

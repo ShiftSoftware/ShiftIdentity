@@ -97,7 +97,7 @@ public sealed class LegacyIdentityHttpHost<TContext> : IDisposable where TContex
             {
                 endpoints.MapShiftEntityEndpoints<TContext>();
                 endpoints.MapShiftIdentityDashboard();
-                if (authority) endpoints.MapIdentityAdmissionEndpoints();
+                if (authority) endpoints.MapIdentityAdmissionEndpoints(sessionRoutes: true);
             });
         }));
         Client = server.CreateClient();

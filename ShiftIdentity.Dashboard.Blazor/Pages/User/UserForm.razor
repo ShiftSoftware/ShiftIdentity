@@ -243,6 +243,14 @@ else
 
                 @if (context.Mode == FormModes.View && !string.IsNullOrEmpty(context.Item.ID))
                 {
+                    @* Opens the user's signed-in devices in a dialog; shown only while the Identity host keeps them. *@
+                    <ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Pages.UserManager.SignedInDevicesButton UserKey="@context.Item.ID"
+                                                                                                  CanSignOut="@CanSignOutDevices"
+                                                                                                  Disabled="@context.Disabled" Class="mb-4" />
+                }
+
+                @if (context.Mode == FormModes.View && !string.IsNullOrEmpty(context.Item.ID))
+                {
                     <section class="user-security-group user-security-email" aria-label="@Loc["Email actions"]" data-testid="user-security-email">
                         <MudText Typo="Typo.subtitle2" Class="mb-3">@Loc["Email actions"]</MudText>
                         <ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Pages.UserManager.SecurityEmailAdminActions UserKey="@context.Item.ID" Disabled="@context.Disabled"
@@ -414,6 +422,13 @@ else
         return await flow.ReadAuthenticatorAsync(access) is ShiftSoftware.ShiftIdentity.Core.Authentication.AuthenticatorStatus status
             ? status.Mandatory : null;
     }
+
+    // Signing out a user's devices needs the right to edit users, and never applies to the operator's own account,
+    // whose devices are signed out from the profile. The server checks both again.
+    private bool CanSignOutDevices =>
+        !string.IsNullOrEmpty(Key?.ToString()) &&
+        !string.Equals(operatorKey, Key?.ToString(), StringComparison.Ordinal) &&
+        TypeAuthService.CanWrite(ShiftIdentityActions.Users);
 
     // Issuing a recovery code is an identity authority action with its own permission, separate from Users write.
     private bool CanRecoverAuthenticator(FormModes mode) =>
