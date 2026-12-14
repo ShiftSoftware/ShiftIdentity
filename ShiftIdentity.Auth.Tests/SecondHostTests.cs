@@ -353,7 +353,11 @@ public sealed class SecondHostTests : IAsyncLifetime
         public List<MemberLogin> Logins { get; set; } = [];
 
         // The host's column has another name: an explicit implementation matches it, with no migration.
-        string? IPhoneAuthAccount.Phone => PhoneNumber;
+        string? IPhoneAuthAccount.Phone
+        {
+            get => PhoneNumber;
+            set => PhoneNumber = value ?? "";
+        }
 
         public bool CanSignIn => !Blocked;
     }

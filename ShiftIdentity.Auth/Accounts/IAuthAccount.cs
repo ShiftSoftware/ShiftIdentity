@@ -6,7 +6,7 @@ namespace ShiftSoftware.ShiftIdentity.Auth.Accounts;
 /// </summary>
 /// <remarks>
 /// An existing property of the same name satisfies a member. A column with another name is matched with an explicit
-/// interface implementation, so no live table needs a migration.
+/// interface implementation (a getter and, where the member has one, a setter), so no live table needs a migration.
 /// </remarks>
 public interface IAuthAccount
 {
@@ -20,15 +20,21 @@ public interface IAuthAccount
 /// <summary>An account that signs in with a code sent to its phone.</summary>
 public interface IPhoneAuthAccount : IAuthAccount
 {
-    /// <summary>The phone number the codes go to, in the form the host stores it.</summary>
-    string? Phone { get; }
+    /// <summary>
+    /// The phone number the codes go to, in the form the host stores it. The package writes it when an account
+    /// registers or changes its phone, after checking and normalizing it.
+    /// </summary>
+    string? Phone { get; set; }
 }
 
 /// <summary>An account that has an email address: needed for codes by email and for finding the account of an external login by its verified email.</summary>
 public interface IEmailAuthAccount : IAuthAccount
 {
-    /// <summary>The account's email address.</summary>
-    string? Email { get; }
+    /// <summary>
+    /// The account's email address. The package writes it when an account registers or changes its email, after
+    /// checking and normalizing it.
+    /// </summary>
+    string? Email { get; set; }
 }
 
 /// <summary>

@@ -1,0 +1,170 @@
+using ShiftSoftware.ShiftIdentity.Auth.Challenges;
+using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
+using ShiftSoftware.ShiftIdentity.Auth.Passwords;
+using ShiftSoftware.ShiftIdentity.Auth.Sessions;
+
+namespace ShiftSoftware.ShiftIdentity.Auth.Contracts;
+
+/// <summary>
+/// Why a request was refused, as a fixed name a program reads instead of the message text. The endpoints write the
+/// name (<c>InvalidCredentials</c>) into the answer; the names are the contract, and a name is never reused for
+/// another meaning. New codes are added at the end.
+/// </summary>
+public enum AuthResultCode
+{
+    /// <summary>The request is missing a value or has one in the wrong shape.</summary>
+    InvalidRequest = 1,
+
+    /// <summary>The identifier or the password is wrong. The two are one answer, so a sign-in never says which exists.</summary>
+    InvalidCredentials = 2,
+
+    /// <summary>The account may not sign in (blocked or deleted).</summary>
+    SignInNotAllowed = 3,
+
+    /// <summary>Too many attempts for the identifier, the address or the account; try again later.</summary>
+    TooManyAttempts = 4,
+
+    /// <summary>The account changed while the request ran; sending it again may work.</summary>
+    Conflict = 5,
+
+    PasswordTooShort = 6,
+
+    PasswordTooLong = 7,
+
+    /// <summary>The password has characters that are not allowed.</summary>
+    PasswordInvalidText = 8,
+
+    /// <summary>The password is a known or blocked one.</summary>
+    PasswordBlocked = 9,
+
+    /// <summary>The new password is the current one.</summary>
+    PasswordSameAsCurrent = 10,
+
+    /// <summary>The code is wrong; the attempt was counted.</summary>
+    CodeWrong = 11,
+
+    /// <summary>No unused code was sent for this purpose: ask for one.</summary>
+    CodeNotSent = 12,
+
+    /// <summary>The code's time has passed: ask for a new one.</summary>
+    CodeExpired = 13,
+
+    /// <summary>The code has had all its attempts: ask for a new one.</summary>
+    CodeTooManyAttempts = 14,
+
+    /// <summary>A code was sent a moment ago; a new one can be asked for after the wait.</summary>
+    ResendTooSoon = 15,
+
+    /// <summary>The phone, the email or the address has had all the codes its window allows.</summary>
+    TooManySends = 16,
+
+    /// <summary>The code could not be sent; asking again may work.</summary>
+    SendFailed = 17,
+
+    /// <summary>The refresh token belongs to no session: sign in again.</summary>
+    SessionUnknown = 18,
+
+    /// <summary>The session has ended: sign in again.</summary>
+    SessionEnded = 19,
+
+    /// <summary>The host held the refresh: no new tokens now, the session goes on.</summary>
+    SessionHeld = 20,
+
+    /// <summary>The email, phone or username is not valid.</summary>
+    IdentifierInvalid = 21,
+
+    /// <summary>Another account has this email, phone or username.</summary>
+    IdentifierInUse = 22,
+
+    /// <summary>What the request names does not exist.</summary>
+    NotFound = 23,
+
+    /// <summary>A store the request needs could not be read or written; nothing changed.</summary>
+    Unavailable = 24,
+}
+
+/// <summary>The code for each refusal the package's services answer; null for an answer that is not a refusal.</summary>
+public static class AuthResultCodes
+{
+    public static AuthResultCode? Of(AuthPasswordSignInStatus status) => status switch
+    {
+        AuthPasswordSignInStatus.Found => null,
+        AuthPasswordSignInStatus.NotFound => AuthResultCode.InvalidCredentials,
+        AuthPasswordSignInStatus.Throttled => AuthResultCode.TooManyAttempts,
+        _ => throw Unknown(status),
+    };
+
+    public static AuthResultCode? Of(AuthPasswordAdmission admission) => admission switch
+    {
+        AuthPasswordAdmission.Proven => null,
+        AuthPasswordAdmission.Stale => AuthResultCode.Conflict,
+        AuthPasswordAdmission.CannotSignIn => AuthResultCode.SignInNotAllowed,
+        AuthPasswordAdmission.Exhausted => AuthResultCode.TooManyAttempts,
+        AuthPasswordAdmission.WrongPassword => AuthResultCode.InvalidCredentials,
+        _ => throw Unknown(admission),
+    };
+
+    public static AuthResultCode Of(AuthPasswordFailure failure) => failure switch
+    {
+        AuthPasswordFailure.TooShort => AuthResultCode.PasswordTooShort,
+        AuthPasswordFailure.TooLong => AuthResultCode.PasswordTooLong,
+        AuthPasswordFailure.InvalidText => AuthResultCode.PasswordInvalidText,
+        AuthPasswordFailure.Blocked => AuthResultCode.PasswordBlocked,
+        AuthPasswordFailure.SameAsCurrent => AuthResultCode.PasswordSameAsCurrent,
+        _ => throw Unknown(failure),
+    };
+
+    public static AuthResultCode? Of(PhoneCodeSendStatus status) => status switch
+    {
+        PhoneCodeSendStatus.Sent => null,
+        PhoneCodeSendStatus.ResendTooSoon => AuthResultCode.ResendTooSoon,
+        PhoneCodeSendStatus.TooManySends => AuthResultCode.TooManySends,
+        PhoneCodeSendStatus.SendFailed => AuthResultCode.SendFailed,
+        _ => throw Unknown(status),
+    };
+
+    public static AuthResultCode? Of(PhoneCodeCheckStatus status) => status switch
+    {
+        PhoneCodeCheckStatus.Accepted => null,
+        PhoneCodeCheckStatus.Wrong => AuthResultCode.CodeWrong,
+        PhoneCodeCheckStatus.NoCode => AuthResultCode.CodeNotSent,
+        PhoneCodeCheckStatus.Expired => AuthResultCode.CodeExpired,
+        PhoneCodeCheckStatus.TooManyAttempts => AuthResultCode.CodeTooManyAttempts,
+        _ => throw Unknown(status),
+    };
+
+    public static AuthResultCode? Of(AuthSignInStatus status) => status switch
+    {
+        AuthSignInStatus.SignedIn => null,
+        AuthSignInStatus.AccountUnavailable => AuthResultCode.SignInNotAllowed,
+        _ => throw Unknown(status),
+    };
+
+    public static AuthResultCode? Of(AuthRefreshStatus status) => status switch
+    {
+        AuthRefreshStatus.Refreshed => null,
+        AuthRefreshStatus.UnknownToken => AuthResultCode.SessionUnknown,
+        AuthRefreshStatus.Ended => AuthResultCode.SessionEnded,
+        AuthRefreshStatus.Held => AuthResultCode.SessionHeld,
+        _ => throw Unknown(status),
+    };
+
+    public static AuthResultCode? Of(AuthSignOutOthersStatus status) => status switch
+    {
+        AuthSignOutOthersStatus.SignedOutOthers => null,
+        AuthSignOutOthersStatus.UnknownSession => AuthResultCode.NotFound,
+        AuthSignOutOthersStatus.Ended => AuthResultCode.SessionEnded,
+        _ => throw Unknown(status),
+    };
+
+    public static AuthResultCode? Of(AuthIdentifierSetResult result) => result switch
+    {
+        AuthIdentifierSetResult.Set => null,
+        AuthIdentifierSetResult.Invalid => AuthResultCode.IdentifierInvalid,
+        AuthIdentifierSetResult.InUse => AuthResultCode.IdentifierInUse,
+        _ => throw Unknown(result),
+    };
+
+    private static ArgumentOutOfRangeException Unknown<T>(T value) where T : struct, Enum =>
+        new(nameof(value), value, $"No result code for {typeof(T).Name}.{value}.");
+}
