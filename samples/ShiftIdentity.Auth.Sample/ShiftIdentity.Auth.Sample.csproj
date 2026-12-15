@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- A host that takes the ready-made auth endpoints: its own Customer account with extra columns, on the local
+       SQL Server Express instance. Each stage of the endpoints package lands here, with its customizations. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>ShiftIdentity.Auth.Sample</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.0" />
+    <PackageReference Include="Scalar.AspNetCore" Version="2.18.0" />
+    <ProjectReference Include="..\..\ShiftIdentity.Auth.AspNetCore\ShiftIdentity.Auth.AspNetCore.csproj" />
+  </ItemGroup>
+</Project>

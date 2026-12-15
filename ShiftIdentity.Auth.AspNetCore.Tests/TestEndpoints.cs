@@ -1,0 +1,103 @@
+using ShiftSoftware.ShiftEntity.Model.Validation;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
+using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using System.ComponentModel.DataAnnotations;
+
+namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Tests;
+
+// Endpoints shaped like the package's: a class per endpoint over its own request and response, registered through the
+// same internal call the package's groups use, so the mapping, the answers and the replacement are tested before the
+// first real endpoint lands.
+
+public record EchoRequest : IShiftEntityValidatable
+{
+    [Required]
+    [MaxLength(20)]
+    public string Text { get; init; } = "";
+}
+
+public sealed record LongerEchoRequest : EchoRequest
+{
+    public string Suffix { get; init; } = "";
+}
+
+public record EchoResponse
+{
+    public string Text { get; set; } = "";
+}
+
+public class EchoEndpoint<TRequest> : AuthEndpoint<TRequest, EchoResponse>
+    where TRequest : EchoRequest
+{
+    public override Task<AuthEndpointResult<EchoResponse>> HandleAsync(TRequest request, AuthEndpointContext context)
+    {
+        return Task.FromResult(AuthEndpointResult<EchoResponse>.Ok(new() { Text = request.Text }));
+    }
+}
+
+/// <summary>A host's override: calls the base, then changes the answer.</summary>
+public sealed class LoudEcho : EchoEndpoint<EchoRequest>
+{
+    public override async Task<AuthEndpointResult<EchoResponse>> HandleAsync(EchoRequest request, AuthEndpointContext context)
+    {
+        var result = await base.HandleAsync(request, context);
+
+        result.Body.Entity!.Text = result.Body.Entity.Text.ToUpperInvariant();
+
+        return result;
+    }
+}
+
+/// <summary>A host's endpoint over its own request type: the same generic endpoint, closed with a derived request.</summary>
+public sealed class LongerEcho : EchoEndpoint<LongerEchoRequest>
+{
+    public override async Task<AuthEndpointResult<EchoResponse>> HandleAsync(LongerEchoRequest request, AuthEndpointContext context)
+    {
+        var result = await base.HandleAsync(request, context);
+
+        result.Body.Entity!.Text += request.Suffix;
+
+        return result;
+    }
+}
+
+public sealed class UnrelatedEndpoint : AuthEndpoint<AuthNoRequest, string>
+{
+    public override Task<AuthEndpointResult<string>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
+    {
+        return Task.FromResult(AuthEndpointResult<string>.Ok("unrelated"));
+    }
+}
+
+/// <summary>Refuses by throwing, as an override does.</summary>
+public sealed class RefusingEndpoint : AuthEndpoint<AuthNoRequest, string>
+{
+    public override Task<AuthEndpointResult<string>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
+    {
+        throw AuthFailure.Exception(403, AuthResultCode.SignInNotAllowed, "This account cannot sign in.");
+    }
+}
+
+/// <summary>Refuses by answering.</summary>
+public sealed class SlowDownEndpoint : AuthEndpoint<AuthNoRequest, string>
+{
+    public override Task<AuthEndpointResult<string>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
+    {
+        return Task.FromResult(AuthEndpointResult<string>.Failed(429, AuthResultCode.TooManyAttempts, "Too many attempts."));
+    }
+}
+
+/// <summary>Takes the account store from its constructor, as the account endpoints will.</summary>
+public sealed class StoreEndpoint(ShiftSoftware.ShiftIdentity.Auth.Accounts.IAuthAccountStore<Customer> store) : AuthEndpoint<AuthNoRequest, string>
+{
+    public override Task<AuthEndpointResult<string>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
+    {
+        return Task.FromResult(AuthEndpointResult<string>.Ok(store.GetType().Name));
+    }
+}
+
+/// <summary>Needs a map from the host's mapper, as an endpoint with extended types does.</summary>
+public sealed class MappingEndpoint : EchoEndpoint<EchoRequest>
+{
+    internal override IEnumerable<(Type Source, Type Destination)> RequiredMaps => [(typeof(EchoRequest), typeof(Customer))];
+}

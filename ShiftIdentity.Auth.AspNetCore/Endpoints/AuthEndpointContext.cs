@@ -1,0 +1,25 @@
+using Microsoft.AspNetCore.Http;
+using System.Security.Claims;
+
+namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
+
+/// <summary>The request an endpoint is handling.</summary>
+public sealed class AuthEndpointContext
+{
+    internal AuthEndpointContext(HttpContext httpContext)
+    {
+        HttpContext = httpContext;
+    }
+
+    /// <summary>The request.</summary>
+    public HttpContext HttpContext { get; }
+
+    /// <summary>The signed-in caller; an anonymous principal on the sign-in endpoints.</summary>
+    public ClaimsPrincipal User => HttpContext.User;
+
+    /// <summary>The request's services.</summary>
+    public IServiceProvider Services => HttpContext.RequestServices;
+
+    /// <summary>Cancelled when the client goes away.</summary>
+    public CancellationToken CancellationToken => HttpContext.RequestAborted;
+}

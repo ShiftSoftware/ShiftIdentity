@@ -1,0 +1,124 @@
+namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
+
+/// <summary>One ready-made endpoint: its name, its group, its method and default route, and the class that handles it.</summary>
+internal sealed class AuthEndpointDescriptor
+{
+    public AuthEndpointDescriptor(string name, string group, string method, string route, Type endpointType)
+    {
+        Name = name;
+        Group = group;
+        Method = method;
+        DefaultRoute = route;
+        EndpointType = endpointType;
+    }
+
+    /// <summary>The name a host uses for the endpoint's route and configuration.</summary>
+    public string Name { get; }
+
+    /// <summary>The group a host turns on or off.</summary>
+    public string Group { get; }
+
+    /// <summary>The HTTP method.</summary>
+    public string Method { get; }
+
+    /// <summary>The route under the prefix, unless the host sets its own.</summary>
+    public string DefaultRoute { get; }
+
+    /// <summary>The class that handles it: the package's, or the host's replacement.</summary>
+    public Type EndpointType { get; set; }
+
+    /// <summary>The request and response types, read from the class's <see cref="AuthEndpoint{TRequest, TResponse}"/> base.</summary>
+    public (Type Request, Type Response) Shape => ShapeOf(EndpointType)
+        ?? throw new InvalidOperationException($"{EndpointType.Name} does not derive from AuthEndpoint<TRequest, TResponse>.");
+
+    public static (Type Request, Type Response)? ShapeOf(Type type)
+    {
+        for (var walk = type; walk is not null; walk = walk.BaseType)
+        {
+            if (walk.IsGenericType && walk.GetGenericTypeDefinition() == typeof(AuthEndpoint<,>))
+            {
+                var arguments = walk.GetGenericArguments();
+
+                return (arguments[0], arguments[1]);
+            }
+        }
+
+        return null;
+    }
+}
+
+/// <summary>The endpoints a registration holds, in the order they are mapped.</summary>
+internal sealed class AuthEndpointRegistry
+{
+    private readonly List<AuthEndpointDescriptor> endpoints = [];
+
+    public IReadOnlyList<AuthEndpointDescriptor> Endpoints => endpoints;
+
+    public void Add(AuthEndpointDescriptor endpoint)
+    {
+        if (endpoints.Any(x => string.Equals(x.Name, endpoint.Name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"An auth endpoint named '{endpoint.Name}' is already registered.");
+
+        RequireEndpointClass(endpoint.EndpointType);
+
+        endpoints.Add(endpoint);
+    }
+
+    public bool HasName(string name)
+    {
+        return endpoints.Any(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public bool HasGroup(string group)
+    {
+        return endpoints.Any(x => string.Equals(x.Group, group, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Hands the endpoint that <paramref name="current"/> handles to <paramref name="replacement"/>. The replacement
+    /// derives from it, or closes the same generic endpoint class with the host's own request and response types.
+    /// </summary>
+    public void Replace(Type current, Type replacement)
+    {
+        var endpoint = endpoints.SingleOrDefault(x => x.EndpointType == current)
+            ?? throw new InvalidOperationException(
+                $"{current.Name} is not one of the registered auth endpoints, or it was already replaced.");
+
+        RequireEndpointClass(replacement);
+
+        if (!Replaces(current, replacement))
+            throw new InvalidOperationException(
+                $"{replacement.Name} cannot replace {current.Name}: it must derive from {current.Name}, " +
+                $"or from the same generic endpoint class with other type arguments.");
+
+        endpoint.EndpointType = replacement;
+    }
+
+    private static bool Replaces(Type current, Type replacement)
+    {
+        if (current.IsAssignableFrom(replacement))
+            return true;
+
+        if (!current.IsGenericType)
+            return false;
+
+        var definition = current.GetGenericTypeDefinition();
+
+        for (var walk = replacement; walk is not null; walk = walk.BaseType)
+        {
+            if (walk.IsGenericType && walk.GetGenericTypeDefinition() == definition)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static void RequireEndpointClass(Type type)
+    {
+        if (type.IsAbstract || type.IsInterface || type.ContainsGenericParameters)
+            throw new InvalidOperationException($"{type.Name} is not a class the endpoints can create.");
+
+        if (AuthEndpointDescriptor.ShapeOf(type) is null)
+            throw new InvalidOperationException($"{type.Name} does not derive from AuthEndpoint<TRequest, TResponse>.");
+    }
+}

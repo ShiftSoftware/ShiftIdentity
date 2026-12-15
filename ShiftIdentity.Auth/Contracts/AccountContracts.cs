@@ -1,14 +1,16 @@
 using System.ComponentModel.DataAnnotations;
+using ShiftSoftware.ShiftEntity.Model.Validation;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Contracts;
 
 // The requests and responses of the account endpoints: register, sign in, refresh, log out and the signed-in account.
 // They are open records: a host adds its own fields in a derived record, and the endpoints bind and answer with it.
-// The package reads and writes only the members declared here.
+// The package reads and writes only the members declared here. Every request is IShiftEntityValidatable, so ShiftEntity's
+// minimal API validation checks its DataAnnotations and answers a failure the way it answers a DTO's.
 
 /// <summary>Creates an account. A host derives from it to add its own fields.</summary>
-public record RegisterRequest
+public record RegisterRequest : IShiftEntityValidatable
 {
     /// <summary>The account's phone number; the host's rules say whether it is required.</summary>
     [MaxLength(32)]
@@ -33,7 +35,7 @@ public record RegisterRequest
 }
 
 /// <summary>Signs in with an identifier (a username, an email or a phone, as the host accepts) and a password.</summary>
-public record SignInRequest
+public record SignInRequest : IShiftEntityValidatable
 {
     [Required]
     [MaxLength(256)]
@@ -49,7 +51,7 @@ public record SignInRequest
 }
 
 /// <summary>Gets new tokens for a session.</summary>
-public record RefreshRequest
+public record RefreshRequest : IShiftEntityValidatable
 {
     [Required]
     [MaxLength(4096)]
@@ -57,7 +59,7 @@ public record RefreshRequest
 }
 
 /// <summary>Ends the session this refresh token belongs to.</summary>
-public record LogOutRequest
+public record LogOutRequest : IShiftEntityValidatable
 {
     [Required]
     [MaxLength(4096)]
