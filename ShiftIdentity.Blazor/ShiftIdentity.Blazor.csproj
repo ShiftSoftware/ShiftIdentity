@@ -23,6 +23,8 @@
 		<PackageReference Include="Microsoft.AspNetCore.Components.Authorization" Version="11.0.0" />
 		<PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />
 		<PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
+		<!-- The patched version (GHSA-jhxf-6qff-p2jg). Microsoft.IdentityModel.Tokens still asks for 10.0.2. Remove this once it asks for 10.0.16 or later. -->
+		<PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
 	</ItemGroup>
 
 	<ItemGroup>
