@@ -39,8 +39,10 @@ public static class IMvcBuilderExtensions
     /// List the next or the previous key besides the current one while keys rotate. The checks are
     /// <c>AuthTokenValidation.CreateParameters</c>'s (RS256, issuer, lifetime with no skew on expiry and five minutes
     /// on <c>nbf</c>, no audience); a token that expired gets the <c>IS-TOKEN-EXPIRED: true</c> response header.
+    /// Without an issuer this call does not throw, so design-time tools (<c>dotnet ef</c>) can build the host, but the
+    /// host stops when it starts. The identity authority checks its own settings when it is registered.
     /// </remarks>
-    /// <exception cref="InvalidOperationException">No public key, no issuer, or a key that is not a Base64 PKCS#1 RSA public key.</exception>
+    /// <exception cref="InvalidOperationException">No public key, or a key that is not a Base64 PKCS#1 RSA public key.</exception>
     public static IMvcBuilder AddShiftIdentity(this IMvcBuilder builder, string tokenIssuer, Action<ShiftIdentityBearerOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);

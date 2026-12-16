@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Validation;
@@ -32,6 +33,8 @@ public sealed class AuthTokenValidationOptions
 /// <summary>Builds the token checks every scheme and validator of the package shares.</summary>
 public static class AuthTokenValidation
 {
+    private const string MissingIssuer = "Token validation needs the issuer the tokens name.";
+
     /// <summary>
     /// The validation parameters for <paramref name="options"/>: RS256 only, signature, issuer and lifetime always
     /// checked, audience checked when one is set. Expiry is checked with no clock skew; <c>nbf</c> may be up to
@@ -48,8 +51,41 @@ public static class AuthTokenValidation
         ArgumentNullException.ThrowIfNull(options);
 
         if (string.IsNullOrWhiteSpace(options.Issuer))
-            throw new InvalidOperationException("Token validation needs the issuer the tokens name.");
+            throw new InvalidOperationException(MissingIssuer);
 
+        return Build(options);
+    }
+
+    /// <summary>
+    /// <see cref="CreateParameters"/> for a registration, where a missing issuer must not throw: design-time tools
+    /// (<c>dotnet ef</c>) run the host's registrations with settings files that may leave the issuer out. The host then
+    /// stops when it starts, with the same message, and the parameters returned refuse every token, so a host that is
+    /// never started that way accepts none either. The keys are checked now, as <see cref="CreateParameters"/> does.
+    /// </summary>
+    /// <param name="services">The host's services, which get the check at its start.</param>
+    /// <param name="scheme">The scheme the parameters are for.</param>
+    /// <param name="options">The issuer, keys and audience to accept.</param>
+    internal static TokenValidationParameters CreateAtRegistration(IServiceCollection services, string scheme,
+        AuthTokenValidationOptions options)
+    {
+        if (!string.IsNullOrWhiteSpace(options.Issuer))
+            return CreateParameters(options);
+
+        var parameters = Build(options);
+
+        parameters.ValidIssuer = null;
+        parameters.IssuerValidator = (issuer, _, _) =>
+            throw new SecurityTokenInvalidIssuerException(MissingIssuer) { InvalidIssuer = issuer };
+
+        services.AddOptions<AuthTokenValidationOptions>(scheme)
+            .Validate(_ => false, MissingIssuer)
+            .ValidateOnStart();
+
+        return parameters;
+    }
+
+    private static TokenValidationParameters Build(AuthTokenValidationOptions options)
+    {
         if (options.PublicKeysBase64.Count == 0)
             throw new InvalidOperationException("Token validation needs at least one public key.");
 
@@ -83,7 +119,7 @@ public static class AuthTokenValidation
         return new TokenValidationParameters
         {
             ValidateIssuer = true,
-            ValidIssuer = options.Issuer.Trim(),
+            ValidIssuer = options.Issuer?.Trim(),
             ValidateAudience = options.Audience is not null,
             ValidAudience = options.Audience,
             ValidateIssuerSigningKey = true,
