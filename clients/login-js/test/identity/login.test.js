@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHANGE, PASSWORD, PLAIN, liveClient } from './helpers.js';
+import { CHANGE, IDENTITY_URL, PASSWORD, PLAIN, liveClient } from './helpers.js';
 
 test('a wrong password and an unknown user are both invalidProof', async () => {
   const { auth } = liveClient();
@@ -24,6 +24,19 @@ test('the right password signs in and stores the session', async () => {
   const stored = JSON.parse(storage.getItem('loginjs.session'));
   assert.ok(stored.accessToken);
   assert.ok(stored.accessExpiresAt > Date.now());
+});
+
+test('signOut works on a server without the logout address', async () => {
+  const statuses = [];
+  const { auth } = liveClient({ fetch: async (url, init) => {
+    const response = await fetch(url, { ...init, headers: { ...init.headers, Origin: IDENTITY_URL } });
+    statuses.push([new URL(url).pathname, response.status]);
+    return response;
+  } });
+  await auth.signIn({ username: PLAIN, password: PASSWORD });
+  await auth.signOut();
+  assert.deepEqual(statuses.at(-1), ['/api/identity/v2/logout', 404]);
+  assert.equal(auth.getUser(), null);
 });
 
 test('signOut clears the session', async () => {

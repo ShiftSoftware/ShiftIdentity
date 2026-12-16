@@ -1,7 +1,8 @@
 # Login JS
 
 Sign-in for ShiftIdentity from any JavaScript app: read the signed-in user, sign in (headless or through Identity's
-login page), sign out, listen for user changes, get a fresh access token, and call APIs with it (`auth.fetch`). It ships on npm as
+login page), sign out, listen for user changes, get a fresh access token, and call APIs with it (`auth.fetch`). It comes
+in two parts: the core, which has no UI and needs no browser, and the auth pages, built on the core. It ships on npm as
 `@shift-software/login-js` (0.2.0 and earlier as `shift-login-js`), and jsDelivr serves it from there. The API is
 documented in `docs/index.html`; open it in a browser.
 
@@ -36,6 +37,23 @@ To try a local build in an app, run `npm run cdn` here. It serves this folder at
 </script>
 ```
 
+## Renewal
+
+The access token is renewed when `getToken` finds it expired or about to, a minute before it expires
+(`refresh: { beforeExpiry: false }` turns that off), and, when you ask for it, on an interval
+(`refresh: { everySeconds: 50 }`). The timers run only while the page is visible: Identity counts each renewal as the
+user being active. Tabs of one app take turns with a Web Lock; apps on other subdomains that share the refresh cookie
+are handled by reading the cookie again right before and after each refresh. A refresh whose answer is lost is sent again
+at once, inside the ten seconds in which a server that rotates refresh tokens repeats its answer.
+
+`signOut` clears the session here and then ends it on the server, best effort, with a three second limit.
+
+## Without a browser
+
+The core uses no DOM, `location` or `localStorage` when you pass `storage` (its functions may return promises),
+`crypto`, `visibility` and, for Identity's page, `navigate`. `examples/expo` is an Expo app with its own sign-in UI;
+its README says how to run it. With asynchronous storage, wait for `auth.ready` before the first `getUser()`.
+
 ## Auth pages
 
 `@shift-software/login-js/auth-pages` runs ShiftIdentity's auth pages (sign-in with every step it can ask for, app consent,
@@ -50,8 +68,12 @@ restyle it with CSS or use its own markup. The script finds the page's parts by 
 </script>
 ```
 
-It reads the host's `identity-auth.json` (title, logo, colour, fonts, languages) and takes the Identity API from the
+It reads the host's `identity-auth.json` (the branding below, fonts and languages) and takes the Identity API from the
 host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin.
+
+Branding, in that file or in an app's `config`: `organization` (the name beside the logo), `logo`, `icon` (the browser
+tab's icon), `title` (the tab's title), `primaryColor` and `footnote`. Without `organization`, `title` is shown beside
+the logo, as before.
 
 An app (React, Blazor or any other) mounts the same pages into an element of its own by passing its client:
 
@@ -59,14 +81,15 @@ An app (React, Blazor or any other) mounts the same pages into an element of its
 const unmount = await mountAuthPages({
   root: document.getElementById('sign-in'),
   client: auth,
-  config: { title: 'My app' },
+  config: { organization: 'My company', logo: '/logo.svg', icon: '/favicon.svg' },
   returnUrl: '/orders',
   onSignedIn: (returnUrl) => { unmount(); router.navigate(returnUrl); }
 });
 ```
 
 When `root` has no page parts, the default markup and its styles are drawn inside it, scoped to `.login-js-auth`. In an
-app the pages keep the language, title and history of the document as they are; `screen` opens `login` (the default),
+app the pages keep the language, title and history of the document as they are, and `unmount()` puts the app's tab icon
+back if `icon` replaced it; `screen` opens `login` (the default),
 `device`, `requestReset` or `requestVerification`, and `config` is an object or the address of a JSON file. Without
 `onSignedIn` a sign-in goes to `returnUrl`. `unmount()` removes what was drawn and every listener. Microsoft and Google
 go through Identity's login page, which returns to the app's `RedirectUri/Auth/Token` with a code; mount the pages there
@@ -105,13 +128,15 @@ One file per job:
 | `src/fetch.ts` | `auth.fetch`: a request with a fresh access token, renewed and sent again once when the API answers `401`. |
 | `src/token-dto-store.ts` | `tokenDtoStore`: keeps the session where ShiftIdentity's Blazor apps read it. |
 | `src/redirect.ts` | `signInWithPage` and `handleRedirect` (Identity's AuthCode page and the code exchange). |
-| `src/refresh.ts` | `getToken`: one refresh at a time, back-off, sign-out on refusal. |
-| `src/logout.ts` | `signOut`. |
+| `src/refresh.ts` | `getToken`: one refresh at a time, also between tabs, the second try for a lost answer, back-off, sign-out on refusal. |
+| `src/auto-refresh.ts` | The timers: before expiry and on an interval, only while visible. |
+| `src/logout.ts` | `signOut`, here and on the server. |
 | `src/user.ts` | The user from the session, and `onUserChange`. |
 | `src/session-store.ts` | The session in `localStorage`, and changes from other tabs. |
+| `src/async-session-store.ts` | The session in memory, loaded from and saved to asynchronous storage. |
 | `src/protocol.ts` | Enum names from their numbers, refusals and the token shape. |
 | `src/http.ts` | `fetch` with a timeout; failures become status 0. Answers are read in camelCase whatever casing the host sends. |
-| `src/lib/` | General helpers: key casing by System.Text.Json's rule (`casing.ts`), PKCE verifiers and challenges (`pkce.ts`), a JWT's payload (`jwt.ts`) and reading a cookie (`cookie.ts`). |
+| `src/lib/` | General helpers: key casing by System.Text.Json's rule (`casing.ts`), PKCE verifiers and challenges (`pkce.ts`), a JWT's payload (`jwt.ts`), base64url (`base64url.ts`), reading a cookie (`cookie.ts`), the lock between tabs (`lock.ts`) and everything else that touches the browser (`browser.ts`). |
 | `src/generated/` | The server's types, enums and routes (see above). |
 | `src/types.ts`, `src/context.ts` | The public types, and the state a client's parts share. |
 | `src/auth-pages/` | `mountAuthPages`: the flows (`index.ts`), screens, notices and fields (`ui.ts`), config, languages and fonts (`settings.ts`), the default markup and styles (`markup.ts`, `styles.ts`), and the translations. |
@@ -123,17 +148,27 @@ One file per job:
 | `npm test` | `npm run test:unit`. |
 | `npm run test:unit` | Type check, then unit tests with a fake server. Node 22.18 or later runs the `.ts` sources directly. |
 | `npm run test:identity` | ShiftIdentity.DevHost from this repository, started on a throwaway database and stopped afterwards. |
-| `npm run test:browser` | The same host from real Edge, through the playground on `http://localhost:5300`, which passes Identity's paths on to the host. Builds first. |
+| `npm run test:browser` | The same host from real Edge, through the playground, which passes Identity's paths on to the host, and every state of the auth pages playground. Builds first. |
 
-Both run `../../eng/Start-DevHost.ps1` (the .NET 11 SDK and SQL Server Express or Docker, as for the SQL tests) and sign
+The last two run `../../eng/Start-DevHost.ps1` (the .NET 11 SDK and SQL Server Express or Docker, as for the SQL tests) and sign
 in as its seeded accounts: `dev-plain`, `dev-mfa` (its current code comes from `/dev/info`) and `dev-change`. The app is the
 host's `test-client`, which returns to `https://client.invalid/callback`; the browser test sends that address back to
 the playground. Set `LOGINJS_IDENTITY_URL` to run them against a DevHost that is already running.
 
+The DevHost does not rotate refresh tokens, so rotation, its grace time and the logout address are tested against a fake
+server (`test/unit/rotating-identity.js`).
+
 The server's own rules (lockout, policies, concurrency) are tested in C# by ShiftIdentity.Tests.LongRunning; these
 tests check only that Login JS talks to a real server correctly.
 
-`npm run dev` serves the playground on `http://localhost:5300` to try each call by hand. With `LOGINJS_IDENTITY_URL` set
+`npm run dev` serves two playgrounds on `http://localhost:5300`.
+
+`/pages` shows the auth pages and needs no Identity server. The floating button opens a list of every page and state
+(loading, errors, MFA, password change, device sign-in, expired links and so on), the language, the direction and the
+branding; the arrows step through the states. Its answers come from `test/fixtures/wire.json`, and the pages go on from
+any state by hand. The states are in `playground/states.js`.
+
+`/` tries each call by hand. With `LOGINJS_IDENTITY_URL` set
 it passes every other path to that Identity, so open it with `?identity=http://localhost:5300`. `/auth-pages` mounts the
 auth pages into an app's element.
 
@@ -155,7 +190,9 @@ jsDelivr needs no setup: every npm version is at `https://cdn.jsdelivr.net/npm/@
 
 - The page flow needs a ShiftIdentity host with the v2 app-code addresses (`v2/app-code` and `v2/app-code/token`).
   An older host answers `404`, and the page flow is refused.
-- There is no sign-out route, so `signOut()` clears this device only.
+- The server ends a session on sign-out only when it rotates refresh tokens (`RotateRefreshTokens`). Otherwise the
+  logout address answers `404`, `signOut()` clears this device only, and the refresh token works until it expires.
+- With rotation on, a refresh whose answer is lost and cannot be asked for again within ten seconds ends the session.
 - Microsoft and Google sign-in work through the page flow only.
 
 ## Security

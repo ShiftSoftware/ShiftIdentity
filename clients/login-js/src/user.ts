@@ -6,7 +6,7 @@ import type { Session, User } from './types.ts';
 const ACCESS_TREE_CLAIM = 'ShiftSoftware/TypeAuth/Claims/AccessTree';
 
 export function userFromSession(session: Session | null): User | null {
-  if (!session) return null;
+  if (!session?.accessToken) return null;
   const data = camelKeys(session.userData) as Partial<TokenUserDataDTO> | null;
   const id: unknown = data?.id;
   const companyType: unknown = data?.companyType;
