@@ -245,14 +245,14 @@ internal static partial class AccountSecurityService
     private static async Task<AuthOutcome> LogOutSessionAsync(IdentityAdmissionServices services, SignedInContext credential,
         CancellationToken ct)
     {
-        var session = await services.Sessions.FindByRefreshTokenAsync(credential.TokenID!, ct);
+        var session = await services.Sessions.FindAsync(credential.Proof.UserID, credential.SessionID!.Value, ct);
 
-        if (session is null || session.ID != credential.SessionID || session.AccountID != credential.Proof.UserID)
+        if (session is null)
             return new DevicesSignedOut(0);
 
         return await services.Store.AdmitAsync<AuthOutcome>(session.AccountID, null, services.Client, async unit =>
         {
-            var ended = await services.Sessions.SignOutAsync(credential.TokenID!, ct);
+            var ended = await services.Sessions.SignOutAsync(session.AccountID, session.ID, credential.TokenID!, ct);
 
             if (ended)
                 unit.Audit("SignedOut", services.Clock.GetUtcNow());

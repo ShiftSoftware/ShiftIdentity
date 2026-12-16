@@ -114,7 +114,7 @@ internal sealed class AdmissionTokenCodec(IdentityAdmissionOptions options, Time
             now,
             refreshExpiresAt,
             new SigningCredentials(new SymmetricSecurityKey(options.RefreshKey), SecurityAlgorithms.HmacSha512),
-            tokens.RefreshToken);
+            tokens.RefreshTokenID);
 
         return new TokenDTO
         {

@@ -140,8 +140,8 @@ internal sealed record IdentityAdmissionOptions(
     // Public keys (Base64 PKCS#1) whose access tokens stay accepted besides AccessPrivateKey's, during a key rotation.
     IReadOnlyList<string>? AcceptedAccessPublicKeys = null,
     // Off: signed refresh tokens without a session, as before sessions, and no rows. On: every sign-in is a session row,
-    // its refresh token names it, and each refresh answers with a new one; the replaced one used after the reuse window
-    // ends the device.
+    // its refresh token names it, and each refresh answers with a new one. The replaced one works inside the reuse window,
+    // and once after it while the new one has not been used (not on two refreshes in a row); any other use of an old one ends the device's session.
     bool RotateRefreshTokens = false,
     int RefreshReuseGraceSeconds = 10,
     int RefreshReissueGraceSeconds = 120);

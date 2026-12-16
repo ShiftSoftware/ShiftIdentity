@@ -24,12 +24,12 @@ public sealed partial class SessionTests
 
         Assert.Equal(AuthRefreshStatus.Refreshed, one.Status);
         Assert.Equal(AuthRefreshStatus.Refreshed, other.Status);
-        Assert.Equal(one.Tokens!.RefreshToken, other.Tokens!.RefreshToken);
+        Assert.Equal(IDOf(one.Tokens!.RefreshToken), IDOf(other.Tokens!.RefreshToken));
 
         var row = await Row(one.Session!.ID);
 
-        Assert.Equal(Hash(one.Tokens.RefreshToken), row.RefreshTokenHash);
-        Assert.Equal(Hash(first), row.PreviousRefreshTokenHash);
+        Assert.Equal(Hash(IDOf(one.Tokens.RefreshToken)), row.RefreshTokenHash);
+        Assert.Equal(Hash(IDOf(first)), row.PreviousRefreshTokenHash);
 
         // Whichever answer the device kept, it is the session's token.
         clock.Advance(TimeSpan.FromMinutes(1));
@@ -37,37 +37,22 @@ public sealed partial class SessionTests
         var next = await Refresh(one.Tokens.RefreshToken);
 
         Assert.Equal(AuthRefreshStatus.Refreshed, next.Status);
-        Assert.NotEqual(one.Tokens.RefreshToken, next.Tokens!.RefreshToken);
+        Assert.NotEqual(IDOf(one.Tokens.RefreshToken), IDOf(next.Tokens!.RefreshToken));
     }
 
     [Fact]
-    public async Task A_rotated_token_used_after_the_window_still_ends_the_session()
-    {
-        var first = (await SignIn()).Tokens!.RefreshToken;
-
-        await Refresh(first);
-
-        clock.Advance(TimeSpan.FromSeconds(11));
-
-        var reused = await Refresh(first);
-
-        Assert.Equal(AuthRefreshStatus.Ended, reused.Status);
-        Assert.Equal(SessionRevokeReason.RefreshTokenReused, reused.Reason);
-    }
-
-    [Fact]
-    public async Task Rotation_needs_a_refresh_token_key_of_at_least_32_bytes()
+    public async Task Sessions_need_a_refresh_token_key_of_at_least_32_bytes_with_rotation_or_without()
     {
         await using var db = NewDb();
 
         Assert.Throws<InvalidOperationException>(() => Sessions(db, Options(o => o.RefreshTokenKey = null)));
         Assert.Throws<InvalidOperationException>(() => Sessions(db, Options(o => o.RefreshTokenKey = new byte[31])));
 
-        Sessions(db, Options(o =>
+        Assert.Throws<InvalidOperationException>(() => Sessions(db, Options(o =>
         {
             o.RotateRefreshTokens = false;
             o.RefreshTokenKey = null;
-        }));
+        })));
     }
 
     [Fact]
@@ -139,7 +124,7 @@ public sealed partial class SessionTests
         var row = await Row(signedIn.Session!.ID);
 
         Assert.Equal(Now, row.LastSeenAt);
-        Assert.Equal(Hash(token), row.RefreshTokenHash);
+        Assert.Equal(Hash(IDOf(token)), row.RefreshTokenHash);
 
         var hostReason = SessionRevokeReason.HostReasons + 1;
         var ended = await RefreshWith(token, new() { Check = (_, _) => ValueTask.FromResult(AuthRefreshCheck.End(hostReason)) });
@@ -209,7 +194,7 @@ public sealed partial class SessionTests
 
         Assert.Equal(AuthRefreshStatus.Refreshed, first.Status);
         Assert.Equal(first.Session!.ID, again.Session!.ID);
-        Assert.Equal(first.Tokens!.RefreshToken, again.Tokens!.RefreshToken);
+        Assert.Equal(IDOf(first.Tokens!.RefreshToken), IDOf(again.Tokens!.RefreshToken));
         Assert.NotEqual(first.Session.ID, another.Session!.ID);
         Assert.Equal("web", (await Row(first.Session.ID)).Platform);
         Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes("sign-in-1")), (await Row(first.Session.ID)).AdoptionKey);
@@ -221,7 +206,7 @@ public sealed partial class SessionTests
         var rotated = await Refresh(first.Tokens.RefreshToken);
         var repeated = await Adopt(1, "sign-in-1");
 
-        Assert.Equal(rotated.Tokens!.RefreshToken, repeated.Tokens!.RefreshToken);
+        Assert.Equal(IDOf(rotated.Tokens!.RefreshToken), IDOf(repeated.Tokens!.RefreshToken));
 
         clock.Advance(TimeSpan.FromSeconds(11));
 
@@ -238,21 +223,13 @@ public sealed partial class SessionTests
         var adopted = await Adopt(1, "sign-in-1", options);
         var token = adopted.Tokens!.RefreshToken;
 
-        Assert.Equal(token, (await Refresh(token, options)).Tokens!.RefreshToken);
-        Assert.Equal(token, (await Adopt(1, "sign-in-1", options)).Tokens!.RefreshToken);
+        Assert.Equal(IDOf(token), IDOf((await Refresh(token, options)).Tokens!.RefreshToken));
+        Assert.Equal(IDOf(token), IDOf((await Adopt(1, "sign-in-1", options)).Tokens!.RefreshToken));
     }
 
     [Fact]
-    public async Task Adoption_needs_the_key_and_an_account_that_can_sign_in_and_does_not_reopen_an_ended_session()
+    public async Task Adoption_needs_an_account_that_can_sign_in_and_does_not_reopen_an_ended_session()
     {
-        var keyless = Options(o =>
-        {
-            o.RotateRefreshTokens = false;
-            o.RefreshTokenKey = null;
-        });
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Adopt(1, "sign-in-1", keyless));
-
         await Change(db => db.Accounts.Single(x => x.ID == 2).Blocked = true);
 
         var blocked = await Adopt(2, "sign-in-1");
@@ -321,6 +298,8 @@ public sealed partial class SessionTests
         var reused = await SignIn(device: Tablet, options: options);
 
         var rotated = await Refresh(reused.Tokens!.RefreshToken, options);
+
+        rotated = await Refresh(rotated.Tokens!.RefreshToken, options);
 
         clock.Advance(TimeSpan.FromSeconds(11));
 

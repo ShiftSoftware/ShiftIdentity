@@ -10,7 +10,7 @@ namespace ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 
 /// <summary>
 /// Staff sessions inside one admission, with rotation on. A sign-in makes the device's row, with what it proved; a refresh
-/// finds the row by the token ID inside its signed refresh token and runs the admission checks on what the row recorded,
+/// finds the row by the session its signed refresh token names and runs the admission checks on what the row recorded,
 /// as they run on a signed refresh token without a session. A session that ends is deleted. Everything runs in the
 /// admission's transaction, after its locks, and the answers keep their shape.
 /// </summary>
@@ -39,20 +39,20 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
     }
 
     /// <summary>
-    /// Refreshes the session the token ID belongs to (the <c>jti</c> of its signed refresh token), when the admission
-    /// checks still hold.
+    /// Refreshes the session a signed refresh token names (<c>sid</c>), when its token ID (<c>jti</c>) still refreshes and the
+    /// admission checks hold. An older token ID of the session ends it.
     /// </summary>
-    internal async Task<AuthOutcome> RefreshAsync(string tokenID, CancellationToken ct)
+    internal async Task<AuthOutcome> RefreshAsync(long sessionID, string tokenID, CancellationToken ct)
     {
-        var result = await services.Sessions.RefreshAsync(tokenID, Hooks(null), ct);
+        var result = await services.Sessions.RefreshAsync(unit.User.ID, sessionID, tokenID, Hooks(null), ct);
 
         return Answer(result);
     }
 
     /// <summary>
     /// Starts the session of a signed refresh token issued without one, the caller having checked it and recorded it as
-    /// used. The key is the token's digest: the same token again inside the reuse window (two tabs) lands on the same
-    /// session and gets the same token ID back.
+    /// used. The key is the token's digest: the same token again (two tabs, or the one retry of a lost answer) lands on the
+    /// same session and gets the same token ID back.
     /// </summary>
     internal async Task<AuthOutcome> AdoptAsync(SessionProof proof, string key, UsedRefreshToken used, CancellationToken ct)
     {

@@ -134,12 +134,32 @@ public sealed class SessionSqlTests : IAsyncLifetime
             var results = await Task.WhenAll(Task.Run(() => Refresh(token)), Task.Run(() => Refresh(token)));
 
             Assert.All(results, x => Assert.Equal(AuthRefreshStatus.Refreshed, x.Status));
-            Assert.Equal(results[0].Tokens!.RefreshToken, results[1].Tokens!.RefreshToken);
+            Assert.Equal(results[0].Tokens!.RefreshTokenID, results[1].Tokens!.RefreshTokenID);
             Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(results[1].Tokens!.RefreshToken)).Status);
         }
 
         // Each round signed the device in again, which ended the round before it; the last session is live.
         Assert.Single(await Rows(), x => x.RevokedAt is null);
+    }
+
+    [Fact]
+    public async Task Two_retries_of_a_lost_answer_at_once_get_the_same_token_and_a_later_one_ends_the_session()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var token = (await SignIn()).Tokens!.RefreshToken;
+            var lost = await Refresh(token);
+
+            clock.Advance(TimeSpan.FromHours(1));
+
+            var results = await Task.WhenAll(Task.Run(() => Refresh(token)), Task.Run(() => Refresh(token)));
+
+            Assert.All(results, x => Assert.Equal(lost.Tokens!.RefreshTokenID, x.Tokens?.RefreshTokenID));
+
+            clock.Advance(TimeSpan.FromSeconds(11));
+
+            Assert.Equal(SessionRevokeReason.RefreshTokenReused, (await Refresh(token)).Reason);
+        }
     }
 
     [Fact]

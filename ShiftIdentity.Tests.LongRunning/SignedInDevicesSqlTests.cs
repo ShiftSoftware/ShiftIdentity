@@ -96,7 +96,7 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
     }
 
     [Fact]
-    public async Task With_rotation_each_refresh_gives_a_new_token_and_a_replaced_one_used_again_ends_the_session()
+    public async Task With_rotation_a_lost_answer_can_be_asked_for_once_more_and_then_the_session_ends()
     {
         using var host = new IdentityHttpHost(fixture);
 
@@ -110,7 +110,7 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
         Assert.Equal(SessionOf(session.RefreshToken), SessionOf(rotated.RefreshToken));
         Assert.NotEqual(TokenIDOf(session.RefreshToken), TokenIDOf(rotated.RefreshToken));
 
-        // The same token again within the grace: the device lost the answer, and gets the same new token.
+        // The same token again within the grace: two tabs, which get the same new token.
         var repeated = Assert.IsType<SessionIssued>(await host.RefreshAsync(session.RefreshToken)).Session;
 
         Assert.Equal(TokenIDOf(rotated.RefreshToken), TokenIDOf(repeated.RefreshToken));
@@ -119,14 +119,81 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
 
         Assert.Equal(clock.GetUtcNow(), device.LastSeenAt, TimeSpan.FromSeconds(1));
 
+        // The device never got the answer and comes back later: the same new token, once.
+        clock.Advance(TimeSpan.FromMinutes(30));
+
+        var retried = Assert.IsType<SessionIssued>(await host.RefreshAsync(session.RefreshToken)).Session;
+
+        Assert.Equal(TokenIDOf(rotated.RefreshToken), TokenIDOf(retried.RefreshToken));
+
         clock.Advance(TimeSpan.FromSeconds(11));
 
-        Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(session.RefreshToken));
+        Assert.Equal(AuthenticationFailure.InvalidGrant,
+            Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(session.RefreshToken)).Code);
+        Assert.Equal(0, await SessionCountAsync());
         Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(rotated.RefreshToken));
+    }
 
-        await using var db = fixture.CreateContext();
+    [Fact]
+    public async Task With_rotation_lost_answers_on_two_refreshes_in_a_row_end_the_session()
+    {
+        using var host = new IdentityHttpHost(fixture);
 
-        Assert.False(await db.Set<UserSession>().AnyAsync());
+        var first = await LoginAsync(host, fixture.Username, Chrome);
+
+        await host.RefreshAsync(first.RefreshToken);
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        var second = Assert.IsType<SessionIssued>(await host.RefreshAsync(first.RefreshToken)).Session;
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        var third = Assert.IsType<SessionIssued>(await host.RefreshAsync(second.RefreshToken)).Session;
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.Equal(AuthenticationFailure.InvalidGrant,
+            Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(second.RefreshToken)).Code);
+        Assert.Equal(0, await SessionCountAsync());
+        Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(third.RefreshToken));
+    }
+
+    [Fact]
+    public async Task With_rotation_a_token_older_than_the_replaced_one_ends_the_session()
+    {
+        using var host = new IdentityHttpHost(fixture);
+
+        var first = await LoginAsync(host, fixture.Username, Chrome);
+        var second = Assert.IsType<SessionIssued>(await host.RefreshAsync(first.RefreshToken)).Session;
+        var third = Assert.IsType<SessionIssued>(await host.RefreshAsync(second.RefreshToken)).Session;
+
+        // Logging out with it ends nothing.
+        Assert.Equal(0, Assert.IsType<DevicesSignedOut>(await LogOutAsync(host, first.RefreshToken)).Count);
+        Assert.Equal(1, await SessionCountAsync());
+
+        Assert.Equal(AuthenticationFailure.InvalidGrant,
+            Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(first.RefreshToken)).Code);
+        Assert.Equal(0, await SessionCountAsync());
+        Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(third.RefreshToken));
+    }
+
+    [Fact]
+    public async Task An_expired_older_token_ends_nothing()
+    {
+        using var host = new IdentityHttpHost(fixture);
+
+        var half = TimeSpan.FromSeconds(fixture.Options.RefreshLifetimeSeconds / 2 + 1);
+        var first = await LoginAsync(host, fixture.Username, Chrome);
+
+        clock.Advance(half);
+
+        var second = Assert.IsType<SessionIssued>(await host.RefreshAsync(first.RefreshToken)).Session;
+        var third = Assert.IsType<SessionIssued>(await host.RefreshAsync(second.RefreshToken)).Session;
+
+        clock.Advance(half);
+
+        Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(first.RefreshToken));
+        Assert.IsType<SessionIssued>(await host.RefreshAsync(third.RefreshToken));
     }
 
     [Fact]
@@ -227,8 +294,10 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
 
         clock.Advance(TimeSpan.FromSeconds(11));
 
-        // After the window the token is used: refused, and it starts nothing.
-        Assert.Equal(AuthenticationFailure.InvalidGrant, Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(held)).Code);
+        // After the window, once more, in case the answer was lost: the same session and token, and nothing new.
+        var retried = Assert.IsType<SessionIssued>(await host.RefreshAsync(held)).Session;
+
+        Assert.Equal(TokenIDOf(adopted.RefreshToken), TokenIDOf(retried.RefreshToken));
         Assert.Equal(1, await SessionCountAsync());
 
         // Another token without a session (here an earlier one of the same device) starts its own session, once: the
@@ -237,6 +306,83 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
         Assert.Equal(2, await SessionCountAsync());
 
         Assert.IsType<SessionIssued>(await host.RefreshAsync(adopted.RefreshToken));
+    }
+
+    [Fact]
+    public async Task After_a_token_without_a_session_the_rule_against_two_lost_answers_holds_from_the_sessions_first_rotation()
+    {
+        fixture.RotateRefreshTokens(false);
+
+        string held;
+
+        using (var before = new IdentityHttpHost(fixture))
+        {
+            held = (await LoginAsync(before, fixture.Username, Chrome)).RefreshToken;
+        }
+
+        fixture.RotateRefreshTokens(true);
+
+        using var host = new IdentityHttpHost(fixture);
+
+        var token = held;
+
+        // Every answer is lost once: the token without a session, then the first two of the session.
+        for (var refresh = 0; refresh < 2; refresh++)
+        {
+            await host.RefreshAsync(token);
+            clock.Advance(TimeSpan.FromMinutes(1));
+
+            token = Assert.IsType<SessionIssued>(await host.RefreshAsync(token)).Session.RefreshToken;
+
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        Assert.IsType<SessionIssued>(await host.RefreshAsync(token));
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(token));
+        Assert.Equal(0, await SessionCountAsync());
+    }
+
+    [Theory]
+    [InlineData("second-retry")]
+    [InlineData("session-refreshed")]
+    public async Task A_token_without_a_session_used_again_too_late_ends_the_session_it_started(string use)
+    {
+        fixture.RotateRefreshTokens(false);
+
+        string held;
+
+        using (var before = new IdentityHttpHost(fixture))
+        {
+            held = (await LoginAsync(before, fixture.Username, Chrome)).RefreshToken;
+        }
+
+        fixture.RotateRefreshTokens(true);
+
+        using var host = new IdentityHttpHost(fixture);
+
+        var adopted = Assert.IsType<SessionIssued>(await host.RefreshAsync(held)).Session;
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        if (use == "second-retry")
+        {
+            // Four tabs that retry at once share the one retry.
+            var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => host.RefreshAsync(held)));
+
+            Assert.All(answers, x => Assert.Equal(TokenIDOf(adopted.RefreshToken), TokenIDOf(Assert.IsType<SessionIssued>(x).Session.RefreshToken)));
+        }
+
+        var last = Assert.IsType<SessionIssued>(await host.RefreshAsync(use == "second-retry" ? held : adopted.RefreshToken)).Session;
+
+        // Once the session's token was used, the window does not matter.
+        if (use == "second-retry")
+            clock.Advance(TimeSpan.FromSeconds(11));
+
+        Assert.Equal(AuthenticationFailure.InvalidGrant, Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(held)).Code);
+        Assert.Equal(0, await SessionCountAsync());
+        Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(last.RefreshToken));
     }
 
     [Fact]
@@ -420,8 +566,11 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
 
         clock.Advance(TimeSpan.FromMinutes(3));
 
-        Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(laptop.RefreshToken));
         Assert.IsType<SessionIssued>(await host.RefreshAsync(recovered.RefreshToken));
+
+        // A copy of the laptop that still holds the old token is refused, and the session ends.
+        Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(laptop.RefreshToken));
+        Assert.Equal(0, await SessionCountAsync());
 
         await using var db = fixture.CreateContext();
 

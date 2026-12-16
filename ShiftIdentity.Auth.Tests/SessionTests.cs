@@ -118,8 +118,16 @@ public sealed partial class SessionTests : IAsyncLifetime
         var tokens = result.Tokens!;
         var row = await Row(result.Session!.ID);
 
-        Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(tokens.RefreshToken)), row.RefreshTokenHash);
-        Assert.Equal(43, tokens.RefreshToken.Length);
+        var refresh = new JwtSecurityTokenHandler().ReadJwtToken(tokens.RefreshToken);
+
+        Assert.Equal(["exp", "iat", "jti", "sid", "sub"], refresh.Claims.Select(x => x.Type).Order());
+        Assert.Equal(row.ID.ToString(), refresh.Claims.Single(x => x.Type == "sid").Value);
+        Assert.Equal("1", refresh.Subject);
+        Assert.Equal(43, refresh.Id.Length);
+        Assert.Equal(refresh.Id, tokens.RefreshTokenID);
+        Assert.Equal(Now.AddDays(14), tokens.RefreshTokenExpiresAt);
+        Assert.Equal(Now.AddDays(14).UtcDateTime, refresh.ValidTo);
+        Assert.Equal(Hash(refresh.Id), row.RefreshTokenHash);
         Assert.Equal(1, row.AccountID);
         Assert.Equal(Phone, row.DeviceID);
         Assert.Equal("android", row.Platform);
@@ -158,8 +166,8 @@ public sealed partial class SessionTests : IAsyncLifetime
         var second = refreshed.Tokens!.RefreshToken;
         var row = await Row(refreshed.Session!.ID);
 
-        Assert.NotEqual(first, second);
-        Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(first)), row.PreviousRefreshTokenHash);
+        Assert.NotEqual(IDOf(first), IDOf(second));
+        Assert.Equal(Hash(IDOf(first)), row.PreviousRefreshTokenHash);
         Assert.Equal(Now.AddMinutes(10), row.RotatedAt);
         Assert.Equal(Now.AddMinutes(10), row.LastSeenAt);
         Assert.Equal("2.0", row.AppVersion);
@@ -175,10 +183,11 @@ public sealed partial class SessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_replaced_token_used_after_the_grace_window_ends_the_session()
+    public async Task A_token_older_than_the_replaced_one_ends_the_session_at_any_time()
     {
         var first = (await SignIn()).Tokens!.RefreshToken;
         var second = (await Refresh(first)).Tokens!.RefreshToken;
+        var third = (await Refresh(second)).Tokens!.RefreshToken;
 
         clock.Advance(TimeSpan.FromSeconds(11));
 
@@ -193,7 +202,7 @@ public sealed partial class SessionTests : IAsyncLifetime
         Assert.Equal(Now.AddSeconds(11), row.RevokedAt);
 
         // The thief and the owner are both out: the current token no longer refreshes.
-        var current = await Refresh(second);
+        var current = await Refresh(third);
 
         Assert.Equal(AuthRefreshStatus.Ended, current.Status);
         Assert.Equal(SessionRevokeReason.RefreshTokenReused, current.Reason);
@@ -212,7 +221,7 @@ public sealed partial class SessionTests : IAsyncLifetime
             var result = await Refresh(token, options);
 
             Assert.Equal(AuthRefreshStatus.Refreshed, result.Status);
-            Assert.Equal(token, result.Tokens!.RefreshToken);
+            Assert.Equal(IDOf(token), IDOf(result.Tokens!.RefreshToken));
             Assert.Null((await Row(result.Session!.ID)).PreviousRefreshTokenHash);
         }
     }
@@ -561,7 +570,12 @@ public sealed partial class SessionTests : IAsyncLifetime
         Assert.NotNull((await Row(session.ID)).RefreshTokenHash);
 
         // Sent twice at once: the second is inside the grace window.
-        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh("old-token", options)).Status);
+        Assert.Equal(IDOf(first.Tokens.RefreshToken), IDOf((await Refresh("old-token", options)).Tokens!.RefreshToken));
+
+        // The answer was lost: one retry.
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.Equal(IDOf(first.Tokens.RefreshToken), IDOf((await Refresh("old-token", options)).Tokens!.RefreshToken));
 
         clock.Advance(TimeSpan.FromMinutes(1));
 
@@ -651,12 +665,12 @@ public sealed partial class SessionTests : IAsyncLifetime
 
         Assert.Equal(AuthSignOutOthersStatus.SignedOutOthers, result.Status);
         Assert.Equal(1, result.SignedOut);
-        Assert.NotEqual(phone.Tokens!.RefreshToken, result.Tokens!.RefreshToken);
+        Assert.NotEqual(IDOf(phone.Tokens!.RefreshToken), IDOf(result.Tokens!.RefreshToken));
         Assert.Equal(Now.AddMinutes(20), result.Tokens.AccessTokenExpiresAt);
 
         var row = await Row(phone.Session!.ID);
 
-        Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(result.Tokens.RefreshToken)), row.RefreshTokenHash);
+        Assert.Equal(Hash(IDOf(result.Tokens.RefreshToken)), row.RefreshTokenHash);
         Assert.Equal(Now.AddMinutes(5), row.RotatedAt);
         Assert.Equal(Now.AddMinutes(7), row.PreviousRefreshTokenValidUntil);
         Assert.Equal(Now.AddMinutes(5), row.LastSeenAt);
@@ -687,19 +701,19 @@ public sealed partial class SessionTests : IAsyncLifetime
         var recovered = await Refresh(old, options);
 
         Assert.Equal(AuthRefreshStatus.Refreshed, recovered.Status);
-        Assert.NotEqual(old, recovered.Tokens!.RefreshToken);
-        Assert.NotEqual(rekeyed.Tokens!.RefreshToken, recovered.Tokens.RefreshToken);
+        Assert.NotEqual(IDOf(old), IDOf(recovered.Tokens!.RefreshToken));
+        Assert.NotEqual(IDOf(rekeyed.Tokens!.RefreshToken), IDOf(recovered.Tokens.RefreshToken));
 
         // Without rotation the recovered token keeps working, the same one coming back.
         var next = await Refresh(recovered.Tokens.RefreshToken, options);
 
         Assert.Equal(AuthRefreshStatus.Refreshed, next.Status);
-        Assert.Equal(rotate, next.Tokens!.RefreshToken != recovered.Tokens.RefreshToken);
+        Assert.Equal(rotate, IDOf(next.Tokens!.RefreshToken) != IDOf(recovered.Tokens.RefreshToken));
 
-        // A copy restored from a backup sends the old token later: two replacements old, it is no token of the session's.
+        // A copy restored from a backup sends the old token later.
         clock.Advance(TimeSpan.FromMinutes(5));
 
-        Assert.Equal(AuthRefreshStatus.UnknownToken, (await Refresh(old, options)).Status);
+        Assert.Equal(SessionRevokeReason.RefreshTokenReused, (await Refresh(old, options)).Reason);
     }
 
     [Fact]

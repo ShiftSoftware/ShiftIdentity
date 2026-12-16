@@ -7,7 +7,8 @@ namespace ShiftSoftware.ShiftIdentity.Auth.Sessions;
 /// platform, app version); it lists and signs out sessions through its normal CRUD.
 /// </summary>
 /// <remarks>
-/// The refresh token is never stored, only its SHA-256 hash, so a copy of the database gives no token anyone can use.
+/// The refresh token is never stored, only the SHA-256 hash of its ID, so a copy of the database gives no token anyone can
+/// use.
 /// </remarks>
 public abstract class AuthSession<T> : ShiftEntity<T> where T : AuthSession<T>
 {
@@ -17,15 +18,17 @@ public abstract class AuthSession<T> : ShiftEntity<T> where T : AuthSession<T>
     /// <summary>The device's own ID, as its app sends it; a new sign-in of the same device ends the old session.</summary>
     public string? DeviceID { get; set; }
 
-    /// <summary>The hash of the current refresh token. Null on a host's existing row until its first refresh.</summary>
+    /// <summary>The hash of the current refresh token's ID. Null on a host's existing row until its first refresh.</summary>
     public byte[]? RefreshTokenHash { get; set; }
 
-    /// <summary>The hash of the token the last rotation or re-key replaced, accepted until <see cref="PreviousRefreshTokenValidUntil"/>.</summary>
+    /// <summary>The hash of the ID of the refresh token the last rotation or re-key replaced.</summary>
     public byte[]? PreviousRefreshTokenHash { get; set; }
 
     /// <summary>
-    /// Until when the replaced token still refreshes: a short grace window after a rotation, a longer one after a re-key
-    /// (signing out the other devices), so a response the device lost does not sign it out.
+    /// Until when the replaced token still refreshes, after a re-key (signing out the other devices), after a refresh with the
+    /// token a re-key replaced, or after the one retry of a lost answer. Null after a rotation: the replaced token then refreshes for a short window from
+    /// <see cref="RotatedAt"/>, and once more after it while the new token has not been used. The rotation right after a
+    /// retry sets it to the end of that window, as two lost answers in a row are not allowed.
     /// </summary>
     public DateTimeOffset? PreviousRefreshTokenValidUntil { get; set; }
 

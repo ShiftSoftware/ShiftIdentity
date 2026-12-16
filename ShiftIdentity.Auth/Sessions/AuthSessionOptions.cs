@@ -20,30 +20,36 @@ public sealed class AuthSessionOptions<TAccount> where TAccount : class, IAuthAc
     public TimeSpan AccessTokenLifetime { get; set; } = TimeSpan.FromMinutes(15);
 
     /// <summary>
-    /// True: every refresh returns a new refresh token, and the replaced one used again after
-    /// <see cref="ReuseGraceWindow"/> ends the session. False: the same refresh token keeps working. Either way each
-    /// session holds the hash of the token its device holds, so turning rotation on later signs nobody out.
+    /// True: every refresh returns a new refresh token, and an old one used again ends the session. The one just replaced
+    /// still works for <see cref="ReuseGraceWindow"/>, and once after it while the new one has not been used, so a device
+    /// that lost an answer stays signed in. Two lost answers in a row sign it out. False: the same refresh token keeps
+    /// working. Either way the refresh token names its session and its own ID, whose hash the session holds, so turning
+    /// rotation on or off signs nobody out.
     /// </summary>
     public bool RotateRefreshTokens { get; set; } = true;
 
     /// <summary>
-    /// The secret a new refresh token is derived from the one it replaces with (HMAC-SHA256), at least 32 bytes; needed
-    /// with rotation and to adopt old tokens (<see cref="AuthSessions{TSession, TAccount}.AdoptAsync"/>). Two refreshes of
-    /// one token at once (two tabs of one browser) then get the same new token, so whichever answer the device keeps is
-    /// the session's token.
+    /// The secret that signs refresh tokens, at least 32 bytes; required. Keep it the same on every instance: changing it
+    /// signs every device out, and so does renaming the session table or its schema, as the signature covers the name. With rotation it also makes a new token's ID from the one it replaces (HMAC-SHA256), so two
+    /// refreshes of one token at once (two tabs of one browser) get the same new token, and whichever answer the device
+    /// keeps is the session's token.
     /// </summary>
     public byte[]? RefreshTokenKey { get; set; }
 
     /// <summary>
     /// True: the host opens the transaction around every call that changes sessions, after its own locks, and commits,
-    /// rolls back and retries it; the package takes its account lock inside it, saves the context (the host's pending
-    /// changes with it) and leaves what it tracked tracked. A call outside a transaction is refused. False: each call runs
-    /// in a transaction of its own, on a context with no pending changes.
+    /// rolls back and retries it. It commits a refused refresh too: the refusal may have ended the session. The package takes
+    /// its account lock inside it, saves the context (the host's pending changes with it) and leaves what it tracked tracked.
+    /// A call outside a transaction is refused. False: each call runs in a transaction of its own, on a context with no
+    /// pending changes.
     /// </summary>
     public bool HostTransactions { get; set; }
 
     /// <summary>
-    /// How long the refresh token a rotation replaced still refreshes, for a client that sent two refreshes at once.
+    /// How long the refresh token a rotation replaced refreshes any number of times, for a client that sent several
+    /// refreshes at once. After it, the replaced token refreshes once more, if the new one has not been used and the refresh
+    /// before did not need that too. With zero, two tabs that refresh at once count as a lost answer, so an app with several
+    /// tabs signs out.
     /// </summary>
     public TimeSpan ReuseGraceWindow { get; set; } = TimeSpan.FromSeconds(10);
 
@@ -103,11 +109,8 @@ public sealed class AuthSessionOptions<TAccount> where TAccount : class, IAuthAc
         if (RefreshTokenLifetime <= TimeSpan.Zero || IdleTimeout <= TimeSpan.Zero || AbsoluteLifetime <= TimeSpan.Zero)
             throw new InvalidOperationException("A session lifetime is either null (off) or longer than zero.");
 
-        if (RefreshTokenKey is { Length: < 32 })
-            throw new InvalidOperationException("The refresh token key has at least 32 bytes.");
-
-        if (RotateRefreshTokens && RefreshTokenKey is null)
-            throw new InvalidOperationException("Rotating refresh tokens needs a refresh token key.");
+        if (RefreshTokenKey is not { Length: >= 32 })
+            throw new InvalidOperationException("The sessions need a refresh token key of at least 32 bytes: it signs the refresh tokens.");
     }
 }
 
