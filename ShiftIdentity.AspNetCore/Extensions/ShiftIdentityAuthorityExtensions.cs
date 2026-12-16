@@ -72,6 +72,7 @@ namespace Microsoft.Extensions.DependencyInjection
                     Microsoft = sp.GetService<MicrosoftSignIn>(),
                     Google = sp.GetService<GoogleSignIn>(),
                     Device = current.Device,
+                    ProofLimit = current.ProofLimit,
                     TrustedTenants = current.TrustedTenants,
                     UserAgent = sp.GetService<IHttpContextAccessor>()?.HttpContext?.Request.Headers.UserAgent.ToString(),
                     ActionTrees = sp.GetService<ITypeAuthService>()?.GetRegisteredActionTrees() is { Length: > 0 } trees ? trees : [typeof(ShiftIdentityActions)]

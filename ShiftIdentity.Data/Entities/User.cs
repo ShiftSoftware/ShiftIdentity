@@ -401,6 +401,10 @@ public class User : ShiftEntity<User>,
                 // The administrator's per-save choice from the form (checked by default). The flag is left untouched
                 // when no password is supplied.
                 entity.RequireChangePassword = dto.RequireChangeAtNextLogin;
+
+                // A password set by an administrator also ends a lock, as with the authority.
+                entity.LoginAttempts = 0;
+                entity.LockDownUntil = null;
             }
 
             // Allowing device sign-in clears an owed password change, as the staged authority does on an update.

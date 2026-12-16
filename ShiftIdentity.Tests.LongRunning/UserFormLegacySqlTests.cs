@@ -163,6 +163,38 @@ public sealed class UserFormLegacySqlTests(SqlIdentityFixture fixture) : IClassF
     }
 
     [Theory]
+    [InlineData("form", true)]
+    [InlineData("random", true)]
+    [InlineData("other-change", false)]
+    public async Task Only_a_new_password_from_the_administrator_ends_a_lock(string save, bool unlocked)
+    {
+        using var host = await HostAsync();
+        var id = await CreateAsync(host, NewUser(requireChange: false, sendVerification: false));
+        var lockedUntil = new DateTime(2100, 1, 1);
+        await using (var setup = fixture.CreateContext())
+            await setup.Users.Where(x => x.ID == id).ExecuteUpdateAsync(x => x
+                .SetProperty(u => u.LoginAttempts, 3).SetProperty(u => u.LockDownUntil, lockedUntil));
+
+        if (save == "random")
+        {
+            using var response = await host.Client.PostAsJsonAsync("/api/IdentityUser/AssignRandomPasswords",
+                new SelectStateDTO<UserListDTO> { Items = [new UserListDTO { ID = id.ToString() }] });
+            Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        }
+        else
+        {
+            var dto = await GetAsync(host, id);
+            if (save == "form") dto.Password = OtherPassword;
+            else dto.FullName = "Synthetic Form User (edited)";
+            await PutAsync(host, dto);
+        }
+
+        await using var db = fixture.CreateContext();
+        var user = await db.Users.SingleAsync(x => x.ID == id);
+        Assert.Equal(unlocked ? 0 : 3, user.LoginAttempts); Assert.Equal(unlocked ? null : lockedUntil, user.LockDownUntil);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData(true)]
     [InlineData(false)]

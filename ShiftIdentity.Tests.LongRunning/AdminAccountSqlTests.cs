@@ -70,6 +70,33 @@ public sealed class AdminAccountSqlTests(SqlIdentityFixture fixture) : IClassFix
         Assert.Equal(1, (await db.Set<UserSecurityState>().SingleAsync(x => x.UserID == adminID)).SecurityVersion);
     }
 
+    // Both counts: the one every sign-in keeps, and the one a direct issuer (an Azure Functions login) keeps.
+    [Fact]
+    public async Task Password_set_ends_a_lock()
+    {
+        using var host = new IdentityHttpHost(fixture);
+        var admin = await AdminLogin(host);
+        await using (var db = fixture.CreateContext())
+        {
+            await db.Set<UserSecurityState>().Where(x => x.UserID == fixture.UserID).ExecuteUpdateAsync(x => x
+                .SetProperty(s => s.FailedProofs, 10).SetProperty(s => s.FailureWindowStart, clock.GetUtcNow()));
+            await db.Users.Where(x => x.ID == fixture.UserID).ExecuteUpdateAsync(x => x
+                .SetProperty(u => u.LoginAttempts, 3).SetProperty(u => u.LockDownUntil, clock.GetUtcNow().UtcDateTime.AddDays(1)));
+        }
+        Assert.Equal(AuthenticationFailure.AttemptsExhausted, Assert.IsType<AuthenticationRefused>(await host.LoginAsync(fixture, IdentityHttpHost.Pkce().Challenge)).Code);
+
+        Assert.IsType<AdminAccountChanged>(await host.AdminSetPasswordAsync(admin.Session.Token, fixture.UserID, NewPassword, requireChange: false));
+
+        await using (var db = fixture.CreateContext())
+        {
+            var state = await db.Set<UserSecurityState>().SingleAsync(x => x.UserID == fixture.UserID);
+            var user = await db.Users.SingleAsync(x => x.ID == fixture.UserID);
+            Assert.Equal(0, state.FailedProofs); Assert.Null(state.FailureWindowStart);
+            Assert.Equal(0, user.LoginAttempts); Assert.Null(user.LockDownUntil);
+        }
+        Assert.IsType<SessionIssued>(await host.LoginAsync(fixture, IdentityHttpHost.Pkce().Challenge, NewPassword));
+    }
+
     [Theory]
     [InlineData("short")]
     [InlineData("same")]

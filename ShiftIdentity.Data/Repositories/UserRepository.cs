@@ -330,6 +330,10 @@ public class UserRepository :
 
                 //Set flag to enforce password change
                 user.RequireChangePassword = requireChange;
+
+                // A password set by an administrator also ends a lock, as with the authority.
+                user.LoginAttempts = 0;
+                user.LockDownUntil = null;
             }
             else
             {

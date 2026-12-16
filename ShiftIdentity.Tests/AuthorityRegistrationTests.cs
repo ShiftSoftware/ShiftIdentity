@@ -122,6 +122,40 @@ public sealed class AuthorityRegistrationTests
         Assert.Equal(sessions.RefreshTokenKey, IdentityAdmissionServices.SessionOptions(options).RefreshTokenKey);
     }
 
+    // The expected limits are written by hand: attempts and minutes.
+    [Theory]
+    [InlineData(8, 2, 8, 2)]
+    [InlineData(5, 30, 5, 30)]
+    [InlineData(10, 15, 10, 15)]
+    [InlineData(1_000_000, 0, 1_000_000, 15)]
+    [InlineData(0, 30, 10, 30)]
+    [InlineData(0, 0, 10, 15)]
+    [InlineData(int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue)]
+    public void The_lockout_settings_apply_as_written_and_zero_takes_the_default(
+        int attempts, int minutes, int expectedAttempts, int expectedMinutes)
+    {
+        var configuration = Valid();
+        configuration.Security.LoginAttemptsForLockDown = attempts;
+        configuration.Security.LockDownInMinutes = minutes;
+
+        var registration = IdentityAuthorityRegistration.Create(configuration);
+
+        Assert.Equal(expectedAttempts, registration.ProofLimit.MaximumFailures);
+        Assert.Equal(expectedMinutes, registration.ProofLimit.Window.TotalMinutes);
+    }
+
+    [Fact]
+    public void A_host_without_security_settings_gets_the_default_lockout()
+    {
+        var configuration = Valid();
+        configuration.Security = null!;
+
+        var registration = IdentityAuthorityRegistration.Create(configuration);
+
+        Assert.Equal(10, registration.ProofLimit.MaximumFailures);
+        Assert.Equal(TimeSpan.FromMinutes(15), registration.ProofLimit.Window);
+    }
+
     [Fact]
     public void Text_keys_are_accepted_when_long_enough_and_read_as_utf8()
     {
@@ -151,6 +185,8 @@ public sealed class AuthorityRegistrationTests
         { "Authority.RefreshReuseGraceSeconds", c => c.Authority.RefreshReuseGraceSeconds = 301 },
         { "Authority.RefreshReissueGraceSeconds", c => c.Authority.RefreshReissueGraceSeconds = -1 },
         { "Authority.RefreshReissueGraceSeconds", c => c.Authority.RefreshReissueGraceSeconds = 3601 },
+        { "Security.LoginAttemptsForLockDown", c => c.Security.LoginAttemptsForLockDown = -1 },
+        { "Security.LockDownInMinutes", c => c.Security.LockDownInMinutes = -1 },
         { "Token.RSAPrivateKeyBase64", c => c.Token.RSAPrivateKeyBase64 = PublicKey },
         { "Token.Issuer", c => c.Token.Issuer = "" },
         { "FactorProtection", c => c.FactorProtection = new() },
