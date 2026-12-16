@@ -1,6 +1,7 @@
+import { onStorageChange } from './lib/browser.ts';
 import type { KeyValueStorage, Session } from './types.ts';
 
-function isSession(value: any): value is Session {
+export function isSession(value: any): value is Session {
   return !!value && typeof value === 'object' &&
     typeof value.accessToken === 'string' && value.accessToken !== '' &&
     typeof value.refreshToken === 'string' && value.refreshToken !== '' &&
@@ -25,12 +26,7 @@ export function createSessionStore(storage: KeyValueStorage, key: string) {
       storage.removeItem(key);
     },
     onOtherTabChange(listener: () => void): () => void {
-      if (typeof window === 'undefined') return () => {};
-      const handle = (event: StorageEvent) => {
-        if (event.key === key || event.key === null) listener();
-      };
-      window.addEventListener('storage', handle);
-      return () => window.removeEventListener('storage', handle);
+      return onStorageChange(key, listener);
     }
   };
 }

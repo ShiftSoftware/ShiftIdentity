@@ -3,6 +3,7 @@ import type {
   AuthOutcome, CompleteProviderSignInRequest, SignInProviders, StartProviderSignInRequest
 } from './generated/identity.ts';
 import { IdentityV2Routes } from './generated/identity.ts';
+import { pageAddress } from './lib/browser.ts';
 import { getJson, isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { continueWith } from './login.ts';
 import { createVerifier, sha256Challenge } from './lib/pkce.ts';
@@ -27,8 +28,8 @@ export async function getProviders(context: Context): Promise<Providers> {
 
 export async function signInWithProvider(context: Context, provider: Provider, options?: { returnUrl?: string }): Promise<{ kind: 'redirecting' } | Refused | Unavailable> {
   if (!(provider in PROVIDERS)) throw new TypeError('LoginJS: provider must be "microsoft" or "google".');
-  const verifier = createVerifier();
-  const request: Partial<StartProviderSignInRequest> = { codeChallenge: await sha256Challenge(verifier) };
+  const verifier = createVerifier(context.crypto);
+  const request: Partial<StartProviderSignInRequest> = { codeChallenge: await sha256Challenge(context.crypto, verifier) };
   if (context.language) request.language = context.language;
   const response = await postJson(context, v2(IdentityV2Routes.providersStart, { provider }), request);
   if (isUnavailable(response.status)) return unavailable(response);
@@ -36,21 +37,21 @@ export async function signInWithProvider(context: Context, provider: Provider, o
   if (response.status !== 200 || body?.kind !== 'providerRedirect' || typeof body.url !== 'string' || !body.url.startsWith(PROVIDERS[provider])) {
     return body?.kind === 'refused' ? refused(failureName(body.code), body) : refused('invalidGrant', body);
   }
-  context.storage.setItem(context.providerKey, JSON.stringify({ provider, verifier, returnUrl: options?.returnUrl ?? '' }));
-  context.navigate(body.url);
+  await context.storage.setItem(context.providerKey, JSON.stringify({ provider, verifier, returnUrl: options?.returnUrl ?? '' }));
+  await context.navigate(body.url);
   return { kind: 'redirecting' };
 }
 
 export async function handleProviderReturn(context: Context, url?: string): Promise<ProviderReturn | null> {
-  const fragment = new URLSearchParams(new URL(url ?? globalThis.location.href).hash.slice(1));
+  const fragment = new URLSearchParams(new URL(url ?? pageAddress()).hash.slice(1));
   const provider = (Object.keys(PROVIDERS) as Provider[]).find((name) => fragment.has(name) || fragment.has(name + '-error'));
   if (!provider) return null;
 
   let started: { provider?: string; verifier?: string; returnUrl?: string } = {};
   try {
-    started = JSON.parse(context.storage.getItem(context.providerKey) ?? '{}') ?? {};
+    started = JSON.parse(await context.storage.getItem(context.providerKey) ?? '{}') ?? {};
   } catch {}
-  context.storage.removeItem(context.providerKey);
+  await context.storage.removeItem(context.providerKey);
   const returnUrl = typeof started.returnUrl === 'string' ? started.returnUrl : '';
 
   const error = fragment.get(provider + '-error');

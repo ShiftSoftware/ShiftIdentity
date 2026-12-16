@@ -63,14 +63,14 @@ test('an owed step keeps the session, like the Blazor client', async () => {
 });
 
 test('an unreachable server keeps the session and backs off', async () => {
-  const { auth, identity, time } = await signedIn({ [REFRESH]: ['network', 'network', session()] });
+  const { auth, identity, time } = await signedIn({ [REFRESH]: ['network', 'network', 'network', 'network', session()] });
   time.advance(870_000);
   assert.equal((await auth.getToken()).kind, 'tokenAvailable');
 
   time.advance(40_000);
   assert.deepEqual(await auth.getToken(), { kind: 'temporarilyUnavailable', cause: 'network', retryAfter: 4 });
   assert.deepEqual(await auth.getToken(), { kind: 'temporarilyUnavailable', cause: 'network', retryAfter: 4 });
-  assert.equal(identity.calls.filter((c) => c.path === REFRESH).length, 2);
+  assert.equal(identity.calls.filter((c) => c.path === REFRESH).length, 4);
 
   time.advance(4_000);
   assert.equal((await auth.getToken()).kind, 'tokenAvailable');

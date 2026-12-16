@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Login JS example",
+    "slug": "login-js-example",
+    "scheme": "loginjsexample",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": { "package": "software.shift.loginjsexample" },
+    "ios": { "bundleIdentifier": "software.shift.loginjsexample" },
+    "plugins": ["expo-secure-store"]
+  }
+}

@@ -69,8 +69,8 @@ export async function continueWith(context: Context, path: string, body: unknown
 
 async function start(context: Context, route: string, body: (codeChallenge: string) => unknown): Promise<SignInResult> {
   void cancelStep(context);
-  const verifier = createVerifier();
-  return interpret(context, await postJson(context, v2(route), body(await sha256Challenge(verifier))), verifier);
+  const verifier = createVerifier(context.crypto);
+  return interpret(context, await postJson(context, v2(route), body(await sha256Challenge(context.crypto, verifier))), verifier);
 }
 
 async function proceed(context: Context, step: string, route: string, body: (codeVerifier: string) => unknown): Promise<SignInResult> {

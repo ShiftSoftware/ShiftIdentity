@@ -1,8 +1,11 @@
 import { completeEmailVerification, completePasswordReset, openSecurityLink, requestEmailVerification, requestPasswordReset } from './account.ts';
 import { createAppCode } from './app-code.ts';
+import { createAsyncSessionStore } from './async-session-store.ts';
+import { startAutoRefresh } from './auto-refresh.ts';
 import type { Context } from './context.ts';
 import { approveDevice, denyDevice, readDevice } from './device.ts';
 import { authFetch, TokenError } from './fetch.ts';
+import { openPage, pageVisibility, webCrypto } from './lib/browser.ts';
 import { cancelStep, changePassword, completeMfa, confirmAuthenticator, confirmPassword, recoverAuthenticator, signIn } from './login.ts';
 import { signOut } from './logout.ts';
 import { getProviders, handleProviderReturn, signInWithProvider } from './providers.ts';
@@ -10,7 +13,7 @@ import { handleRedirect, signInWithPage } from './redirect.ts';
 import { getToken } from './refresh.ts';
 import { createSessionStore } from './session-store.ts';
 import { tokenDtoStore } from './token-dto-store.ts';
-import type { LoginClient, Options } from './types.ts';
+import type { AsyncKeyValueStorage, KeyValueStorage, LoginClient, Options } from './types.ts';
 import { createUserState } from './user.ts';
 
 export type * from './types.ts';
@@ -24,10 +27,17 @@ export function create(options: Options): LoginClient {
   if (appId !== undefined && typeof appId !== 'string') throw new TypeError('LoginJS: appId must be a string.');
   if (language !== undefined && typeof language !== 'string') throw new TypeError('LoginJS: language must be a string.');
 
+  const everySeconds = options.refresh?.everySeconds;
+  if (everySeconds !== undefined && !(everySeconds >= 10)) throw new TypeError('LoginJS: refresh.everySeconds must be at least 10.');
+
   const storage = options.storage ?? globalThis.localStorage;
   if (!storage) throw new TypeError('LoginJS: no localStorage here; pass a storage object.');
-  const store = options.sessionStore ?? createSessionStore(storage, storageKey);
+  const saved = options.sessionStore ? null : storage.getItem(storageKey);
+  const asyncStore = saved && typeof saved !== 'string' ? createAsyncSessionStore(storage as AsyncKeyValueStorage, storageKey, saved) : null;
+  const store = options.sessionStore ?? asyncStore ?? createSessionStore(storage as KeyValueStorage, storageKey);
   const user = createUserState(store.read());
+  let autoRefresh: ReturnType<typeof startAutoRefresh> | null = null;
+  let disposed = false;
 
   const context: Context = {
     identityUrl: identityUrl.replace(/\/+$/, ''),
@@ -41,8 +51,12 @@ export function create(options: Options): LoginClient {
     user,
     fetch: options.fetch ?? globalThis.fetch.bind(globalThis),
     now: options.now ?? Date.now,
-    navigate: options.navigate ?? ((url) => globalThis.location.assign(url)),
+    navigate: options.navigate ?? openPage,
+    crypto: options.crypto ?? webCrypto,
+    lockName: storageKey + '.refresh',
     timeoutMs: 30000,
+    firstRefreshTimeoutMs: 7000,
+    signOutTimeoutMs: 3000,
     skewMs: 60000,
     backoffInitialMs: 2000,
     backoffMaxMs: 60000,
@@ -54,7 +68,7 @@ export function create(options: Options): LoginClient {
     generation: 0,
     startSession(session) {
       store.write(session);
-      user.update(session);
+      context.adopt(session);
     },
     endSession() {
       context.generation += 1;
@@ -62,39 +76,68 @@ export function create(options: Options): LoginClient {
       context.failures = 0;
       context.retryAt = 0;
       store.clear();
-      user.update(null);
+      context.adopt(null);
+    },
+    adopt(session) {
+      user.update(session);
+      autoRefresh?.sessionChanged();
     }
   };
 
-  store.onOtherTabChange?.(() => user.update(store.read()));
+  const start = () => {
+    if (disposed) return;
+    user.update(store.read());
+    autoRefresh = startAutoRefresh(context, {
+      beforeExpiry: options.refresh?.beforeExpiry !== false,
+      everyMs: everySeconds === undefined ? null : everySeconds * 1000,
+      visibility: options.visibility ?? pageVisibility
+    });
+  };
+  const ready = asyncStore ? asyncStore.ready.then(start) : Promise.resolve();
+  if (!asyncStore) start();
+  const stopListening = store.onOtherTabChange?.(() => context.adopt(store.read()));
+
+  // With asynchronous storage every call waits for the stored session first, and ends when its changes are saved.
+  const run = <T>(action: () => Promise<T>): Promise<T> => asyncStore
+    ? ready.then(action).then(async (result) => {
+      await asyncStore.saved();
+      return result;
+    })
+    : action();
 
   return {
+    ready,
     getUser: () => user.get(),
     onUserChange: (listener) => user.subscribe(listener),
-    signIn: (credentials) => signIn(context, credentials),
-    completeMfa: (code) => completeMfa(context, code),
-    confirmPassword: (password) => confirmPassword(context, password),
-    changePassword: (newPassword) => changePassword(context, newPassword),
-    confirmAuthenticator: (code) => confirmAuthenticator(context, code),
-    recoverAuthenticator: (details) => recoverAuthenticator(context, details),
-    cancelStep: () => cancelStep(context),
-    getProviders: () => getProviders(context),
-    signInWithProvider: (provider, providerOptions) => signInWithProvider(context, provider, providerOptions),
-    handleProviderReturn: (url) => handleProviderReturn(context, url),
-    requestPasswordReset: (identifier) => requestPasswordReset(context, identifier),
-    requestEmailVerification: (identifier) => requestEmailVerification(context, identifier),
-    openSecurityLink: (link) => openSecurityLink(context, link),
-    completePasswordReset: (handle, newPassword) => completePasswordReset(context, handle, newPassword),
-    completeEmailVerification: (handle) => completeEmailVerification(context, handle),
-    readDevice: (userCode) => readDevice(context, userCode),
-    approveDevice: (userCode, credentials) => approveDevice(context, userCode, credentials),
-    denyDevice: (userCode) => denyDevice(context, userCode),
-    createAppCode: (request) => createAppCode(context, request),
-    signInWithPage: (pageOptions) => signInWithPage(context, pageOptions),
-    handleRedirect: (url) => handleRedirect(context, url),
-    getToken: (tokenOptions) => getToken(context, tokenOptions),
-    fetch: (input, init) => authFetch(context, input, init),
-    signOut: () => signOut(context)
+    signIn: (credentials) => run(() => signIn(context, credentials)),
+    completeMfa: (code) => run(() => completeMfa(context, code)),
+    confirmPassword: (password) => run(() => confirmPassword(context, password)),
+    changePassword: (newPassword) => run(() => changePassword(context, newPassword)),
+    confirmAuthenticator: (code) => run(() => confirmAuthenticator(context, code)),
+    recoverAuthenticator: (details) => run(() => recoverAuthenticator(context, details)),
+    cancelStep: () => run(() => cancelStep(context)),
+    getProviders: () => run(() => getProviders(context)),
+    signInWithProvider: (provider, providerOptions) => run(() => signInWithProvider(context, provider, providerOptions)),
+    handleProviderReturn: (url) => run(() => handleProviderReturn(context, url)),
+    requestPasswordReset: (identifier) => run(() => requestPasswordReset(context, identifier)),
+    requestEmailVerification: (identifier) => run(() => requestEmailVerification(context, identifier)),
+    openSecurityLink: (link) => run(() => openSecurityLink(context, link)),
+    completePasswordReset: (handle, newPassword) => run(() => completePasswordReset(context, handle, newPassword)),
+    completeEmailVerification: (handle) => run(() => completeEmailVerification(context, handle)),
+    readDevice: (userCode) => run(() => readDevice(context, userCode)),
+    approveDevice: (userCode, credentials) => run(() => approveDevice(context, userCode, credentials)),
+    denyDevice: (userCode) => run(() => denyDevice(context, userCode)),
+    createAppCode: (request) => run(() => createAppCode(context, request)),
+    signInWithPage: (pageOptions) => run(() => signInWithPage(context, pageOptions)),
+    handleRedirect: (url) => run(() => handleRedirect(context, url)),
+    getToken: (tokenOptions) => run(() => getToken(context, tokenOptions)),
+    fetch: (input, init) => run(() => authFetch(context, input, init)),
+    signOut: () => run(() => signOut(context)),
+    dispose() {
+      disposed = true;
+      stopListening?.();
+      autoRefresh?.stop();
+    }
   };
 }
 

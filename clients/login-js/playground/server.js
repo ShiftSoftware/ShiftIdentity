@@ -5,18 +5,19 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const port = Number(process.env.PORT ?? 5300);
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
-const pages = ['/', '/Auth/Token', '/signed-in', '/auth-pages'];
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.woff2': 'font/woff2' };
+const served = /^\/(dist|playground|docs|fonts|test\/fixtures)\//;
+const pages = { '/': 'index', '/Auth/Token': 'index', '/signed-in': 'index', '/auth-pages': 'auth-pages', '/pages': 'pages' };
 
 // With an Identity address, the playground passes every path it does not serve to that Identity, so the page and
 // Identity share one origin and an Identity without CORS for the playground, like ShiftIdentity.DevHost, still works.
 export function playground(identity) {
   return createServer(async (request, response) => {
     const path = new URL(request.url, 'http://localhost').pathname;
-    const own = pages.includes(path) || /^\/(dist|playground|docs)\//.test(path);
+    const own = path in pages || served.test(path);
     if (identity && !own) return proxy(identity, request, response);
-    const file = path === '/auth-pages' ? 'playground/auth-pages.html' : !extname(path) ? 'playground/index.html' :normalize(path).replace(/^[\\/]+/, '');
-    if (!/^(dist|playground|docs)[\\/]/.test(file)) {
+    const file = path in pages ? 'playground/' + pages[path] + '.html' : normalize(path).replace(/^[\\/]+/, '');
+    if (!served.test('/' + file.replaceAll('\\', '/'))) {
       response.writeHead(404).end();
       return;
     }

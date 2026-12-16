@@ -10,8 +10,10 @@ export interface PageLanguage {
 }
 
 export interface PageConfig {
+  organization?: string;
   title?: string;
   logo?: string;
+  icon?: string;
   primaryColor?: string;
   footnote?: string;
   helpGuideUrl?: string;
