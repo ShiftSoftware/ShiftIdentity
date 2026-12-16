@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.IdentityModel.JsonWebTokens;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 
 namespace ShiftSoftware.ShiftIdentity.Blazor.Services;
@@ -8,7 +9,9 @@ namespace ShiftSoftware.ShiftIdentity.Blazor.Services;
 public sealed partial class AuthenticationFlow
 {
     // Signed-in devices. The Identity host maps these routes only while it rotates refresh tokens, when devices are
-    // stored; without them every call answers Unavailable and the screens show nothing about devices.
+    // stored; without them every call answers Unavailable and the screens show nothing about devices. Only then does an
+    // access token name its device's session (sid), so the list is not asked for without one: the answer would be a 404,
+    // which browsers log on every page load. After the host changes the setting, this follows at the next refresh.
 
     /// <summary>
     /// The devices the signed-in account is signed in on, or <paramref name="userKey"/>'s for an operator who can read
@@ -17,6 +20,8 @@ public sealed partial class AuthenticationFlow
     /// </summary>
     public async Task<AuthOutcome> ReadDevicesAsync(string access, string? userKey = null)
     {
+        if (!NamesSession(access)) return new AuthenticationRefused(AuthenticationFailure.Unavailable);
+
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, "api/identity/v2/sessions" +
@@ -30,6 +35,12 @@ public sealed partial class AuthenticationFlow
         }
         catch (Exception error) when (error is HttpRequestException or JsonException or NotSupportedException or TaskCanceledException)
         { return new AuthenticationRefused(AuthenticationFailure.Unavailable); }
+    }
+
+    private static bool NamesSession(string access)
+    {
+        try { return new JsonWebToken(access).TryGetPayloadValue<string>("sid", out var session) && !string.IsNullOrEmpty(session); }
+        catch (ArgumentException) { return false; }
     }
 
     /// <summary>Signs out one of the signed-in account's own devices. <see cref="DevicesSignedOut"/> on success.</summary>

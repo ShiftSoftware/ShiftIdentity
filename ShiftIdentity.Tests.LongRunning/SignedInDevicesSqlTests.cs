@@ -235,12 +235,14 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
         var laptop = await LoginAsync(host, fixture.Username, Chrome);
 
         Assert.Null(SessionOf(laptop.RefreshToken));
+        Assert.Null(SessionOf(laptop.Token));
 
         clock.Advance(TimeSpan.FromMinutes(5));
 
         var renewed = Assert.IsType<SessionIssued>(await host.RefreshAsync(laptop.RefreshToken)).Session;
 
         Assert.Null(SessionOf(renewed.RefreshToken));
+        Assert.Null(SessionOf(renewed.Token));
         Assert.IsType<SessionIssued>(await host.RefreshAsync(laptop.RefreshToken));
         Assert.Equal(0, await SessionCountAsync());
 
@@ -519,7 +521,9 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
 
         var renewed = Assert.IsType<SessionIssued>(await host.RefreshAsync(held)).Session;
 
+        // The access token names no session either: the dashboard asks for the device list only with one that does.
         Assert.Null(SessionOf(renewed.RefreshToken));
+        Assert.Null(SessionOf(renewed.Token));
         Assert.IsType<SessionIssued>(await host.RefreshAsync(held));
         Assert.IsType<SessionIssued>(await host.RefreshAsync(renewed.RefreshToken));
     }
@@ -692,8 +696,8 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
         return await IdentityHttpHost.Read(await host.Client.SendAsync(request));
     }
 
-    private static string? SessionOf(string refreshToken) =>
-        new JwtSecurityTokenHandler().ReadJwtToken(refreshToken).Claims.SingleOrDefault(x => x.Type == "sid")?.Value;
+    private static string? SessionOf(string token) =>
+        new JwtSecurityTokenHandler().ReadJwtToken(token).Claims.SingleOrDefault(x => x.Type == "sid")?.Value;
 
     private static string TokenIDOf(string refreshToken) =>
         new JwtSecurityTokenHandler().ReadJwtToken(refreshToken).Claims.Single(x => x.Type == "jti").Value;

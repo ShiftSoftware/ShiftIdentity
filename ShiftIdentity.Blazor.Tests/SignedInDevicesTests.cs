@@ -21,7 +21,7 @@ namespace ShiftIdentity.Blazor.Tests;
 /// <summary>
 /// Signed-in devices in the dashboard: the client calls, logging out, and the button on the profile and the user form that
 /// opens them in a dialog. The Identity host maps the device routes only while it rotates refresh tokens; without them
-/// there is no button.
+/// there is no button, and an access token without a session ID says so before the host is asked.
 /// </summary>
 [Trait("Category", "Ui")]
 public sealed class SignedInDevicesTests
@@ -41,12 +41,48 @@ public sealed class SignedInDevicesTests
         var host = new DeviceHost(Devices());
         var flow = new AuthenticationFlow(host.Client(), new RecordingStore().Session);
 
-        var read = Assert.IsType<SignedInDevicesRead>(await flow.ReadDevicesAsync("access", "user-key"));
+        var access = AuthenticationFlowTests.Session(sessionID: 11).Session.Token;
+
+        var read = Assert.IsType<SignedInDevicesRead>(await flow.ReadDevicesAsync(access, "user-key"));
         Assert.Equal(3, read.Devices.Count);
-        Assert.Equal(("GET", "/api/identity/v2/sessions/user-key", "access"), (host.Requests[0].Method, host.Requests[0].Path, host.Requests[0].Credential));
+        Assert.Equal(("GET", "/api/identity/v2/sessions/user-key", access), (host.Requests[0].Method, host.Requests[0].Path, host.Requests[0].Credential));
 
         host.Mapped = false;
-        Assert.Equal(new AuthenticationRefused(AuthenticationFailure.Unavailable), await flow.ReadDevicesAsync("access"));
+        Assert.Equal(new AuthenticationRefused(AuthenticationFailure.Unavailable), await flow.ReadDevicesAsync(access));
+        Assert.Equal(2, host.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Without_a_session_in_the_access_token_the_host_is_not_asked()
+    {
+        var host = new DeviceHost(Devices());
+        var flow = new AuthenticationFlow(host.Client(), new RecordingStore().Session);
+
+        foreach (var access in new[] { AuthenticationFlowTests.Session().Session.Token, "not-a-token" })
+        {
+            Assert.Equal(new AuthenticationRefused(AuthenticationFailure.Unavailable), await flow.ReadDevicesAsync(access));
+            Assert.Equal(new AuthenticationRefused(AuthenticationFailure.Unavailable), await flow.ReadDevicesAsync(access, "user-key"));
+        }
+
+        Assert.Empty(host.Requests);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("user-key")]
+    public async Task With_rotation_off_the_button_asks_nothing_and_does_not_show(string? userKey)
+    {
+        var host = new DeviceHost(Devices()) { Mapped = false };
+        var (context, flow, session) = Context(host, sessionID: null);
+
+        var cut = context.Render<SignedInDevicesButton>(p => p
+            .Add(x => x.UserKey, userKey).Add(x => x.AdmissionFlow, flow).Add(x => x.AdmissionSession, session));
+
+        // The button reads the session when it first renders; let that finish.
+        await cut.InvokeAsync(() => Task.Delay(50));
+
+        Assert.Empty(host.Requests);
+        Assert.Empty(cut.FindAll("[data-testid=signed-in-devices-button]"));
     }
 
     [Fact]
@@ -259,11 +295,12 @@ public sealed class SignedInDevicesTests
         return cut;
     }
 
-    private static (BunitContext Context, AuthenticationFlow Flow, IdentitySession Session) Context(DeviceHost host)
+    private static (BunitContext Context, AuthenticationFlow Flow, IdentitySession Session) Context(
+        DeviceHost host, long? sessionID = 11)
     {
         var context = new BunitContext();
         var store = new RecordingStore();
-        store.Writes.Add(AuthenticationFlowTests.Session().Session);
+        store.Writes.Add(AuthenticationFlowTests.Session(sessionID).Session);
         var flow = new AuthenticationFlow(host.Client(), store.Session);
         context.Services.AddShiftBlazor(options => options.ShiftConfiguration = config => config.BaseAddress = "https://identity.invalid");
         context.Services.AddShiftIdentityDashboardBlazor(_ => { });
@@ -331,7 +368,7 @@ public sealed class SignedInDevicesTests
         private SessionIssued Others()
         {
             devices.RemoveAll(x => !x.Current);
-            var session = AuthenticationFlowTests.Session();
+            var session = AuthenticationFlowTests.Session(sessionID: 11);
             session.Session.RefreshToken = "renewed-refresh";
             return session;
         }
