@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ShiftMapper;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
@@ -15,11 +14,12 @@ public class RegisterEndpoint<TAccount, TSession> : RegisterEndpoint<TAccount, T
     where TSession : AuthSession<TSession>, new();
 
 /// <summary>
-/// Makes an account with a phone, an email or both, and a password, and signs it in when it may sign in already. The
-/// account, its security state and its identifiers are saved in one transaction: all of them or none.
+/// Makes an account with a phone, an email or both, and signs it in when it may sign in already. It takes a password while
+/// the host signs in with passwords, and a code that proves the phone or the email: optional with a password, required
+/// without one. The account, its security state and its identifiers are saved in one transaction: all of them or none.
 /// </summary>
 /// <remarks>
-/// The steps, in order: <see cref="CheckAsync"/>, the package's checks, the request's extra fields mapped onto the
+/// The steps, in order: <see cref="CheckAsync"/>, the package's checks, the code, the request's extra fields mapped onto the
 /// account, <see cref="FillAccountAsync"/>, the saves, <see cref="CanSignInAsync"/>, the session,
 /// <see cref="OnRegisteredAsync"/>, <see cref="ToResponseAsync"/>.
 /// </remarks>
@@ -56,9 +56,11 @@ public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
 
         var identifiers = ReadIdentifiers(request, services);
 
-        CheckPassword(request.Password, identifiers, services);
+        CheckProofs(request, identifiers, services);
 
         await services.CountRegistrationAsync(context);
+
+        var proven = await CheckCodeAsync(request.Code, identifiers, services, context.CancellationToken);
 
         var account = services.Store.New();
 
@@ -71,13 +73,20 @@ public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
         if (account is IEmailAuthAccount email)
             email.Email = identifiers.SingleOrDefault(x => x.Kind == AuthIdentifierKind.Email)?.Value;
 
-        var securityVersion = SetPassword(request.Password, account, identifiers, services);
+        var securityVersion = services.Options.Password.Enabled
+            ? SetPassword(request.Password!, account, services)
+            : 0;
 
         await FillAccountAsync(request, account, context);
 
-        await SaveAsync(account, securityVersion, identifiers, services, context.CancellationToken);
+        await services.AddAccountAsync(
+            account,
+            securityVersion,
+            [.. identifiers.Select(x => new NewIdentifier(x, Verified: x == proven))],
+            add: null,
+            context.CancellationToken);
 
-        var tokens = await SignInAsync(request, account, services, context);
+        var tokens = await SignInAsync(request, account, proven is not null, services, context);
 
         await OnRegisteredAsync(request, account, context);
 
@@ -118,32 +127,15 @@ public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
         return Task.FromResult(services.AnswerFor<TResponse>(account));
     }
 
-    private static List<NewIdentifier> ReadIdentifiers(TRequest request, AccountServices<TAccount, TSession> services)
+    private static List<AuthDestination> ReadIdentifiers(TRequest request, AccountServices<TAccount, TSession> services)
     {
-        var identifiers = new List<NewIdentifier>();
+        var identifiers = new List<AuthDestination>();
 
         if (!string.IsNullOrWhiteSpace(request.Phone))
-        {
-            // An account without the column would lose the value without a word.
-            if (!typeof(IPhoneAuthAccount).IsAssignableFrom(typeof(TAccount)))
-                throw AuthAnswers.Refuse(AuthResultCode.IdentifierInvalid, nameof(request.Phone));
-
-            var phone = services.Keys.Normalize(AuthIdentifierKind.Phone, request.Phone)
-                ?? throw AuthAnswers.Refuse(AuthResultCode.IdentifierInvalid, nameof(request.Phone));
-
-            identifiers.Add(new(AuthIdentifierKind.Phone, phone, nameof(request.Phone)));
-        }
+            identifiers.Add(services.ReadPhone(request.Phone, nameof(request.Phone)));
 
         if (!string.IsNullOrWhiteSpace(request.Email))
-        {
-            if (!typeof(IEmailAuthAccount).IsAssignableFrom(typeof(TAccount)))
-                throw AuthAnswers.Refuse(AuthResultCode.IdentifierInvalid, nameof(request.Email));
-
-            if (services.Keys.Normalize(AuthIdentifierKind.Email, request.Email) is null)
-                throw AuthAnswers.Refuse(AuthResultCode.IdentifierInvalid, nameof(request.Email));
-
-            identifiers.Add(new(AuthIdentifierKind.Email, request.Email.Trim(), nameof(request.Email)));
-        }
+            identifiers.Add(services.ReadEmail(request.Email, nameof(request.Email)));
 
         if (identifiers.Count == 0)
             throw AuthAnswers.Refuse(AuthResultCode.InvalidRequest);
@@ -151,81 +143,68 @@ public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
         return identifiers;
     }
 
-    // The rules only, which cost nothing, so a password that breaks one is not counted as an attempt.
-    private static void CheckPassword(string password, List<NewIdentifier> identifiers, AccountServices<TAccount, TSession> services)
+    // The checks that cost nothing, so a request that fails one is not counted as an attempt.
+    private static void CheckProofs(TRequest request, List<AuthDestination> identifiers, AccountServices<TAccount, TSession> services)
     {
-        foreach (var identifier in identifiers)
+        var takesPassword = services.Options.Password.Enabled;
+        var hasCode = !string.IsNullOrWhiteSpace(request.Code);
+
+        // One the host does not take is refused and not dropped: the person would believe the account has it.
+        if (takesPassword != !string.IsNullOrEmpty(request.Password))
+            throw AuthAnswers.Refuse(AuthResultCode.InvalidRequest, nameof(request.Password));
+
+        if (takesPassword)
+            services.RequireGoodPassword(request.Password!, [.. identifiers.Select(x => x.Value)], nameof(request.Password));
+
+        // Without a password the code is the only proof there is.
+        if (!takesPassword && !hasCode)
+            throw AuthAnswers.Refuse(AuthResultCode.InvalidRequest, nameof(request.Code));
+
+        if (hasCode && !identifiers.Any(x => services.Sends(x.Kind)))
+            throw AuthAnswers.Refuse(AuthResultCode.InvalidRequest, nameof(request.Code));
+    }
+
+    // The phone or the email the code proves, or null without one. A wrong code stays counted, and there is no account then.
+    private static async Task<AuthDestination?> CheckCodeAsync(
+        string? code,
+        List<AuthDestination> identifiers,
+        AccountServices<TAccount, TSession> services,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return null;
+
+        var refusal = AuthResultCode.CodeNotSent;
+
+        // The phone first, then the email: the next is asked only when none was sent to the one before.
+        foreach (var identifier in identifiers.Where(x => services.Sends(x.Kind)))
         {
-            if (services.Passwords.Policy.Validate(password, identifier.Value) is { } failure)
-                throw AuthAnswers.Refuse(AuthResultCodes.Of(failure), nameof(RegisterRequest.Password));
+            var result = await services.Codes!.CheckAsync(identifier, AuthCodePurposes.Register, code, cancellationToken);
+
+            if (result is null)
+                return identifier;
+
+            refusal = result.Value;
+
+            if (refusal != AuthResultCode.CodeNotSent)
+                break;
         }
+
+        throw AuthAnswers.Refuse(refusal, nameof(RegisterRequest.Code));
     }
 
     // The slow hash, before the transaction. Returns the security version the password raised.
-    private static long SetPassword(
-        string password,
-        TAccount account,
-        List<NewIdentifier> identifiers,
-        AccountServices<TAccount, TSession> services)
+    private static long SetPassword(string password, TAccount account, AccountServices<TAccount, TSession> services)
     {
         var state = new AuthSecurityState();
-        var withPassword = (IPasswordAuthAccount)account;
-
-        var prepared = services.Passwords.Prepare(withPassword, state, identifiers[0].Value, password);
+        var prepared = services.PreparePassword(account, state, password);
 
         if (prepared.Failure is { } failure)
             throw AuthAnswers.Refuse(AuthResultCodes.Of(failure), nameof(RegisterRequest.Password));
 
-        services.Passwords.Set(prepared.Password!, withPassword, state);
+        services.Passwords.Set(prepared.Password!, (IPasswordAuthAccount)account, state);
 
         return state.SecurityVersion;
-    }
-
-    private static async Task SaveAsync(
-        TAccount account,
-        long securityVersion,
-        List<NewIdentifier> identifiers,
-        AccountServices<TAccount, TSession> services,
-        CancellationToken cancellationToken)
-    {
-        await using var transaction = await services.Db.Database.BeginTransactionAsync(cancellationToken);
-
-        try
-        {
-            // Saved first: the rows below need the account's ID.
-            await services.Store.AddAsync(account, cancellationToken);
-
-            foreach (var identifier in identifiers)
-            {
-                var result = await services.Identifiers.SetAsync(account.ID, identifier.Kind, identifier.Value, verified: false, cancellationToken);
-
-                if (AuthResultCodes.Of(result) is { } code)
-                    throw AuthAnswers.Refuse(code, identifier.Field);
-            }
-
-            var state = await services.Security.LockAsync(account.ID, cancellationToken);
-
-            state.SecurityVersion = securityVersion;
-
-            try
-            {
-                await services.Security.SaveAsync(state, cancellationToken);
-            }
-            catch (DbUpdateException)
-            {
-                // Off SQL Server nothing locks the identifier, so the second of two registrations at once fails here.
-                throw AuthAnswers.Refuse(AuthResultCode.Conflict);
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-        }
-        catch
-        {
-            // The transaction rolls back as it is disposed. The context still holds its rows as if they were saved.
-            services.Db.ChangeTracker.Clear();
-
-            throw;
-        }
     }
 
     // Null when the account may not sign in yet. The account is complete by now, so a session that cannot be made is not
@@ -233,11 +212,11 @@ public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
     private async Task<AuthTokens?> SignInAsync(
         TRequest request,
         TAccount account,
+        bool proven,
         AccountServices<TAccount, TSession> services,
         AuthEndpointContext context)
     {
-        // Nothing has proven the phone or the email yet.
-        if (services.Options.Password.VerifiedOnly)
+        if (!proven && services.Options.Password.VerifiedOnly)
             return null;
 
         if (!account.CanSignIn || !await CanSignInAsync(account, context))
@@ -254,6 +233,4 @@ public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
             return null;
         }
     }
-
-    private sealed record NewIdentifier(AuthIdentifierKind Kind, string Value, string Field);
 }

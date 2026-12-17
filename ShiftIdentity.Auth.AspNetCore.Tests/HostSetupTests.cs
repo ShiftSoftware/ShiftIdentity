@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using ShiftSoftware.ShiftEntity.Core;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.Challenges;
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.Throttling;
@@ -159,6 +161,89 @@ public sealed class HostSetupTests
         Assert.Contains(message, error.Message);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_table_of_linked_accounts_is_there_while_a_provider_is_on(bool on)
+    {
+        // Without a ClientId: a design-time tool has none, and makes the same model.
+        using var provider = Services(sqlServer: true, o =>
+        {
+            o.Providers.Microsoft.Enabled = on;
+            o.Tables.Schema = "auth";
+            o.Tables.ProviderLinks = "Links";
+        });
+
+        using var scope = provider.CreateScope();
+
+        var links = scope.ServiceProvider.GetRequiredService<TestDb>().Model.FindEntityType(typeof(AuthProviderLink));
+
+        Assert.Equal(on ? "auth.Links" : null, links?.GetSchemaQualifiedTableName());
+    }
+
+    [Fact]
+    public async Task Codes_and_providers_need_their_tables()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TestHost.StartAsync<ConfiguredPlainDb, Customer, CustomerSession>(options: o =>
+            {
+                Flow.WithCodes(o);
+
+                o.Providers.Google.Enabled = true;
+            }));
+
+        Assert.Contains("ConfigureAuthChallenges", error.Message);
+        Assert.Contains("ConfigureAuthProviderLinks", error.Message);
+    }
+
+    [Fact]
+    public async Task Codes_need_an_account_with_the_column()
+    {
+        var email = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TestHost.StartAsync<VisitorDb, Visitor, VisitorSession>(options: o =>
+            {
+                o.Password.Enabled = false;
+                o.Codes.UseEmail<TestSender>();
+            }));
+
+        var phone = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TestHost.StartAsync<VisitorDb, Subscriber, SubscriberSession>(options: o =>
+            {
+                o.Password.Enabled = false;
+                o.Codes.UsePhone<TestSender>();
+            }));
+
+        Assert.Contains("Codes by email are on, but Visitor does not implement IEmailAuthAccount", email.Message);
+        Assert.Contains("Codes by phone are on, but Subscriber does not implement IPhoneAuthAccount", phone.Message);
+    }
+
+    [Theory]
+    [InlineData("google", "Sign-in with Google is on but has no ClientId")]
+    [InlineData("microsoft", "Sign-in with Microsoft is on but has no ClientId")]
+    [InlineData("step", "StepLifetime")]
+    public async Task A_wrong_setting_of_a_provider_or_a_step_stops_the_mapping(string wrong, string message)
+    {
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => TestHost.StartAsync(options: o =>
+        {
+            switch (wrong)
+            {
+                case "google":
+                    o.Providers.Google.Enabled = true;
+                    break;
+
+                case "microsoft":
+                    o.Providers.Microsoft.Enabled = true;
+                    break;
+
+                default:
+                    o.Password.StepLifetime = TimeSpan.Zero;
+                    break;
+            }
+        }));
+
+        Assert.Contains(message, error.Message);
+    }
+
     private static ServiceProvider Services(bool sqlServer, Action<ShiftAuthOptions<Customer>>? options = null)
     {
         var services = new ServiceCollection();
@@ -180,6 +265,16 @@ public sealed class HostSetupTests
 
         return services.BuildServiceProvider();
     }
+
+    /// <summary>An account with an email and no phone.</summary>
+    public sealed class Subscriber : ShiftEntity<Subscriber>, IEmailAuthAccount
+    {
+        public string? Email { get; set; }
+
+        public bool CanSignIn => !IsDeleted;
+    }
+
+    public sealed class SubscriberSession : AuthSession<SubscriberSession>;
 
     /// <summary>Not a ShiftDbContext, so nothing configures the package's part.</summary>
     public sealed class PlainDb(DbContextOptions<PlainDb> options) : DbContext(options)

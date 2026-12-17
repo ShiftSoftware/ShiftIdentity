@@ -33,5 +33,11 @@ public sealed class AuthConversions : ShiftMapperConversions
         IgnoreMember<AccountResponse>(x => x.ID, MemberRole.Destination);
         IgnoreMember<AccountResponse>(x => x.Phone, MemberRole.Destination);
         IgnoreMember<AccountResponse>(x => x.Email, MemberRole.Destination);
+
+        IgnoreMember<SessionView>(x => x.ID, MemberRole.Destination);
+        IgnoreMember<SessionView>(x => x.Current, MemberRole.Destination);
+        IgnoreMember<SessionView>(x => x.DeviceID, MemberRole.Destination);
+        IgnoreMember<SessionView>(x => x.SignedInAt, MemberRole.Destination);
+        IgnoreMember<SessionView>(x => x.LastSeenAt, MemberRole.Destination);
     }
 }

@@ -20,7 +20,8 @@ public class SignInEndpoint<TAccount, TSession> : SignInEndpoint<TAccount, TSess
 /// The steps, in order: <see cref="CheckAsync"/>, the attempt limits, the password, <see cref="CanSignInAsync"/>, the
 /// session, <see cref="OnSignedInAsync"/>. An account with an authenticator gets no session here: the answer is
 /// <see cref="SignInStep.Mfa"/> with a pending value, and <see cref="MfaSignInEndpoint{TAccount, TSession, TRequest}"/>
-/// finishes the sign-in.
+/// takes its code. One that owes a new password is answered <see cref="SignInStep.ChangePassword"/> the same way, and
+/// <see cref="NewPasswordSignInEndpoint{TAccount, TSession, TRequest}"/> sets it.
 /// </remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
@@ -45,17 +46,8 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
         if (!await CanSignInAsync(account, context))
             throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
 
-        if (services.Mfa is { } mfa && state.HasAuthenticator)
-        {
-            return AuthEndpointResult<SignInResponse>.Ok(new()
-            {
-                Step = SignInStep.Mfa,
-                Pending = mfa.Steps.WriteSignIn(new(account.ID, state.SecurityVersion, state.FactorGeneration, request.DeviceID)),
-            });
-        }
-
-        if (((IPasswordAuthAccount)account).RequireChangePassword)
-            return AuthEndpointResult<SignInResponse>.Ok(new() { Step = SignInStep.ChangePassword });
+        if (services.NextStep(account, state, request.DeviceID) is { } step)
+            return AuthEndpointResult<SignInResponse>.Ok(step);
 
         var (session, tokens) = await services.StartSessionAsync(account, request.DeviceID, state.SecurityVersion, context.CancellationToken);
 
@@ -81,8 +73,8 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
     protected virtual Task<bool> CanSignInAsync(TAccount account, AuthEndpointContext context) => Task.FromResult(true);
 
     /// <summary>
-    /// The host's own work after the session was saved. A sign-in that takes a code ends in
-    /// <see cref="MfaSignInEndpoint{TAccount, TSession, TRequest}"/>, which has this step too.
+    /// The host's own work after the session was saved. A sign-in with another step ends in that step's endpoint, which has
+    /// this one too.
     /// </summary>
     protected virtual Task OnSignedInAsync(TRequest request, TAccount account, TSession session, AuthEndpointContext context) => Task.CompletedTask;
 
@@ -137,9 +129,7 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
 
             // The count is cleared by a sign-in that is complete. Cleared by the password alone, whoever knows it could try
             // codes without end.
-            var needsCode = services.Mfa is not null && state.HasAuthenticator;
-
-            if (!needsCode && !withPassword.RequireChangePassword)
+            if (services.IsComplete(account, state))
                 services.Budget.Clear(state);
         }
 

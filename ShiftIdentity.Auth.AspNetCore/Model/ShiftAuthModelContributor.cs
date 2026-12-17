@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using ShiftSoftware.ShiftEntity.EFCore;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.Challenges;
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.Throttling;
@@ -23,10 +24,14 @@ internal sealed class ShiftAuthModelContributor<TDbContext, TAccount, TSession> 
         .GetMethod(nameof(AuthAccountModel.ConfigureAuthAccount))!;
 
     private readonly ShiftAuthTables tables;
+    private readonly bool providers;
 
-    public ShiftAuthModelContributor(ShiftAuthTables tables)
+    /// <param name="tables">The tables' names.</param>
+    /// <param name="providers">Whether an account may sign in with a provider, which needs a table more.</param>
+    public ShiftAuthModelContributor(ShiftAuthTables tables, bool providers)
     {
         this.tables = tables;
+        this.providers = providers;
     }
 
     // ShiftEntity calls the overload with the context; without one there is no telling whose model this is.
@@ -74,6 +79,17 @@ internal sealed class ShiftAuthModelContributor<TDbContext, TAccount, TSession> 
         });
 
         modelBuilder.ConfigureAuthThrottle(tables.Throttle, tables.Schema, sqlServer);
+
+        if (!providers)
+            return;
+
+        modelBuilder.ConfigureAuthProviderLinks<TAccount>(new()
+        {
+            Name = tables.ProviderLinks,
+            Schema = tables.Schema,
+            RequireEmail = false,
+            ForSqlServer = sqlServer,
+        });
     }
 }
 

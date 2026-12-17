@@ -147,7 +147,9 @@ internal sealed class AuthEndpointRegistry
             if (definition == typeof(AuthEndpoint<,>))
                 yield break;
 
-            yield return definition;
+            // A base that several endpoints share says nothing about which of them a class is for.
+            if (!definition.IsAbstract)
+                yield return definition;
         }
     }
 

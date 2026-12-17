@@ -12,6 +12,12 @@ public sealed record PhoneCodeRequest(string Purpose, string Phone)
 
     /// <summary>Passed to the provider untouched (<see cref="PhoneCodeMessage.Context"/>): a language, a channel.</summary>
     public object? Context { get; init; }
+
+    /// <summary>
+    /// False counts and answers the send like any other and delivers nothing, and no code is accepted for it: for a number
+    /// no account has, so that the answer does not say so.
+    /// </summary>
+    public bool Deliver { get; init; } = true;
 }
 
 /// <summary>What a send did.</summary>

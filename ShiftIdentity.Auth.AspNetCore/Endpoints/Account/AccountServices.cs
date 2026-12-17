@@ -4,8 +4,12 @@ using Microsoft.Extensions.DependencyInjection;
 using ShiftMapper;
 using ShiftSoftware.ShiftEntity.Core;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Codes;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Providers;
+using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
@@ -18,7 +22,7 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 /// What the account endpoints share: the level 2 services, all on the request's one context, and the few steps more than
 /// one endpoint takes. Created once per request.
 /// </summary>
-internal sealed class AccountServices<TAccount, TSession>
+internal sealed partial class AccountServices<TAccount, TSession>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
 {
@@ -84,6 +88,15 @@ internal sealed class AccountServices<TAccount, TSession>
     /// <summary>The authenticator's services; null while the host has it off.</summary>
     public MfaServices? Mfa => provider.GetService<MfaServices>();
 
+    /// <summary>The phone and email codes; null while the host sends none.</summary>
+    public CodeServices? Codes => provider.GetService<CodeServices>();
+
+    /// <summary>The sign-in providers; null while the host has none on.</summary>
+    public ProviderServices? Providers => provider.GetService<ProviderServices>();
+
+    /// <summary>The values that carry a sign-in to its new password.</summary>
+    public AuthPendingSteps NewPasswordSteps => provider.GetRequiredService<NewPasswordServices>().Steps;
+
     // Asked for only when a host extended a type: without that there is nothing to map and the host may have no mapper.
     public IMapper Mapper => provider.GetRequiredService<IMapper>();
 
@@ -138,11 +151,24 @@ internal sealed class AccountServices<TAccount, TSession>
     }
 
     /// <summary>Saves the locked state with the rest of the change, and commits.</summary>
-    public async Task CommitAsync(IDbContextTransaction transaction, AuthSecurityState state, CancellationToken cancellationToken)
+    public Task CommitAsync(IDbContextTransaction transaction, AuthSecurityState state, CancellationToken cancellationToken)
+    {
+        return CommitAsync(transaction, null, state, cancellationToken);
+    }
+
+    /// <summary>
+    /// Saves the locked state with the rest of the change, and commits. A changed <paramref name="account"/> is saved through
+    /// the account store, so the host's own repository sees it.
+    /// </summary>
+    public async Task CommitAsync(
+        IDbContextTransaction transaction,
+        TAccount? account,
+        AuthSecurityState state,
+        CancellationToken cancellationToken)
     {
         try
         {
-            await Security.SaveAsync(state, cancellationToken);
+            await SaveAsync(account, state, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
@@ -186,6 +212,7 @@ internal sealed class AccountServices<TAccount, TSession>
     /// <param name="sessionID">The session asking, which stays signed in.</param>
     /// <param name="change">Changes the locked state and answers null, or the refusal. It may run more than once.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
+    /// <remarks>The account is read again under the lock, so the change may be on it too.</remarks>
     public async Task ChangeSecurityAsync(
         TAccount account,
         long sessionID,
@@ -199,23 +226,37 @@ internal sealed class AccountServices<TAccount, TSession>
             sessionID,
             async token =>
             {
-                var state = await Security.LockAsync(account.ID, token);
+                var state = await LockAsync(account, token)
+                    ?? throw AuthAnswers.Refuse(AuthResultCode.SessionUnknown);
 
                 refusal = change(state);
 
-                await Security.SaveAsync(state, token);
+                await SaveAsync(account, state, token);
             },
             cancellationToken);
 
         if (!live)
             throw AuthAnswers.Refuse(AuthResultCode.SessionEnded);
 
-        // Both requests that change the authenticator name the code's field so.
-        if (refusal == AuthResultCode.CodeWrong)
-            throw AuthAnswers.Refuse(AuthResultCode.CodeWrong, "Code");
+        if (refusal is not { } code)
+            return;
 
-        if (refusal is { } other)
-            throw AuthAnswers.Refuse(other);
+        // The requests that end here name the same thing the same way.
+        throw code switch
+        {
+            AuthResultCode.CodeWrong => AuthAnswers.Refuse(code, nameof(MfaActivateRequest.Code)),
+            AuthResultCode.PasswordWrong => AuthAnswers.Refuse(code, nameof(ChangePasswordRequest.CurrentPassword)),
+            AuthResultCode.PasswordSameAsCurrent => AuthAnswers.Refuse(code, nameof(ChangePasswordRequest.NewPassword)),
+            _ => AuthAnswers.Refuse(code),
+        };
+    }
+
+    private async Task SaveAsync(TAccount? account, AuthSecurityState state, CancellationToken cancellationToken)
+    {
+        if (account is not null && Db.Entry(account).State == EntityState.Modified)
+            await Security.SaveAsync(state, token => Store.UpdateAsync(account, token), cancellationToken);
+        else
+            await Security.SaveAsync(state, cancellationToken);
     }
 
     /// <summary>
@@ -262,15 +303,39 @@ internal sealed class AccountServices<TAccount, TSession>
         return response;
     }
 
-    // As the host encodes the account's ID everywhere else: by the view DTO of its repository.
-    private string Encode(long id)
+    /// <summary>
+    /// An ID in an answer, as the host encodes the account's everywhere else: by the view DTO of its repository. A session's
+    /// is encoded the same way.
+    /// </summary>
+    public string Encode(long id)
     {
         if (registration.AccountStore.ViewType is { } view && provider.GetService<IHashIdService>() is { } hashIds)
             return hashIds.Encode(id, view);
 
         return id.ToString(CultureInfo.InvariantCulture);
     }
+
+    /// <summary>The ID that <see cref="Encode"/> made a text of, or null when it made no such text.</summary>
+    public long? Decode(string text)
+    {
+        if (registration.AccountStore.ViewType is { } view && provider.GetService<IHashIdService>() is { } hashIds)
+        {
+            try
+            {
+                return hashIds.Decode(text, view);
+            }
+            catch (Exception exception) when (exception is FormatException or OverflowException)
+            {
+                return null;
+            }
+        }
+
+        return long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
+    }
 }
+
+/// <summary>The steps of a sign-in that ends with a new password. Registered only while passwords are on.</summary>
+internal sealed record NewPasswordServices(AuthPendingSteps Steps);
 
 /// <summary>The key the throttle's values are hashed with.</summary>
 internal sealed record AuthThrottleSecret(byte[] Value);

@@ -16,7 +16,7 @@ partial class SampleDbModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217180318_Authenticator";
+    public override string LastMigrationId => "20261217201514_ProviderLinks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -268,6 +268,62 @@ partial class SampleDbModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("ShiftSoftware.ShiftIdentity.Auth.ExternalLogins.AuthProviderLink", b =>
+            {
+                b.Property<Guid>("ID")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<long>("AccountID")
+                    .HasColumnType("bigint")
+                    .HasColumnName("AccountID");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Email")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)");
+
+                b.Property<string>("EmailLookupKey")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)")
+                    .UseCollation("Latin1_General_100_BIN2");
+
+                b.Property<DateTimeOffset>("LastUsedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("ObjectID")
+                    .IsRequired()
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)")
+                    .UseCollation("Latin1_General_100_BIN2");
+
+                b.Property<bool>("PersonalAccount")
+                    .HasColumnType("bit");
+
+                b.Property<int>("Provider")
+                    .HasColumnType("int");
+
+                b.Property<string>("TenantID")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)")
+                    .UseCollation("Latin1_General_100_BIN2");
+
+                b.HasKey("ID");
+
+                b.HasIndex("AccountID");
+
+                b.HasIndex("Provider", "TenantID", "ObjectID")
+                    .IsUnique();
+
+                b.ToTable("AuthProviderLinks", t =>
+                    {
+                        t.HasCheckConstraint("CK_AuthProviderLink", "[Provider] IN (1, 2) AND DATALENGTH([TenantID]) > 0 AND DATALENGTH([ObjectID]) > 0 AND ([EmailLookupKey] IS NULL OR DATALENGTH([EmailLookupKey]) > 0)");
+                    });
+            });
+
         modelBuilder.Entity("ShiftSoftware.ShiftIdentity.Auth.Identifiers.AuthIdentifier", b =>
             {
                 var iD = b.Property<long>("ID")
@@ -351,6 +407,15 @@ partial class SampleDbModelSnapshot : ModelSnapshot
                 b.HasOne("ShiftIdentity.Auth.Sample.Data.Customer", null)
                     .WithOne()
                     .HasForeignKey("ShiftSoftware.ShiftIdentity.Auth.Accounts.AuthSecurityState", "AccountID")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ShiftSoftware.ShiftIdentity.Auth.ExternalLogins.AuthProviderLink", b =>
+            {
+                b.HasOne("ShiftIdentity.Auth.Sample.Data.Customer", null)
+                    .WithMany()
+                    .HasForeignKey("AccountID")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

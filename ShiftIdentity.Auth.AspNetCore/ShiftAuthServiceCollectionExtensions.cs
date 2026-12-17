@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using ShiftSoftware.ShiftEntity.Core.Phones;
 using ShiftSoftware.ShiftEntity.EFCore;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
@@ -9,8 +10,15 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Codes;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Providers;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Model;
+using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
+using ShiftSoftware.ShiftIdentity.Auth.Challenges;
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
@@ -18,6 +26,7 @@ using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using ShiftSoftware.ShiftIdentity.Auth.Tokens;
 using ShiftSoftware.ShiftIdentity.Auth.Validation;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -79,7 +88,9 @@ public static class ShiftAuthServiceCollectionExtensions
 
         services.AddSingleton(registration);
         services.AddSingleton(options);
-        services.AddSingleton<IModelBuildingContributor>(new ShiftAuthModelContributor<TDbContext, TAccount, TSession>(options.Tables));
+        services.AddSingleton<IModelBuildingContributor>(new ShiftAuthModelContributor<TDbContext, TAccount, TSession>(
+            options.Tables,
+            options.Providers.Enabled));
 
         AddServices<TDbContext, TAccount, TSession>(services, options);
         AddScheme(services, options);
@@ -130,7 +141,52 @@ public static class ShiftAuthServiceCollectionExtensions
         if (options.Mfa.Enabled)
             services.AddSingleton(_ => new MfaServices(options.Mfa));
 
+        if (options.Password.Enabled)
+            services.AddSingleton(_ => NewPasswordServicesOf(options));
+
+        if (options.Codes.Enabled)
+            AddCodes<TDbContext, TAccount>(services, options);
+
+        if (options.Providers.Enabled)
+        {
+            services.AddHttpClient(ShiftAuthProviderOptions.HttpClientName);
+
+            services.AddSingleton(x => new ProviderServices(
+                options.Providers,
+                x.GetRequiredService<IHttpClientFactory>(),
+                x.GetRequiredService<ILogger<ProviderServices>>()));
+        }
+
         services.AddScoped<AccountServices<TAccount, TSession>>();
+    }
+
+    // PhoneCodes and EmailCodes are there for the host's own endpoints too, under the same limits.
+    private static void AddCodes<TDbContext, TAccount>(IServiceCollection services, ShiftAuthOptions<TAccount> options)
+        where TDbContext : DbContext
+        where TAccount : class, IAuthAccount
+    {
+        var codes = options.Codes;
+
+        if (codes.PhoneProvider is { } phoneProvider)
+        {
+            services.AddScoped(x => new PhoneCodes(
+                x.GetRequiredService<TDbContext>(),
+                (IPhoneCodeProvider)ActivatorUtilities.GetServiceOrCreateInstance(x, phoneProvider),
+                WithSecret(codes.Phone, options)));
+        }
+
+        if (codes.EmailProvider is { } emailProvider)
+        {
+            services.AddScoped(x => new EmailCodes(
+                x.GetRequiredService<TDbContext>(),
+                (IEmailCodeProvider)ActivatorUtilities.GetServiceOrCreateInstance(x, emailProvider),
+                WithSecret(codes.Email, options)));
+        }
+
+        services.AddScoped(x => new CodeServices(
+            codes.PhoneProvider is null ? null : x.GetRequiredService<PhoneCodes>(),
+            codes.EmailProvider is null ? null : x.GetRequiredService<EmailCodes>(),
+            x.GetRequiredService<ILogger<CodeServices>>()));
     }
 
     // The scheme of the access tokens. Its parameters are built when first needed, as the keys are.
@@ -154,13 +210,19 @@ public static class ShiftAuthServiceCollectionExtensions
     {
         var endpoints = registration.Endpoints;
 
-        if (options.Password.Enabled)
+        if (options.Password.Enabled || options.Codes.Enabled)
         {
             endpoints.Add(new(AuthEndpoints.Register, AuthEndpointGroups.Account, HttpMethods.Post, "register",
                 typeof(RegisterEndpoint<TAccount, TSession>)));
+        }
 
+        if (options.Password.Enabled)
+        {
             endpoints.Add(new(AuthEndpoints.SignIn, AuthEndpointGroups.Account, HttpMethods.Post, "login",
                 typeof(SignInEndpoint<TAccount, TSession>)));
+
+            endpoints.Add(new(AuthEndpoints.SignInNewPassword, AuthEndpointGroups.Account, HttpMethods.Post, "login/password",
+                typeof(NewPasswordSignInEndpoint<TAccount, TSession>)));
         }
 
         endpoints.Add(new(AuthEndpoints.Refresh, AuthEndpointGroups.Account, HttpMethods.Post, "refresh",
@@ -182,8 +244,89 @@ public static class ShiftAuthServiceCollectionExtensions
             OnlyWhenReplaced = true,
         });
 
+        if (options.Codes.Enabled)
+            AddCodeEndpoints<TAccount, TSession>(endpoints);
+
+        if (options.Password.Enabled)
+            AddPasswordEndpoints<TAccount, TSession>(endpoints, withCodes: options.Codes.Enabled);
+
+        // Without rotation every copy of a refresh token looks like the one device it was given to, so a list of devices would
+        // say less than a person reads in it.
+        if (options.Sessions.RotateRefreshTokens)
+            AddSessionEndpoints<TAccount, TSession>(endpoints);
+
+        AddProviderEndpoints<TAccount, TSession>(endpoints, options.Providers);
+
         if (options.Mfa.Enabled)
             AddMfaEndpoints<TAccount, TSession>(endpoints);
+    }
+
+    private static void AddCodeEndpoints<TAccount, TSession>(AuthEndpointRegistry endpoints)
+        where TAccount : class, IAuthAccount, new()
+        where TSession : AuthSession<TSession>, new()
+    {
+        endpoints.Add(new(AuthEndpoints.SendCode, AuthEndpointGroups.Codes, HttpMethods.Post, "codes/send",
+            typeof(SendCodeEndpoint<TAccount, TSession>)));
+
+        endpoints.Add(new(AuthEndpoints.SignInCode, AuthEndpointGroups.Codes, HttpMethods.Post, "login/code",
+            typeof(CodeSignInEndpoint<TAccount, TSession>)));
+    }
+
+    private static void AddPasswordEndpoints<TAccount, TSession>(AuthEndpointRegistry endpoints, bool withCodes)
+        where TAccount : class, IAuthAccount, new()
+        where TSession : AuthSession<TSession>, new()
+    {
+        if (withCodes)
+        {
+            endpoints.Add(new(AuthEndpoints.ForgotPassword, AuthEndpointGroups.Password, HttpMethods.Post, "password/forgot",
+                typeof(ForgotPasswordEndpoint<TAccount, TSession>)));
+
+            endpoints.Add(new(AuthEndpoints.ResetPassword, AuthEndpointGroups.Password, HttpMethods.Post, "password/reset",
+                typeof(ResetPasswordEndpoint<TAccount, TSession>)));
+        }
+
+        endpoints.Add(new(AuthEndpoints.ChangePassword, AuthEndpointGroups.Password, HttpMethods.Post, "password/change",
+            typeof(ChangePasswordEndpoint<TAccount, TSession>))
+        {
+            SignedIn = true,
+        });
+    }
+
+    private static void AddSessionEndpoints<TAccount, TSession>(AuthEndpointRegistry endpoints)
+        where TAccount : class, IAuthAccount, new()
+        where TSession : AuthSession<TSession>, new()
+    {
+        endpoints.Add(new(AuthEndpoints.Sessions, AuthEndpointGroups.Sessions, HttpMethods.Get, "sessions",
+            typeof(SessionsEndpoint<TAccount, TSession>))
+        {
+            SignedIn = true,
+        });
+
+        endpoints.Add(new(AuthEndpoints.SignOutSession, AuthEndpointGroups.Sessions, HttpMethods.Post, "sessions/sign-out",
+            typeof(SignOutSessionEndpoint<TAccount, TSession>))
+        {
+            SignedIn = true,
+        });
+
+        endpoints.Add(new(AuthEndpoints.SignOutOthers, AuthEndpointGroups.Sessions, HttpMethods.Post, "sessions/sign-out-others",
+            typeof(SignOutOthersEndpoint<TAccount, TSession>)));
+    }
+
+    private static void AddProviderEndpoints<TAccount, TSession>(AuthEndpointRegistry endpoints, ShiftAuthProviderOptions options)
+        where TAccount : class, IAuthAccount, new()
+        where TSession : AuthSession<TSession>, new()
+    {
+        if (options.Google.Enabled)
+        {
+            endpoints.Add(new(AuthEndpoints.SignInGoogle, AuthEndpointGroups.Providers, HttpMethods.Post, "providers/google",
+                typeof(GoogleSignInEndpoint<TAccount, TSession>)));
+        }
+
+        if (options.Microsoft.Enabled)
+        {
+            endpoints.Add(new(AuthEndpoints.SignInMicrosoft, AuthEndpointGroups.Providers, HttpMethods.Post, "providers/microsoft",
+                typeof(MicrosoftSignInEndpoint<TAccount, TSession>)));
+        }
     }
 
     private static void AddMfaEndpoints<TAccount, TSession>(AuthEndpointRegistry endpoints)
@@ -233,6 +376,12 @@ public static class ShiftAuthServiceCollectionExtensions
                 $"AddShiftAuthEndpoints(o => o.Password.Enabled = false).");
         }
 
+        if (options.Codes.PhoneProvider is not null && !typeof(IPhoneAuthAccount).IsAssignableFrom(typeof(TAccount)))
+            throw NoColumnFor<TAccount>("phone", nameof(IPhoneAuthAccount));
+
+        if (options.Codes.EmailProvider is not null && !typeof(IEmailAuthAccount).IsAssignableFrom(typeof(TAccount)))
+            throw NoColumnFor<TAccount>("email", nameof(IEmailAuthAccount));
+
         if (options.Mfa.Enabled && !options.Password.Enabled)
         {
             throw new InvalidOperationException(
@@ -249,13 +398,19 @@ public static class ShiftAuthServiceCollectionExtensions
 
         var model = provider.GetRequiredService<TDbContext>().Model;
 
-        (Type Entity, string Call)[] tables =
+        List<(Type Entity, string Call)> tables =
         [
             (typeof(TSession), "ConfigureAuthSessions"),
             (typeof(AuthIdentifier), "ConfigureAuthIdentifiers"),
             (typeof(AuthSecurityState), "ConfigureAuthSecurityStates"),
             (typeof(AuthThrottleBucket), "ConfigureAuthThrottle"),
         ];
+
+        if (options.Codes.Enabled)
+            tables.Add((typeof(AuthChallenge), "ConfigureAuthChallenges"));
+
+        if (options.Providers.Enabled)
+            tables.Add((typeof(AuthProviderLink), "ConfigureAuthProviderLinks"));
 
         var missing = tables
             .Where(x => model.FindEntityType(x.Entity) is null)
@@ -275,19 +430,65 @@ public static class ShiftAuthServiceCollectionExtensions
 
         if (options.Mfa.Enabled)
             _ = provider.GetRequiredService<MfaServices>();
+
+        if (options.Password.Enabled)
+            _ = provider.GetRequiredService<NewPasswordServices>();
+
+        if (options.Codes.Enabled)
+            _ = provider.GetRequiredService<CodeServices>();
+
+        if (options.Providers.Enabled)
+            _ = provider.GetRequiredService<ProviderServices>();
     }
 
-    // From the refresh token key, so a host keeps one secret less. A purpose of its own keeps the two apart.
+    private static InvalidOperationException NoColumnFor<TAccount>(string kind, string contract)
+    {
+        return new(
+            $"Codes by {kind} are on, but {typeof(TAccount).Name} does not implement {contract}. " +
+            $"Derive it from AuthAccount<{typeof(TAccount).Name}>, implement the interface, or leave those codes out of " +
+            $"AddShiftAuthEndpoints.");
+    }
+
     private static AuthThrottleSecret ThrottleSecretOf<TAccount>(ShiftAuthOptions<TAccount> options)
         where TAccount : class, IAuthAccount
     {
-        if (options.Throttle.Secret is { } secret)
-            return new(secret);
+        return new(options.Throttle.Secret ?? DeriveKey(options, "throttle"));
+    }
 
-        return new(HKDF.DeriveKey(
+    private static TOptions WithSecret<TOptions, TAccount>(TOptions codes, ShiftAuthOptions<TAccount> options)
+        where TOptions : AuthCodeOptions
+        where TAccount : class, IAuthAccount
+    {
+        if (codes.Secret is not { Length: > 0 })
+            codes.Secret = DeriveKey(options, "codes");
+
+        return codes;
+    }
+
+    private static NewPasswordServices NewPasswordServicesOf<TAccount>(ShiftAuthOptions<TAccount> options)
+        where TAccount : class, IAuthAccount
+    {
+        if (options.Password.StepLifetime <= TimeSpan.Zero)
+            throw new InvalidOperationException("Password needs a StepLifetime above zero.");
+
+        const string keyID = "new-password";
+
+        var keys = new Dictionary<string, string>
+        {
+            [keyID] = Convert.ToBase64String(DeriveKey(options, keyID)),
+        };
+
+        return new(new AuthPendingSteps(new AuthMaterialProtector(keyID, keys), options.Password.StepLifetime));
+    }
+
+    // From the refresh token key, so a host keeps one secret and not one for each use. A purpose of its own keeps them apart.
+    private static byte[] DeriveKey<TAccount>(ShiftAuthOptions<TAccount> options, string purpose)
+        where TAccount : class, IAuthAccount
+    {
+        return HKDF.DeriveKey(
             HashAlgorithmName.SHA256,
             options.Sessions.RefreshTokenKey ?? [],
             32,
-            info: "ShiftIdentity.Auth.AspNetCore:throttle"u8.ToArray()));
+            info: Encoding.UTF8.GetBytes("ShiftIdentity.Auth.AspNetCore:" + purpose));
     }
 }

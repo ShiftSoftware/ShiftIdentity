@@ -60,7 +60,7 @@ public sealed class ContractTests
             "10 PasswordSameAsCurrent", "11 CodeWrong", "12 CodeNotSent", "13 CodeExpired", "14 CodeTooManyAttempts",
             "15 ResendTooSoon", "16 TooManySends", "17 SendFailed", "18 SessionUnknown", "19 SessionEnded",
             "20 SessionHeld", "21 IdentifierInvalid", "22 IdentifierInUse", "23 NotFound", "24 Unavailable",
-            "25 StepExpired", "26 PasswordWrong",
+            "25 StepExpired", "26 PasswordWrong", "27 ProviderTokenRefused",
         ];
 
         Assert.Equal(pinned, Enum.GetValues<AuthResultCode>().Select(x => $"{(int)x} {x}"));
@@ -74,6 +74,8 @@ public sealed class ContractTests
         AssertCodes(AuthResultCodes.Of, AuthPasswordAdmission.Proven);
         AssertCodes(AuthResultCodes.Of, PhoneCodeSendStatus.Sent);
         AssertCodes(AuthResultCodes.Of, PhoneCodeCheckStatus.Accepted);
+        AssertCodes(AuthResultCodes.Of, EmailCodeSendStatus.Sent);
+        AssertCodes(AuthResultCodes.Of, EmailCodeCheckStatus.Accepted);
         AssertCodes(AuthResultCodes.Of, AuthSignInStatus.SignedIn);
         AssertCodes(AuthResultCodes.Of, AuthRefreshStatus.Refreshed);
         AssertCodes(AuthResultCodes.Of, AuthSignOutOthersStatus.SignedOutOthers);

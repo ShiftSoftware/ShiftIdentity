@@ -21,14 +21,17 @@ public record RegisterRequest : IShiftEntityValidatable
     [EmailAddress]
     public string? Email { get; init; }
 
-    /// <summary>The new account's password. Read by the package only: it is never mapped onto the account.</summary>
-    [Required]
+    /// <summary>
+    /// The new account's password: required when the host signs in with passwords, and refused when it does not. Read by the
+    /// package only: it is never mapped onto the account.
+    /// </summary>
     [MaxLength(1024)]
-    public string Password { get; init; } = "";
+    public string? Password { get; init; }
 
     /// <summary>
-    /// The code sent to the phone or the email to prove it, when the host asks for one before an account is made.
-    /// Read by the package only.
+    /// The code sent to the phone or the email to prove it (<see cref="CodePurpose.Register"/>): required when the host takes
+    /// no passwords, and otherwise the account's to give. With both a phone and an email, it is the code sent to the phone, or
+    /// the one sent to the email when none was sent to the phone. Read by the package only.
     /// </summary>
     [MaxLength(16)]
     public string? Code { get; init; }
@@ -134,10 +137,10 @@ public enum SignInStep
     /// <summary>Signed in: the answer has the session's tokens.</summary>
     SignedIn = 1,
 
-    /// <summary>The password is right and the account needs an authenticator code: send it with the pending value.</summary>
+    /// <summary>The account also needs a code of its authenticator: send it with the pending value.</summary>
     Mfa = 2,
 
-    /// <summary>The password is right and must be changed before the account signs in.</summary>
+    /// <summary>The account must set a new password before it signs in: send one with the pending value.</summary>
     ChangePassword = 3,
 }
 

@@ -72,6 +72,33 @@ public sealed class PendingStepTests
     }
 
     [Fact]
+    public void A_sign_in_that_waits_for_a_code_does_not_read_as_one_that_waits_for_a_password()
+    {
+        var waitsForCode = steps.WriteSignIn(SignIn);
+        var waitsForPassword = steps.WriteNewPassword(SignIn);
+
+        Assert.Equal(SignIn, steps.ReadNewPassword(waitsForPassword));
+
+        // Otherwise the password alone would skip the code.
+        Assert.Null(steps.ReadNewPassword(waitsForCode));
+        Assert.Null(steps.ReadSignIn(waitsForPassword));
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        Assert.Null(steps.ReadNewPassword(waitsForPassword));
+    }
+
+    [Fact]
+    public void Steps_made_without_an_authenticator_prepare_no_setup()
+    {
+        var keys = new Dictionary<string, string> { ["one"] = Convert.ToBase64String(new byte[32]) };
+        var alone = new AuthPendingSteps(new AuthMaterialProtector("one", keys), TimeSpan.FromMinutes(5));
+
+        Assert.Equal(SignIn, alone.ReadNewPassword(alone.WriteNewPassword(SignIn)));
+        Assert.Throws<InvalidOperationException>(() => alone.PrepareSetup(Owner, "someone@example.com", Policy));
+    }
+
+    [Fact]
     public void A_setup_opens_only_for_its_owner()
     {
         var setup = steps.PrepareSetup(Owner, "someone@example.com", Policy);

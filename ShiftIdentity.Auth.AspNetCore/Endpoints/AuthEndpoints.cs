@@ -30,6 +30,39 @@ public static class AuthEndpoints
     /// <summary><c>POST login/mfa</c>: <see cref="Account.MfaSignInEndpoint{TAccount, TSession}"/>.</summary>
     public const string SignInMfa = "SignInMfa";
 
+    /// <summary><c>POST login/password</c>: <see cref="Account.NewPasswordSignInEndpoint{TAccount, TSession}"/>.</summary>
+    public const string SignInNewPassword = "SignInNewPassword";
+
+    /// <summary><c>POST codes/send</c>: <see cref="Codes.SendCodeEndpoint{TAccount, TSession}"/>.</summary>
+    public const string SendCode = "SendCode";
+
+    /// <summary><c>POST login/code</c>: <see cref="Account.CodeSignInEndpoint{TAccount, TSession}"/>.</summary>
+    public const string SignInCode = "SignInCode";
+
+    /// <summary><c>POST password/forgot</c>: <see cref="Passwords.ForgotPasswordEndpoint{TAccount, TSession}"/>.</summary>
+    public const string ForgotPassword = "ForgotPassword";
+
+    /// <summary><c>POST password/reset</c>: <see cref="Passwords.ResetPasswordEndpoint{TAccount, TSession}"/>.</summary>
+    public const string ResetPassword = "ResetPassword";
+
+    /// <summary><c>POST password/change</c>: <see cref="Passwords.ChangePasswordEndpoint{TAccount, TSession}"/>.</summary>
+    public const string ChangePassword = "ChangePassword";
+
+    /// <summary><c>GET sessions</c>: <see cref="Sessions.SessionsEndpoint{TAccount, TSession}"/>.</summary>
+    public const string Sessions = "Sessions";
+
+    /// <summary><c>POST sessions/sign-out</c>: <see cref="Sessions.SignOutSessionEndpoint{TAccount, TSession}"/>.</summary>
+    public const string SignOutSession = "SignOutSession";
+
+    /// <summary><c>POST sessions/sign-out-others</c>: <see cref="Sessions.SignOutOthersEndpoint{TAccount, TSession}"/>.</summary>
+    public const string SignOutOthers = "SignOutOthers";
+
+    /// <summary><c>POST providers/google</c>: <see cref="Providers.GoogleSignInEndpoint{TAccount, TSession}"/>.</summary>
+    public const string SignInGoogle = "SignInGoogle";
+
+    /// <summary><c>POST providers/microsoft</c>: <see cref="Providers.MicrosoftSignInEndpoint{TAccount, TSession}"/>.</summary>
+    public const string SignInMicrosoft = "SignInMicrosoft";
+
     /// <summary><c>GET mfa</c>: <see cref="Mfa.MfaStatusEndpoint{TAccount, TSession}"/>.</summary>
     public const string MfaStatus = "MfaStatus";
 
@@ -48,6 +81,20 @@ public static class AuthEndpointGroups
 {
     /// <summary>Register, sign in, refresh, sign out and the signed-in account.</summary>
     public const string Account = "Account";
+
+    /// <summary>Sending a code, and signing in with one. Mapped while the host sends codes.</summary>
+    public const string Codes = "Codes";
+
+    /// <summary>
+    /// Forgot, reset and change the password. Mapped while passwords are on; forgot and reset need the host to send codes.
+    /// </summary>
+    public const string Password = "Password";
+
+    /// <summary>The signed-in account's devices. Mapped while refresh tokens rotate.</summary>
+    public const string Sessions = "Sessions";
+
+    /// <summary>Sign-in with Google and Microsoft. Mapped for each one the host turns on.</summary>
+    public const string Providers = "Providers";
 
     /// <summary>
     /// The signed-in account's authenticator: status, set up, activate, turn off. The sign-in step that takes a code is in

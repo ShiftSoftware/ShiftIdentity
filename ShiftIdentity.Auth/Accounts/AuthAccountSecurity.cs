@@ -69,15 +69,28 @@ public sealed class AuthAccountSecurity
     }
 
     /// <summary>Saves the locked state and everything else changed on the context. The host then commits.</summary>
-    public async Task SaveAsync(AuthSecurityState state, CancellationToken cancellationToken)
+    public Task SaveAsync(AuthSecurityState state, CancellationToken cancellationToken)
+    {
+        return SaveAsync(state, db.SaveChangesAsync, cancellationToken);
+    }
+
+    /// <summary>
+    /// Saves the locked state through <paramref name="save"/>, which saves the context its own way: a host's repository for
+    /// the account, for a change that is on the account too. What it leaves unsaved is saved after it.
+    /// </summary>
+    public async Task SaveAsync(AuthSecurityState state, Func<CancellationToken, Task> save, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(save);
 
         // EF compares the values the caller set only when it looks for changes, and the row version follows the state.
         db.ChangeTracker.DetectChanges();
 
         AuthDatabase.SetRowVersion(db, state, nameof(AuthSecurityState.RowVersion));
 
-        await db.SaveChangesAsync(cancellationToken);
+        await save(cancellationToken);
+
+        if (db.ChangeTracker.HasChanges())
+            await db.SaveChangesAsync(cancellationToken);
     }
 }

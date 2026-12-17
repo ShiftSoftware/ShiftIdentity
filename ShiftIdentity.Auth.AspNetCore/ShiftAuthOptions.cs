@@ -33,6 +33,12 @@ public sealed class ShiftAuthOptions<TAccount>
     /// <summary>A second step after the password, with an authenticator app: off, unless the host turns it on.</summary>
     public ShiftAuthMfaOptions Mfa { get; } = new();
 
+    /// <summary>One-time codes by phone or email: off, unless the host names the service that sends them.</summary>
+    public ShiftAuthCodeOptions Codes { get; } = new();
+
+    /// <summary>Sign-in with Google and Microsoft: off, unless the host turns one on.</summary>
+    public ShiftAuthProviderOptions Providers { get; } = new();
+
     /// <summary>How often sign-in and register may be tried.</summary>
     public ShiftAuthThrottleOptions Throttle { get; } = new();
 
@@ -64,8 +70,8 @@ public sealed class ShiftAuthOptions<TAccount>
 public sealed class ShiftAuthPasswordOptions
 {
     /// <summary>
-    /// Whether accounts register and sign in with a password. Off: the register and sign-in endpoints are not mapped. On
-    /// needs an account that implements <see cref="IPasswordAuthAccount"/>.
+    /// Whether accounts register and sign in with a password. Off: the endpoints that take one are not mapped, and an
+    /// account registers with a code. On needs an account that implements <see cref="IPasswordAuthAccount"/>.
     /// </summary>
     public bool Enabled { get; set; } = true;
 
@@ -81,6 +87,9 @@ public sealed class ShiftAuthPasswordOptions
 
     /// <summary>How many wrong passwords and codes an account takes before it refuses every one for a while.</summary>
     public AuthProofBudgetOptions Budget { get; } = new();
+
+    /// <summary>How long a person has to choose a new password in a sign-in that asks for one.</summary>
+    public TimeSpan StepLifetime { get; set; } = TimeSpan.FromMinutes(10);
 }
 
 /// <summary>
@@ -168,6 +177,9 @@ public sealed class ShiftAuthTables
 
     /// <summary>The one-time codes.</summary>
     public string Challenges { get; set; } = "AuthChallenges";
+
+    /// <summary>The accounts at Google and Microsoft that sign in. In the model only while a provider is on.</summary>
+    public string ProviderLinks { get; set; } = "AuthProviderLinks";
 
     /// <summary>The attempt counts.</summary>
     public string Throttle { get; set; } = "AuthThrottleBuckets";

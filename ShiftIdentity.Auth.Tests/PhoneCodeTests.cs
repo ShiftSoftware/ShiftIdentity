@@ -148,6 +148,30 @@ public sealed class PhoneCodeTests : IAsyncLifetime
         Assert.Equal(PhoneCodeCheckStatus.Accepted, (await Check(next, Now.AddMinutes(1), options: options)).Status);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_send_that_delivers_nothing_is_counted_and_answered_alike_and_no_code_is_right(bool providerChecks)
+    {
+        provider.ChecksCodes = providerChecks;
+        clock.Now = Now;
+
+        await using var db = NewDb();
+        var codes = new PhoneCodes(db, provider, Options()) { Clock = clock };
+
+        var silent = await codes.SendAsync(new(SignIn, Phone) { Deliver = false }, Ct);
+        var real = await codes.SendAsync(new(SignIn, OtherPhone), Ct);
+
+        Assert.Equal(real, silent);
+        Assert.Equal(OtherPhone, Assert.Single(provider.Sent).Phone);
+        Assert.Equal(1, await BucketCount(Phone));
+        Assert.Equal(PhoneCodeSendStatus.ResendTooSoon, (await codes.SendAsync(new(SignIn, Phone) { Deliver = false }, Ct)).Status);
+
+        // The provider is not asked either: it never sent one.
+        Assert.Equal(new(PhoneCodeCheckStatus.Wrong, 4), await Check(FakeProvider.ProviderCode, Now));
+        Assert.Empty(provider.Checked);
+    }
+
     [Fact]
     public async Task A_code_expires_at_the_end_of_its_lifetime()
     {

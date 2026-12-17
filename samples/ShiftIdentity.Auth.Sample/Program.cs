@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
+using ShiftIdentity.Auth.Sample.Codes;
 using ShiftIdentity.Auth.Sample.Data;
 using ShiftIdentity.Auth.Sample.Endpoints;
 using ShiftSoftware.TypeAuth.AspNetCore.Extensions;
@@ -27,8 +28,16 @@ builder.Services
         o.Sessions.RefreshTokenKey = Convert.FromBase64String(settings["RefreshTokenKey"] ?? "");
         o.SigningKeys.PrivateKeyBase64 = settings["PrivateKey"] ?? "";
 
-        // The sample sends no codes yet, so nobody can prove a phone or an email: an account signs in without it.
-        o.Password.VerifiedOnly = false;
+        // Codes to sign in, to register and to set a forgotten password. The sample's sender writes them to the log. A
+        // customer proves their phone or email with one: until then their password does not sign in.
+        o.Codes.UsePhone<LogCodeSender>().UseEmail<LogCodeSender>();
+
+        // The client ID is the one the host's apps ask the provider for a token for. The one in the development settings
+        // belongs to nobody, so put a real one there to sign in.
+        o.Providers.Google.Enabled = true;
+        o.Providers.Google.ClientId = settings["GoogleClientId"] ?? "";
+        o.Providers.Microsoft.Enabled = true;
+        o.Providers.Microsoft.ClientId = settings["MicrosoftClientId"] ?? "";
 
         // A customer can add an authenticator app, and signs in with its code after the password from then on. To change
         // the key, add a second one, make it active, and keep this one for the secrets it encrypted.

@@ -10,6 +10,7 @@ using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
+using ShiftSoftware.ShiftIdentity.Auth.Challenges;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.Throttling;
@@ -144,7 +145,11 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
         {
             return Refused<TResponse>(exception);
         }
-        catch (Exception exception) when (exception is AuthThrottleUnavailableException or AuthSessionUnavailableException)
+        catch (Exception exception) when (exception
+            is AuthThrottleUnavailableException
+            or AuthSessionUnavailableException
+            or PhoneCodeUnavailableException
+            or EmailCodeUnavailableException)
         {
             return Refused<TResponse>(AuthAnswers.Refuse(AuthResultCode.Unavailable));
         }

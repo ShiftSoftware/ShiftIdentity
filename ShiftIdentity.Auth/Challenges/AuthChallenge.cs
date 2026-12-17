@@ -1,13 +1,13 @@
 namespace ShiftSoftware.ShiftIdentity.Auth.Challenges;
 
 /// <summary>
-/// The one-time code last sent to one destination for one purpose (<see cref="PhoneCodes"/>): when it was sent, until when
+/// The one-time code last sent to one destination for one purpose (<see cref="PhoneCodes"/>, <see cref="EmailCodes"/>): when it was sent, until when
 /// it is accepted, how many checks it has had and whether it was used. One row per destination and purpose: a new code
 /// replaces the last one in place, so the table stays as small as the number of destinations recently sent to.
 /// </summary>
 /// <remarks>
 /// Neither the destination nor the code is stored in clear: the key is a digest of the purpose and the destination, and the
-/// code a digest under the host's secret. A copy of the table gives no phone number and no usable code.
+/// code a digest under the host's secret. A copy of the table gives no phone number, no email address and no usable code.
 /// </remarks>
 public sealed class AuthChallenge
 {
@@ -16,7 +16,8 @@ public sealed class AuthChallenge
 
     /// <summary>
     /// The digest of the code, when the package made it. Null when the provider makes and checks its own codes
-    /// (<see cref="IPhoneCodeProvider.ChecksCodes"/>).
+    /// (<see cref="IPhoneCodeProvider.ChecksCodes"/>). Random bytes, which no code matches, after a send that delivered nothing
+    /// (<see cref="PhoneCodeRequest.Deliver"/>).
     /// </summary>
     public byte[]? CodeHash { get; set; }
 

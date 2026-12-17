@@ -5,10 +5,10 @@ using System.Text.Json;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 
-/// <summary>A sign-in whose first proof was right and that waits for the authenticator's code.</summary>
+/// <summary>A sign-in whose proofs so far were right and that waits for one more step: the authenticator's code, or a new password.</summary>
 /// <param name="AccountID">The account.</param>
-/// <param name="SecurityVersion">The account's security version when the first proof was right.</param>
-/// <param name="FactorGeneration">The generation of the authenticator the code must come from.</param>
+/// <param name="SecurityVersion">The account's security version when the proofs were right.</param>
+/// <param name="FactorGeneration">The generation of the account's authenticator then.</param>
 /// <param name="DeviceID">The device's own ID, for the session the sign-in ends with.</param>
 public sealed record AuthPendingSignIn(long AccountID, long SecurityVersion, long FactorGeneration, string? DeviceID);
 
@@ -41,23 +41,33 @@ public sealed record AuthPendingSetup(string Pending, string ManualKey, string U
 public sealed class AuthPendingSteps
 {
     private const string SignInPurpose = "PendingSignIn.v1";
+    private const string NewPasswordPurpose = "PendingNewPassword.v1";
     private const int ExpiryLength = sizeof(long);
 
     private readonly AuthMaterialProtector protector;
-    private readonly AuthAuthenticator authenticator;
+    private readonly AuthAuthenticator? authenticator;
     private readonly TimeSpan lifetime;
 
     /// <param name="protector">The host's configured keys.</param>
     /// <param name="authenticator">Makes the new secrets, under the same keys.</param>
     /// <param name="lifetime">How long a step may take.</param>
     public AuthPendingSteps(AuthMaterialProtector protector, AuthAuthenticator authenticator, TimeSpan lifetime)
+        : this(protector, lifetime)
+    {
+        ArgumentNullException.ThrowIfNull(authenticator);
+
+        this.authenticator = authenticator;
+    }
+
+    /// <summary>The steps of a sign-in alone, for a host without authenticators: <see cref="PrepareSetup"/> is refused.</summary>
+    /// <param name="protector">The host's configured keys.</param>
+    /// <param name="lifetime">How long a step may take.</param>
+    public AuthPendingSteps(AuthMaterialProtector protector, TimeSpan lifetime)
     {
         ArgumentNullException.ThrowIfNull(protector);
-        ArgumentNullException.ThrowIfNull(authenticator);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(lifetime, TimeSpan.Zero);
 
         this.protector = protector;
-        this.authenticator = authenticator;
         this.lifetime = lifetime;
     }
 
@@ -65,26 +75,22 @@ public sealed class AuthPendingSteps
     internal TimeProvider Clock { get; set; } = TimeProvider.System;
 
     /// <summary>The value for a sign-in that waits for a code.</summary>
-    public string WriteSignIn(AuthPendingSignIn step)
-    {
-        ArgumentNullException.ThrowIfNull(step);
-
-        var expiry = NewExpiry();
-        var content = JsonSerializer.SerializeToUtf8Bytes(step);
-
-        return Write(expiry, protector.CreateProtector(PurposeOf(SignInPurpose, expiry)).Protect(content));
-    }
+    public string WriteSignIn(AuthPendingSignIn step) => WriteStep(step, SignInPurpose);
 
     /// <summary>The sign-in a value stands for; null when it has expired or is not one the host wrote.</summary>
-    public AuthPendingSignIn? ReadSignIn(string? pending)
-    {
-        if (Read(pending) is not var (expiry, envelope))
-            return null;
+    public AuthPendingSignIn? ReadSignIn(string? pending) => ReadStep(pending, SignInPurpose);
 
-        return Open(envelope, PurposeOf(SignInPurpose, expiry)) is { } content
-            ? JsonSerializer.Deserialize<AuthPendingSignIn>(content)
-            : null;
-    }
+    /// <summary>
+    /// The value for a sign-in whose every proof was right and that waits for a new password. It is written only then: whoever
+    /// holds it sets the password.
+    /// </summary>
+    public string WriteNewPassword(AuthPendingSignIn step) => WriteStep(step, NewPasswordPurpose);
+
+    /// <summary>
+    /// The sign-in waiting for a new password that a value stands for; null when it has expired or is not one the host wrote
+    /// for that, a sign-in still waiting for a code included.
+    /// </summary>
+    public AuthPendingSignIn? ReadNewPassword(string? pending) => ReadStep(pending, NewPasswordPurpose);
 
     /// <summary>A new random secret for <paramref name="owner"/>, and the value that carries it until it is proven.</summary>
     /// <param name="owner">What the setup belongs to.</param>
@@ -93,6 +99,9 @@ public sealed class AuthPendingSteps
     public AuthPendingSetup PrepareSetup(AuthPendingSetupOwner owner, string accountName, AuthTotpPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(owner);
+
+        if (authenticator is null)
+            throw new InvalidOperationException("These pending steps were made without an authenticator.");
 
         var expiry = NewExpiry();
         var setup = authenticator.Prepare(accountName, PurposeOf(owner, expiry), policy);
@@ -110,6 +119,26 @@ public sealed class AuthPendingSteps
 
         return Read(pending) is var (expiry, envelope)
             ? Open(envelope, PurposeOf(owner, expiry))
+            : null;
+    }
+
+    private string WriteStep(AuthPendingSignIn step, string purpose)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+
+        var expiry = NewExpiry();
+        var content = JsonSerializer.SerializeToUtf8Bytes(step);
+
+        return Write(expiry, protector.CreateProtector(PurposeOf(purpose, expiry)).Protect(content));
+    }
+
+    private AuthPendingSignIn? ReadStep(string? pending, string purpose)
+    {
+        if (Read(pending) is not var (expiry, envelope))
+            return null;
+
+        return Open(envelope, PurposeOf(purpose, expiry)) is { } content
+            ? JsonSerializer.Deserialize<AuthPendingSignIn>(content)
             : null;
     }
 

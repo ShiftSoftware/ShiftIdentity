@@ -41,13 +41,13 @@ public class MfaSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReq
         var account = await services.Store.FindAsync(pending.AccountID, context.CancellationToken)
             ?? throw AuthAnswers.Refuse(AuthResultCode.StepExpired);
 
-        await AdmitAsync(request.Code, account, pending, services, context.CancellationToken);
+        var state = await AdmitAsync(request.Code, account, pending, services, context.CancellationToken);
 
         if (!await CanSignInAsync(account, context))
             throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
 
-        if (MustChangePassword(account))
-            return AuthEndpointResult<SignInResponse>.Ok(new() { Step = SignInStep.ChangePassword });
+        if (services.NextStep(account, state, pending.DeviceID, requireMfa: false) is { } step)
+            return AuthEndpointResult<SignInResponse>.Ok(step);
 
         var (session, tokens) = await services.StartSessionAsync(account, pending.DeviceID, pending.SecurityVersion, context.CancellationToken);
 
@@ -76,7 +76,8 @@ public class MfaSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReq
     protected virtual Task OnSignedInAsync(TRequest request, TAccount account, TSession session, AuthEndpointContext context) => Task.CompletedTask;
 
     // Decides on the account as it is under the lock, and saves the count of a wrong code before refusing it.
-    private static async Task AdmitAsync(
+    // Returns the security state the proofs were right for.
+    private static async Task<AuthSecurityState> AdmitAsync(
         string code,
         TAccount account,
         AuthPendingSignIn pending,
@@ -99,7 +100,7 @@ public class MfaSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReq
         if (!account.CanSignIn)
             throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
 
-        var refusal = services.AcceptCode(state, code, clearBudget: !MustChangePassword(account));
+        var refusal = services.AcceptCode(state, code, clearBudget: services.IsComplete(account, state, requireMfa: false));
 
         await services.CommitAsync(transaction, state, cancellationToken);
 
@@ -108,7 +109,7 @@ public class MfaSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReq
 
         if (refusal is { } other)
             throw AuthAnswers.Refuse(other);
-    }
 
-    private static bool MustChangePassword(TAccount account) => account is IPasswordAuthAccount { RequireChangePassword: true };
+        return state;
+    }
 }

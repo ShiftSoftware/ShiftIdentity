@@ -90,6 +90,9 @@ public enum AuthResultCode
     /// <see cref="InvalidCredentials"/>.
     /// </summary>
     PasswordWrong = 26,
+
+    /// <summary>The ID token is not one the provider issued to this host for this sign-in, or it has expired: sign in there again.</summary>
+    ProviderTokenRefused = 27,
 }
 
 /// <summary>The code for each refusal the package's services answer; null for an answer that is not a refusal.</summary>
@@ -141,6 +144,10 @@ public static class AuthResultCodes
         PhoneCodeCheckStatus.TooManyAttempts => AuthResultCode.CodeTooManyAttempts,
         _ => throw Unknown(status),
     };
+
+    public static AuthResultCode? Of(EmailCodeSendStatus status) => Of((PhoneCodeSendStatus)status);
+
+    public static AuthResultCode? Of(EmailCodeCheckStatus status) => Of((PhoneCodeCheckStatus)status);
 
     public static AuthResultCode? Of(AuthSignInStatus status) => status switch
     {
