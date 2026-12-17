@@ -16,7 +16,7 @@ partial class SampleDbModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217151533_Initial";
+    public override string LastMigrationId => "20261217180318_Authenticator";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -191,11 +191,21 @@ partial class SampleDbModelSnapshot : ModelSnapshot
                 b.Property<long>("AccountID")
                     .HasColumnType("bigint");
 
+                b.Property<long>("FactorGeneration")
+                    .HasColumnType("bigint");
+
                 b.Property<int>("FailedProofs")
                     .HasColumnType("int");
 
                 b.Property<DateTimeOffset?>("FailureWindowStart")
                     .HasColumnType("datetimeoffset");
+
+                b.Property<long?>("LastAcceptedTotpStep")
+                    .HasColumnType("bigint");
+
+                b.Property<byte[]>("ProtectedTotpSecret")
+                    .HasMaxLength(256)
+                    .HasColumnType("varbinary(256)");
 
                 b.Property<byte[]>("RowVersion")
                     .IsConcurrencyToken()
@@ -206,11 +216,14 @@ partial class SampleDbModelSnapshot : ModelSnapshot
                 b.Property<long>("SecurityVersion")
                     .HasColumnType("bigint");
 
+                b.Property<int>("TotpProtectionVersion")
+                    .HasColumnType("int");
+
                 b.HasKey("AccountID");
 
                 b.ToTable("AuthSecurityStates", t =>
                     {
-                        t.HasCheckConstraint("CK_AuthSecurityStates_State", "[SecurityVersion] >= 0 AND [FailedProofs] >= 0");
+                        t.HasCheckConstraint("CK_AuthSecurityStates_State", "[SecurityVersion] >= 0 AND [FailedProofs] >= 0 AND [FactorGeneration] >= 0 AND (([ProtectedTotpSecret] IS NULL AND [TotpProtectionVersion] = 0) OR ([ProtectedTotpSecret] IS NOT NULL AND [TotpProtectionVersion] > 0))");
                     });
             });
 

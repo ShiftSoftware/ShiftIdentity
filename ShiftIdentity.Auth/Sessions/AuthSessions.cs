@@ -278,6 +278,38 @@ public sealed class AuthSessions<TSession, TAccount>
     }
 
     /// <summary>
+    /// Changes the account's security on behalf of one of its sessions (an authenticator added or removed, a new password)
+    /// and saves it in one transaction with what that does to the sessions. When <paramref name="change"/> raises the
+    /// security version, this session goes on with the new one and every other session ends
+    /// (<see cref="SessionRevokeReason.SecurityVersionChanged"/>).
+    /// </summary>
+    /// <param name="accountID">The account.</param>
+    /// <param name="sessionID">The session asking, which stays signed in.</param>
+    /// <param name="change">
+    /// Locks the account's security state, decides, and saves it. It runs under the lock of the account's sessions, and
+    /// again from the start when another change got there first, so it only changes the database. What it saved is kept
+    /// also when it leaves the version as it was (a wrong code it counted).
+    /// </param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>False when the session was no longer live; <paramref name="change"/> did not run then.</returns>
+    /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
+    public async Task<bool> ChangeSecurityAsync(long accountID, long sessionID, Func<CancellationToken, Task> change,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+
+        if (options.ReadSecurityVersion is null)
+            throw new InvalidOperationException("A change of security needs the security state: call UseSecurityState on the session options.");
+
+        EnsureReady();
+
+        return await ChangeAsync(
+            accountID,
+            () => ChangeSecurityLockedAsync(accountID, sessionID, change, cancellationToken),
+            cancellationToken);
+    }
+
+    /// <summary>
     /// Signs out every other device of the account (<see cref="SessionRevokeReason.SignedOutOthers"/>) and refreshes this
     /// one, as <see cref="RefreshAsync(string, CancellationToken, Action{TSession}?)"/> does and by the same rules. It
     /// needs the device's refresh token: an access token alone, which a thief may hold, gets no new tokens.
@@ -733,6 +765,39 @@ public sealed class AuthSessions<TSession, TAccount>
             AuthRefreshStatus.Held => new(AuthSignOutOthersStatus.Held, refreshed.Session),
             _ => new(AuthSignOutOthersStatus.UnknownToken),
         };
+    }
+
+    // The lock of the sessions comes before the one of the security state. Nothing takes them the other way round.
+    private async Task<bool> ChangeSecurityLockedAsync(long accountID, long sessionID, Func<CancellationToken, Task> change,
+        CancellationToken cancellationToken)
+    {
+        var sessions = await db.Set<TSession>()
+            .IgnoreQueryFilters()
+            .Where(x => x.AccountID == accountID && x.RevokedAt == null)
+            .ToListAsync(cancellationToken);
+
+        var before = await ReadSecurityVersionAsync(accountID, cancellationToken);
+
+        if (sessions.SingleOrDefault(x => x.ID == sessionID) is not { } session || !IsLive(session) || BehindVersion(session, before))
+            return false;
+
+        await change(cancellationToken);
+
+        var after = await ReadSecurityVersionAsync(accountID, cancellationToken);
+
+        if (after == before)
+            return true;
+
+        session.SecurityVersion = after;
+
+        var now = Clock.GetUtcNow();
+
+        foreach (var other in sessions.Where(x => x != session))
+            Revoke(other, now, SessionRevokeReason.SecurityVersionChanged);
+
+        await SaveAsync(cancellationToken);
+
+        return true;
     }
 
     // A new session row, added to the context and not yet saved.

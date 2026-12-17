@@ -53,6 +53,7 @@
 	     ShiftIdentity.AspNetCore passes its clock on to the proof budget. -->
 	<ItemGroup>
 		<InternalsVisibleTo Include="ShiftIdentity.Auth.Tests" />
+		<InternalsVisibleTo Include="ShiftIdentity.Auth.AspNetCore.Tests" />
 		<InternalsVisibleTo Include="ShiftIdentity.Tests.LongRunning" />
 		<InternalsVisibleTo Include="ShiftSoftware.ShiftIdentity.Data" />
 		<InternalsVisibleTo Include="ShiftSoftware.ShiftIdentity.AspNetCore" />

@@ -1,4 +1,5 @@
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
+using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.Tokens;
@@ -28,6 +29,9 @@ public sealed class ShiftAuthOptions<TAccount>
 
     /// <summary>Sign-in with a password: on, unless the host turns it off.</summary>
     public ShiftAuthPasswordOptions Password { get; } = new();
+
+    /// <summary>A second step after the password, with an authenticator app: off, unless the host turns it on.</summary>
+    public ShiftAuthMfaOptions Mfa { get; } = new();
 
     /// <summary>How often sign-in and register may be tried.</summary>
     public ShiftAuthThrottleOptions Throttle { get; } = new();
@@ -75,8 +79,41 @@ public sealed class ShiftAuthPasswordOptions
     /// <summary>The rules for a new password.</summary>
     public AuthPasswordPolicy Policy { get; set; } = new();
 
-    /// <summary>How many wrong passwords an account takes before it refuses every one for a while.</summary>
+    /// <summary>How many wrong passwords and codes an account takes before it refuses every one for a while.</summary>
     public AuthProofBudgetOptions Budget { get; } = new();
+}
+
+/// <summary>
+/// Sign-in with a code of an authenticator app after the password, for the accounts that set one up.
+/// </summary>
+public sealed class ShiftAuthMfaOptions
+{
+    /// <summary>
+    /// Whether accounts can set up an authenticator and sign in with it. On needs sign-in with a password,
+    /// <see cref="AppName"/> and a key. Turning it off later lets the accounts that have an authenticator sign in with the
+    /// password alone.
+    /// </summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>The name an authenticator app shows for the account: the host's product.</summary>
+    public string AppName { get; set; } = "";
+
+    /// <summary>
+    /// The key in <see cref="Keys"/> that new secrets are encrypted with: up to 64 letters, digits, <c>-</c> or <c>_</c>.
+    /// </summary>
+    public string ActiveKeyId { get; set; } = "";
+
+    /// <summary>
+    /// The keys the accounts' secrets are encrypted with in the database, by ID: 32 random bytes each, in Base64. To change
+    /// the key, add a new one, make it active, and keep the old one: an account whose key is gone can no longer sign in.
+    /// </summary>
+    public IDictionary<string, string> Keys { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>The codes: six digits every 30 seconds, one earlier or later accepted. Apps expect these values.</summary>
+    public AuthTotpPolicy Policy { get; set; } = new();
+
+    /// <summary>How long a person has to enter the code, in a sign-in and in a setup.</summary>
+    public TimeSpan StepLifetime { get; set; } = TimeSpan.FromMinutes(10);
 }
 
 /// <summary>
@@ -126,7 +163,7 @@ public sealed class ShiftAuthTables
     /// <summary>The phones, emails and usernames accounts sign in with.</summary>
     public string Identifiers { get; set; } = "AuthIdentifiers";
 
-    /// <summary>The security version and the count of wrong passwords of each account.</summary>
+    /// <summary>The security version, the count of wrong passwords and codes, and the authenticator of each account.</summary>
     public string SecurityStates { get; set; } = "AuthSecurityStates";
 
     /// <summary>The one-time codes.</summary>

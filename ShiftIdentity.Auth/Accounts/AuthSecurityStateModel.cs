@@ -41,11 +41,15 @@ public static class AuthSecurityStateModel
             e.HasKey(x => x.AccountID);
             e.Property(x => x.AccountID).ValueGeneratedNever();
 
+            e.Property(x => x.ProtectedTotpSecret).HasMaxLength(256);
+
             if (table.ForSqlServer)
             {
                 e.ToTable(table.Name, table.Schema, t => t.HasCheckConstraint(
                     "CK_" + table.Name + "_State",
-                    "[SecurityVersion] >= 0 AND [FailedProofs] >= 0"));
+                    "[SecurityVersion] >= 0 AND [FailedProofs] >= 0 AND [FactorGeneration] >= 0 AND " +
+                    "(([ProtectedTotpSecret] IS NULL AND [TotpProtectionVersion] = 0) OR " +
+                    "([ProtectedTotpSecret] IS NOT NULL AND [TotpProtectionVersion] > 0))"));
 
                 e.Property(x => x.RowVersion).IsRowVersion();
             }

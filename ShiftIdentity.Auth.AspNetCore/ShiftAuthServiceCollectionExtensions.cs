@@ -9,6 +9,7 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Model;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
@@ -126,6 +127,9 @@ public static class ShiftAuthServiceCollectionExtensions
             },
             x.GetRequiredService<AuthThrottle>()));
 
+        if (options.Mfa.Enabled)
+            services.AddSingleton(_ => new MfaServices(options.Mfa));
+
         services.AddScoped<AccountServices<TAccount, TSession>>();
     }
 
@@ -177,6 +181,41 @@ public static class ShiftAuthServiceCollectionExtensions
             SignedIn = true,
             OnlyWhenReplaced = true,
         });
+
+        if (options.Mfa.Enabled)
+            AddMfaEndpoints<TAccount, TSession>(endpoints);
+    }
+
+    private static void AddMfaEndpoints<TAccount, TSession>(AuthEndpointRegistry endpoints)
+        where TAccount : class, IAuthAccount, new()
+        where TSession : AuthSession<TSession>, new()
+    {
+        endpoints.Add(new(AuthEndpoints.SignInMfa, AuthEndpointGroups.Account, HttpMethods.Post, "login/mfa",
+            typeof(MfaSignInEndpoint<TAccount, TSession>)));
+
+        endpoints.Add(new(AuthEndpoints.MfaStatus, AuthEndpointGroups.Mfa, HttpMethods.Get, "mfa",
+            typeof(MfaStatusEndpoint<TAccount, TSession>))
+        {
+            SignedIn = true,
+        });
+
+        endpoints.Add(new(AuthEndpoints.MfaSetup, AuthEndpointGroups.Mfa, HttpMethods.Post, "mfa/setup",
+            typeof(MfaSetupEndpoint<TAccount, TSession>))
+        {
+            SignedIn = true,
+        });
+
+        endpoints.Add(new(AuthEndpoints.MfaActivate, AuthEndpointGroups.Mfa, HttpMethods.Post, "mfa/activate",
+            typeof(MfaActivateEndpoint<TAccount, TSession>))
+        {
+            SignedIn = true,
+        });
+
+        endpoints.Add(new(AuthEndpoints.MfaTurnOff, AuthEndpointGroups.Mfa, HttpMethods.Post, "mfa/turn-off",
+            typeof(MfaTurnOffEndpoint<TAccount, TSession>))
+        {
+            SignedIn = true,
+        });
     }
 
     // Everything that would otherwise fail at the first request: the account for the methods that are on, the tables, then
@@ -192,6 +231,13 @@ public static class ShiftAuthServiceCollectionExtensions
                 $"Sign-in with a password is on, but {typeof(TAccount).Name} does not implement {nameof(IPasswordAuthAccount)}. " +
                 $"Derive it from AuthAccount<{typeof(TAccount).Name}>, implement the interface, or turn the method off with " +
                 $"AddShiftAuthEndpoints(o => o.Password.Enabled = false).");
+        }
+
+        if (options.Mfa.Enabled && !options.Password.Enabled)
+        {
+            throw new InvalidOperationException(
+                "Mfa is on but sign-in with a password is off: an authenticator code is the step after the password. Turn one " +
+                "of the two around in AddShiftAuthEndpoints.");
         }
 
         if (options.Sessions.HostTransactions)
@@ -226,6 +272,9 @@ public static class ShiftAuthServiceCollectionExtensions
 
         _ = provider.GetRequiredService<AuthSessions<TSession, TAccount>>();
         _ = provider.GetRequiredService<AuthPasswordSignIn>();
+
+        if (options.Mfa.Enabled)
+            _ = provider.GetRequiredService<MfaServices>();
     }
 
     // From the refresh token key, so a host keeps one secret less. A purpose of its own keeps the two apart.

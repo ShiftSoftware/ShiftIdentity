@@ -49,12 +49,15 @@ internal static class AuthAnswers
             AuthResultCode.PasswordInvalidText => (400, "The password has characters that are not allowed."),
             AuthResultCode.PasswordBlocked => (400, "The password is too easy to guess."),
             AuthResultCode.PasswordSameAsCurrent => (400, "The new password is the current one."),
+            AuthResultCode.CodeWrong => (400, "The code is wrong."),
             AuthResultCode.SessionUnknown => (401, "Sign in again."),
             AuthResultCode.SessionEnded => (401, "The session has ended. Sign in again."),
             AuthResultCode.SessionHeld => (409, "The session cannot be renewed now."),
             AuthResultCode.IdentifierInvalid => (400, "The phone number or the email address is not valid."),
             AuthResultCode.IdentifierInUse => (409, "Another account has this phone number or email address."),
             AuthResultCode.Unavailable => (503, "The service is not available now. Try again later."),
+            AuthResultCode.StepExpired => (400, "This took too long, or the account changed meanwhile. Start again."),
+            AuthResultCode.PasswordWrong => (400, "The password is wrong."),
             _ => throw new ArgumentOutOfRangeException(nameof(code), code, "No answer for this code."),
         };
     }

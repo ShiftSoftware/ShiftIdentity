@@ -81,6 +81,15 @@ public enum AuthResultCode
 
     /// <summary>A store the request needs could not be read or written; nothing changed.</summary>
     Unavailable = 24,
+
+    /// <summary>The pending value has expired, or the account changed since it was given: start again.</summary>
+    StepExpired = 25,
+
+    /// <summary>
+    /// The password a signed-in account proves itself with is wrong; the attempt was counted. A sign-in answers
+    /// <see cref="InvalidCredentials"/>.
+    /// </summary>
+    PasswordWrong = 26,
 }
 
 /// <summary>The code for each refusal the package's services answer; null for an answer that is not a refusal.</summary>

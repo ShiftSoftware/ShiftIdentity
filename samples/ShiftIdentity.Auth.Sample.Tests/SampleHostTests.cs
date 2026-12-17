@@ -5,7 +5,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using OtpNet;
 using ShiftIdentity.Auth.Sample.Data;
+using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -99,6 +101,46 @@ public sealed class SampleHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_customer_adds_an_authenticator_signs_in_with_its_code_and_turns_it_off()
+    {
+        var registered = await SendAsync(HttpMethod.Post, "register", new { Phone, Password });
+        var accessToken = Text(Member(registered.Entity, "Session"), "AccessToken");
+
+        // Set up: the password again, then the first code.
+        Assert.Equal((400, "PasswordWrong"), (await SendAsync(HttpMethod.Post, "mfa/setup", new { Password = "another long password" }, accessToken)).Refusal);
+
+        var setup = (await SendAsync(HttpMethod.Post, "mfa/setup", new { Password }, accessToken)).Entity;
+        var app = new Totp(Base32Encoding.ToBytes(Text(setup, "ManualKey")));
+        var first = app.ComputeTotp();
+
+        Assert.Equal(200, (await SendAsync(HttpMethod.Post, "mfa/activate", new { Pending = Text(setup, "Pending"), Code = first }, accessToken)).Status);
+
+        // Sign in: the password answers a step, and the code finishes it. The first code is used.
+        var step = (await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Entity;
+
+        Assert.Equal((2, JsonValueKind.Null), (Member(step, "Step").GetInt32(), Member(step, "Session").ValueKind));
+
+        var pending = Text(step, "Pending");
+
+        Assert.Equal((400, "CodeWrong"), (await SendAsync(HttpMethod.Post, "login/mfa", new { Pending = pending, Code = first })).Refusal);
+
+        var next = app.ComputeTotp(DateTime.UtcNow.AddSeconds(30));
+        var signedIn = await SendAsync(HttpMethod.Post, "login/mfa", new { Pending = pending, Code = next });
+
+        Assert.Equal(200, signedIn.Status);
+
+        accessToken = Text(Member(signedIn.Entity, "Session"), "AccessToken");
+
+        Assert.True(Member((await SendAsync(HttpMethod.Get, "mfa", null, accessToken)).Entity, "Enabled").GetBoolean());
+
+        // Turn it off. The test does not wait for a code of a later period: it forgets that the last one was used.
+        await ForgetLastCodeAsync();
+
+        Assert.Equal(200, (await SendAsync(HttpMethod.Post, "mfa/turn-off", new { Code = app.ComputeTotp() }, accessToken)).Status);
+        Assert.Equal(1, Member((await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Entity, "Step").GetInt32());
+    }
+
+    [Fact]
     public async Task A_refusal_has_its_status_and_code()
     {
         await SendAsync(HttpMethod.Post, "register", new { Phone, Password });
@@ -126,7 +168,10 @@ public sealed class SampleHostTests : IAsyncLifetime
         var paths = document.GetProperty("paths").EnumerateObject().Select(x => x.Name).ToList();
 
         Assert.All(
-            ["/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout", "/api/auth/me"],
+            [
+                "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout", "/api/auth/me",
+                "/api/auth/login/mfa", "/api/auth/mfa", "/api/auth/mfa/setup", "/api/auth/mfa/activate", "/api/auth/mfa/turn-off",
+            ],
             (string x) => Assert.Contains(x, paths));
 
         var update = document.GetProperty("components").GetProperty("schemas").GetProperty("CustomerUpdateRequest").GetProperty("properties");
@@ -154,6 +199,15 @@ public sealed class SampleHostTests : IAsyncLifetime
         await using var scope = factory.Services.CreateAsyncScope();
 
         return await scope.ServiceProvider.GetRequiredService<SampleDb>().Customers.SingleAsync(Ct);
+    }
+
+    private async Task ForgetLastCodeAsync()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+
+        await scope.ServiceProvider.GetRequiredService<SampleDb>()
+            .Set<AuthSecurityState>()
+            .ExecuteUpdateAsync(x => x.SetProperty(s => s.LastAcceptedTotpStep, (long?)null), Ct);
     }
 
     private async Task<Answer> SendAsync(HttpMethod method, string route, object? body, string? accessToken = null)

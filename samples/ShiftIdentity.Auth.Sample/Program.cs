@@ -29,6 +29,13 @@ builder.Services
 
         // The sample sends no codes yet, so nobody can prove a phone or an email: an account signs in without it.
         o.Password.VerifiedOnly = false;
+
+        // A customer can add an authenticator app, and signs in with its code after the password from then on. To change
+        // the key, add a second one, make it active, and keep this one for the secrets it encrypted.
+        o.Mfa.Enabled = true;
+        o.Mfa.AppName = "ShiftIdentity.Auth sample";
+        o.Mfa.ActiveKeyId = "mfa-1";
+        o.Mfa.Keys["mfa-1"] = settings["MfaKey"] ?? "";
     })
     .Replace<CustomerRegister>()
     .Replace<CustomerMe>()

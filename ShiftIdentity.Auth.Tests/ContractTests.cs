@@ -60,6 +60,7 @@ public sealed class ContractTests
             "10 PasswordSameAsCurrent", "11 CodeWrong", "12 CodeNotSent", "13 CodeExpired", "14 CodeTooManyAttempts",
             "15 ResendTooSoon", "16 TooManySends", "17 SendFailed", "18 SessionUnknown", "19 SessionEnded",
             "20 SessionHeld", "21 IdentifierInvalid", "22 IdentifierInUse", "23 NotFound", "24 Unavailable",
+            "25 StepExpired", "26 PasswordWrong",
         ];
 
         Assert.Equal(pinned, Enum.GetValues<AuthResultCode>().Select(x => $"{(int)x} {x}"));

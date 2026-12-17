@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using ShiftMapper;
 using ShiftSoftware.ShiftEntity.Core;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
@@ -79,6 +81,9 @@ internal sealed class AccountServices<TAccount, TSession>
 
     public AuthProofBudget Budget { get; }
 
+    /// <summary>The authenticator's services; null while the host has it off.</summary>
+    public MfaServices? Mfa => provider.GetService<MfaServices>();
+
     // Asked for only when a host extended a type: without that there is nothing to map and the host may have no mapper.
     public IMapper Mapper => provider.GetRequiredService<IMapper>();
 
@@ -117,6 +122,129 @@ internal sealed class AccountServices<TAccount, TSession>
             throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
 
         return account;
+    }
+
+    /// <summary>
+    /// Locks the account's security state inside the open transaction and reads the account again, as both are now. Null
+    /// when the account was removed since it was found.
+    /// </summary>
+    public async Task<AuthSecurityState?> LockAsync(TAccount account, CancellationToken cancellationToken)
+    {
+        var state = await Security.LockAsync(account.ID, cancellationToken);
+
+        await Db.Entry(account).ReloadAsync(cancellationToken);
+
+        return Db.Entry(account).State == EntityState.Detached ? null : state;
+    }
+
+    /// <summary>Saves the locked state with the rest of the change, and commits.</summary>
+    public async Task CommitAsync(IDbContextTransaction transaction, AuthSecurityState state, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Security.SaveAsync(state, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            Db.ChangeTracker.Clear();
+
+            throw AuthAnswers.Refuse(AuthResultCode.Conflict);
+        }
+    }
+
+    /// <summary>
+    /// Takes a code of the account's authenticator on its locked state: null when it was right, and the refusal otherwise.
+    /// A wrong one is counted, and the caller saves the state either way.
+    /// </summary>
+    /// <param name="state">The account's state, locked, with an authenticator.</param>
+    /// <param name="code">The code.</param>
+    /// <param name="clearBudget">Whether a right code clears the count; false while the sign-in is not complete.</param>
+    public AuthResultCode? AcceptCode(AuthSecurityState state, string code, bool clearBudget = true)
+    {
+        if (Budget.IsExhausted(state))
+            return AuthResultCode.TooManyAttempts;
+
+        if (!Mfa!.Authenticator.Accept(state, code, Mfa.Policy))
+        {
+            Budget.Fail(state);
+
+            return AuthResultCode.CodeWrong;
+        }
+
+        if (clearBudget)
+            Budget.Clear(state);
+
+        return null;
+    }
+
+    /// <summary>
+    /// Runs a change of the account's security for one of its sessions, and saves it. One that raises the security version
+    /// signs out every other session. A refusal is thrown after what it counted was saved.
+    /// </summary>
+    /// <param name="account">The account.</param>
+    /// <param name="sessionID">The session asking, which stays signed in.</param>
+    /// <param name="change">Changes the locked state and answers null, or the refusal. It may run more than once.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public async Task ChangeSecurityAsync(
+        TAccount account,
+        long sessionID,
+        Func<AuthSecurityState, AuthResultCode?> change,
+        CancellationToken cancellationToken)
+    {
+        AuthResultCode? refusal = null;
+
+        var live = await Sessions.ChangeSecurityAsync(
+            account.ID,
+            sessionID,
+            async token =>
+            {
+                var state = await Security.LockAsync(account.ID, token);
+
+                refusal = change(state);
+
+                await Security.SaveAsync(state, token);
+            },
+            cancellationToken);
+
+        if (!live)
+            throw AuthAnswers.Refuse(AuthResultCode.SessionEnded);
+
+        // Both requests that change the authenticator name the code's field so.
+        if (refusal == AuthResultCode.CodeWrong)
+            throw AuthAnswers.Refuse(AuthResultCode.CodeWrong, "Code");
+
+        if (refusal is { } other)
+            throw AuthAnswers.Refuse(other);
+    }
+
+    /// <summary>
+    /// A session for an account whose proofs were right. <paramref name="securityVersion"/> is the account's version they
+    /// were right for.
+    /// </summary>
+    public async Task<(TSession Session, SessionResponse Tokens)> StartSessionAsync(
+        TAccount account,
+        string? deviceID,
+        long securityVersion,
+        CancellationToken cancellationToken)
+    {
+        var result = await Sessions.SignInAsync(account, deviceID, cancellationToken);
+
+        if (AuthResultCodes.Of(result.Status) is { } refusal)
+            throw AuthAnswers.Refuse(refusal);
+
+        var session = result.Session!;
+
+        // The session takes the account's version as it is now. One raised since the proofs were checked means the password
+        // or the authenticator changed meanwhile, and the old ones must not sign in.
+        if (session.SecurityVersion != securityVersion)
+        {
+            await Sessions.RevokeAsync(account.ID, session.ID, SessionRevokeReason.SecurityVersionChanged, cancellationToken);
+
+            throw AuthAnswers.Refuse(AuthResultCode.Conflict);
+        }
+
+        return (session, SessionResponse.From(result.Tokens!));
     }
 
     /// <summary>The answer for the account: the host's extra fields from its map, then the package's own from the interfaces.</summary>
