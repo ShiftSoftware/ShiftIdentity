@@ -77,6 +77,74 @@ public sealed class AutomaticMappingTests
         Assert.Equal(("Erbil", 0L, false), (customer.City, customer.ID, customer.RequireChangePassword));
     }
 
+    [Fact]
+    public void The_hosts_other_maps_keep_every_field_but_the_password_hash()
+    {
+        // Named like the package's, on types that have nothing to do with it.
+        var row = Mapper.Map<Delivery, DeliveryRow>(new()
+        {
+            Phone = "+15550100",
+            Email = "a@example.com",
+            Password = "door code",
+            Code = "1234",
+            PasswordHash = [1, 2, 3],
+        });
+
+        Assert.Equal(
+            ("+15550100", "a@example.com", "door code", "1234", 3),
+            (row.Phone, row.Email, row.Password, row.Code, row.PasswordHash!.Length));
+
+        // The account in a map of the host's own: its phone and email are there to read, its hash is not.
+        var export = Mapper.Map<Customer, CustomerExport>(new()
+        {
+            Phone = "+15550100",
+            Email = "a@example.com",
+            City = "Erbil",
+            PasswordHash = [1, 2, 3],
+        });
+
+        Assert.Equal(
+            ("+15550100", "a@example.com", "Erbil", (byte[]?)null),
+            (export.Phone, export.Email, export.City, export.PasswordHash));
+    }
+
+    public sealed class Delivery
+    {
+        public string? Phone { get; set; }
+
+        public string? Email { get; set; }
+
+        public string? Password { get; set; }
+
+        public string? Code { get; set; }
+
+        public byte[]? PasswordHash { get; set; }
+    }
+
+    public sealed class DeliveryRow
+    {
+        public string? Phone { get; set; }
+
+        public string? Email { get; set; }
+
+        public string? Password { get; set; }
+
+        public string? Code { get; set; }
+
+        public byte[]? PasswordHash { get; set; }
+    }
+
+    public sealed class CustomerExport
+    {
+        public string? Phone { get; set; }
+
+        public string? Email { get; set; }
+
+        public string? City { get; set; }
+
+        public byte[]? PasswordHash { get; set; }
+    }
+
     public sealed record LeakyProfile : AccountResponse
     {
         public byte[]? PasswordHash { get; set; }
@@ -116,6 +184,10 @@ public sealed class AutomaticMappingTests
         {
             CreateMap<Customer, CustomizedProfile>()
                 .ForMember(d => d.City, o => o.MapFrom(s => s.City == null ? null : s.City.ToUpperInvariant()));
+
+            CreateMap<Delivery, DeliveryRow>();
+
+            CreateMap<Customer, CustomerExport>();
 
             CreateMap<Customer, GuardedRequest>()
                 .ReverseMap()

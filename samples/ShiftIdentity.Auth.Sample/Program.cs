@@ -3,6 +3,7 @@ using Scalar.AspNetCore;
 using ShiftIdentity.Auth.Sample.Codes;
 using ShiftIdentity.Auth.Sample.Data;
 using ShiftIdentity.Auth.Sample.Endpoints;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.TypeAuth.AspNetCore.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -46,7 +47,9 @@ builder.Services
         o.Mfa.ActiveKeyId = "mfa-1";
         o.Mfa.Keys["mfa-1"] = settings["MfaKey"] ?? "";
     })
+    // Each class takes the place of the package's endpoint it derives from.
     .Replace<CustomerRegister>()
+    .Replace<CustomerSignIn>()
     .Replace<CustomerMe>()
     .Replace<CustomerUpdateMe>();
 
@@ -67,8 +70,27 @@ using (var scope = app.Services.CreateScope())
 app.MapOpenApi();
 app.MapScalarApiReference();
 
-app.MapShiftAuthEndpoints<Customer, CustomerSession>()
-    .WithTags("Auth");
+// Every part of this is optional: with no options the endpoints are under api/auth, on their default routes.
+var auth = app.MapShiftAuthEndpoints<Customer, CustomerSession>(o =>
+{
+    o.Prefix = "api/account";
+
+    o.Routes[AuthEndpoints.Refresh] = "token/refresh";
+    o.Routes[AuthEndpoints.SignOut] = "sign-out";
+
+    // One endpoint, changed as any minimal API endpoint is.
+    o.Configure(AuthEndpoints.Register, x => x.WithSummary("Registers a customer, with their city and language."));
+});
+
+// What holds for every endpoint goes on their group: here, that no browser or proxy keeps an answer with tokens in it.
+auth.WithTags("Account").AddEndpointFilter(async (context, next) =>
+{
+    context.HttpContext.Response.Headers.CacheControl = "no-store";
+
+    return await next(context);
+});
+
+auth.MapSignOutEverywhere();
 
 app.MapGet("/", () => Results.Redirect("/scalar")).ExcludeFromDescription();
 

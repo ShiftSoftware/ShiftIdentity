@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -10,6 +11,7 @@ using OtpNet;
 using ShiftIdentity.Auth.Sample.Codes;
 using ShiftIdentity.Auth.Sample.Data;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
+using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -77,9 +79,10 @@ public sealed class SampleHostTests : IAsyncLifetime
         var signedIn = await SendAsync(HttpMethod.Post, "login", new { Identifier = "+9647501234567", Password });
 
         Assert.Equal(200, signedIn.Status);
+        Assert.Equal("Welcome back.", Text(Member(signedIn.Body, "Message"), "Title"));
 
         // Refresh: the old token is replaced.
-        var refreshed = await SendAsync(HttpMethod.Post, "refresh", new { RefreshToken = Text(Member(signedIn.Entity, "Session"), "RefreshToken") });
+        var refreshed = await SendAsync(HttpMethod.Post, "token/refresh", new { RefreshToken = Text(Member(signedIn.Entity, "Session"), "RefreshToken") });
 
         Assert.Equal(200, refreshed.Status);
 
@@ -104,8 +107,8 @@ public sealed class SampleHostTests : IAsyncLifetime
         Assert.Equal(customer.ID, customer.LastSavedByUserID);
 
         // Sign out: the session is over for both tokens.
-        Assert.Equal(200, (await SendAsync(HttpMethod.Post, "logout", new { RefreshToken = refreshToken })).Status);
-        Assert.Equal((401, "SessionEnded"), (await SendAsync(HttpMethod.Post, "refresh", new { RefreshToken = refreshToken })).Refusal);
+        Assert.Equal(200, (await SendAsync(HttpMethod.Post, "sign-out", new { RefreshToken = refreshToken })).Status);
+        Assert.Equal((401, "SessionEnded"), (await SendAsync(HttpMethod.Post, "token/refresh", new { RefreshToken = refreshToken })).Refusal);
         Assert.Equal((401, "SessionEnded"), (await SendAsync(HttpMethod.Get, "me", null, accessToken)).Refusal);
     }
 
@@ -197,6 +200,128 @@ public sealed class SampleHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_endpoints_are_where_the_sample_puts_them()
+    {
+        async Task<int> StatusOf(string url)
+        {
+            using var response = await client.PostAsync(url, JsonContent.Create(new { RefreshToken = "nobody's" }), Ct);
+
+            return (int)response.StatusCode;
+        }
+
+        Assert.Equal(401, await StatusOf("api/account/token/refresh"));
+        Assert.Equal(200, await StatusOf("api/account/sign-out"));
+
+        Assert.Equal(404, await StatusOf("api/account/refresh"));
+        Assert.Equal(404, await StatusOf("api/account/logout"));
+        Assert.Equal(404, await StatusOf("api/auth/refresh"));
+    }
+
+    [Fact]
+    public async Task Register_writes_the_fields_of_the_request_and_no_others()
+    {
+        var before = DateTimeOffset.UtcNow.AddSeconds(-5);
+
+        var registered = await SendAsync(HttpMethod.Post, "register", new
+        {
+            Phone,
+            Password,
+            City = "Erbil",
+
+            // Columns of a customer that the request does not have.
+            ID = 42,
+            CreditLimit = 9000,
+            PasswordHash = "AQID",
+            RequireChangePassword = true,
+            IsDeleted = true,
+        });
+
+        Assert.Equal(200, registered.Status);
+
+        var customer = await CustomerAsync();
+
+        Assert.Equal(
+            (1L, "Erbil", 0, false, false),
+            (customer.ID, customer.City, customer.CreditLimit, customer.RequireChangePassword, customer.IsDeleted));
+
+        Assert.True(customer.PasswordHash.Length > 3);
+
+        // The field with another name than the customer's, from the sample's mapper class.
+        Assert.InRange(Member(Member(registered.Entity, "Account"), "MemberSince").GetDateTimeOffset(), before, DateTimeOffset.UtcNow);
+    }
+
+    [Theory]
+    [InlineData(null, "fr, ar;q=0.5, ku-IQ;q=0.9", "ku")]
+    [InlineData("en", "ku", "en")]
+    [InlineData(null, "fr", "en")]
+    [InlineData(null, null, "en")]
+    public async Task The_language_comes_from_the_request_or_else_from_the_device(string? chosen, string? device, string expected)
+    {
+        if (device is not null)
+            client.DefaultRequestHeaders.Add("Accept-Language", device);
+
+        var registered = await SendAsync(HttpMethod.Post, "register", new { Phone, Password, PreferredLanguage = chosen });
+
+        Assert.Equal(expected, Text(Member(registered.Entity, "Account"), "PreferredLanguage"));
+    }
+
+    [Fact]
+    public async Task Closed_registration_leaves_no_account_and_the_code_unused()
+    {
+        var settings = factory.Services.GetRequiredService<IConfiguration>();
+        var code = await SendCodeAsync();
+
+        settings["Sample:RegistrationOpen"] = "false";
+
+        Assert.Equal((403, "RegistrationClosed"), (await SendAsync(HttpMethod.Post, "register", new { Phone, Password, Code = code })).Refusal);
+
+        settings["Sample:RegistrationOpen"] = "true";
+
+        Assert.Equal(200, (await SendAsync(HttpMethod.Post, "register", new { Phone, Password, Code = code })).Status);
+        Assert.Equal(1, (await CustomerAsync()).ID);
+    }
+
+    [Fact]
+    public async Task The_overridden_sign_in_logs_a_refusal_and_answers_it_unchanged()
+    {
+        await RegisterAsync();
+
+        var refused = await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password = "another long password" });
+
+        Assert.Equal((401, "InvalidCredentials"), refused.Refusal);
+
+        var line = Assert.Single(codes.Lines, x => x.StartsWith("A sign-in was refused"));
+
+        Assert.Equal("A sign-in was refused: InvalidCredentials.", line);
+    }
+
+    [Fact]
+    public async Task The_sample_s_own_endpoint_signs_every_device_out()
+    {
+        var first = Member((await RegisterAsync()).Entity, "Session");
+        var second = Member((await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Entity, "Session");
+
+        Assert.Equal(401, (await SendAsync(HttpMethod.Post, "sessions/sign-out-all", null)).Status);
+        Assert.Equal(200, (await SendAsync(HttpMethod.Post, "sessions/sign-out-all", null, Text(first, "AccessToken"))).Status);
+
+        Assert.Equal(401, (await SendAsync(HttpMethod.Get, "me", null, Text(first, "AccessToken"))).Status);
+        Assert.Equal(401, (await SendAsync(HttpMethod.Post, "token/refresh", new { RefreshToken = Text(second, "RefreshToken") })).Status);
+
+        // A device that was signed out does not act on the others with the access token it still has.
+        var third = Member((await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Entity, "Session");
+
+        Assert.Equal(401, (await SendAsync(HttpMethod.Post, "sessions/sign-out-all", null, Text(first, "AccessToken"))).Status);
+        Assert.Equal(200, (await SendAsync(HttpMethod.Get, "me", null, Text(third, "AccessToken"))).Status);
+    }
+
+    [Fact]
+    public async Task The_group_s_filter_holds_for_every_endpoint()
+    {
+        Assert.True((await RegisterAsync()).NoStore);
+        Assert.True((await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password = "another long password" })).NoStore);
+    }
+
+    [Fact]
     public async Task A_refusal_has_its_status_and_code()
     {
         await RegisterAsync();
@@ -225,18 +350,31 @@ public sealed class SampleHostTests : IAsyncLifetime
 
         Assert.All(
             [
-                "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout", "/api/auth/me",
-                "/api/auth/login/mfa", "/api/auth/mfa", "/api/auth/mfa/setup", "/api/auth/mfa/activate", "/api/auth/mfa/turn-off",
-                "/api/auth/codes/send", "/api/auth/login/code", "/api/auth/login/password",
-                "/api/auth/password/forgot", "/api/auth/password/reset", "/api/auth/password/change",
-                "/api/auth/sessions", "/api/auth/sessions/sign-out", "/api/auth/sessions/sign-out-others",
-                "/api/auth/providers/google", "/api/auth/providers/microsoft",
+                "/api/account/register", "/api/account/login", "/api/account/token/refresh", "/api/account/sign-out", "/api/account/me",
+                "/api/account/login/mfa", "/api/account/mfa", "/api/account/mfa/setup", "/api/account/mfa/activate", "/api/account/mfa/turn-off",
+                "/api/account/codes/send", "/api/account/login/code", "/api/account/login/password",
+                "/api/account/password/forgot", "/api/account/password/reset", "/api/account/password/change",
+                "/api/account/sessions", "/api/account/sessions/sign-out", "/api/account/sessions/sign-out-others",
+                "/api/account/providers/google", "/api/account/providers/microsoft",
+                "/api/account/sessions/sign-out-all",
             ],
             (string x) => Assert.Contains(x, paths));
 
-        var update = document.GetProperty("components").GetProperty("schemas").GetProperty("CustomerUpdateRequest").GetProperty("properties");
+        string[] FieldsOf(string schema)
+        {
+            var properties = document.GetProperty("components").GetProperty("schemas").GetProperty(schema).GetProperty("properties");
 
-        Assert.Equal(["city", "preferredlanguage"], update.EnumerateObject().Select(x => x.Name.ToLowerInvariant()).Order());
+            return [.. properties.EnumerateObject().Select(x => x.Name.ToLowerInvariant()).Order()];
+        }
+
+        Assert.Equal(["city", "preferredlanguage"], FieldsOf("CustomerUpdateRequest"));
+        Assert.Equal(["city", "code", "deviceid", "email", "password", "phone", "preferredlanguage"], FieldsOf("CustomerRegisterRequest"));
+        Assert.Equal(["city", "email", "id", "membersince", "phone", "preferredlanguage"], FieldsOf("CustomerProfile"));
+
+        var register = document.GetProperty("paths").GetProperty("/api/account/register").GetProperty("post");
+
+        Assert.Equal("Registers a customer, with their city and language.", register.GetProperty("summary").GetString());
+        Assert.Equal("Account", register.GetProperty("tags")[0].GetString());
     }
 
     [Fact]
@@ -288,7 +426,7 @@ public sealed class SampleHostTests : IAsyncLifetime
 
     private async Task<Answer> SendAsync(HttpMethod method, string route, object? body, string? accessToken = null)
     {
-        using var request = new HttpRequestMessage(method, "api/auth/" + route);
+        using var request = new HttpRequestMessage(method, "api/account/" + route);
 
         if (body is not null)
             request.Content = JsonContent.Create(body);
@@ -300,7 +438,10 @@ public sealed class SampleHostTests : IAsyncLifetime
 
         var text = await response.Content.ReadAsStringAsync(Ct);
 
-        return new((int)response.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement);
+        return new((int)response.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement)
+        {
+            NoStore = response.Headers.CacheControl?.NoStore == true,
+        };
     }
 
     // By name, whatever the host's naming policy.
@@ -316,10 +457,12 @@ public sealed class SampleHostTests : IAsyncLifetime
         return (Text(account, "Phone"), Text(account, "City"), Text(account, "PreferredLanguage"));
     }
 
-    /// <summary>Reads the codes where a developer does: in the log.</summary>
+    /// <summary>The sample's log. A developer reads the codes there, and so do the tests.</summary>
     private sealed class CodeLog : ILoggerProvider, ILogger
     {
         public string Last { get; private set; } = "";
+
+        public ConcurrentQueue<string> Lines { get; } = [];
 
         public ILogger CreateLogger(string categoryName) => this;
 
@@ -330,6 +473,8 @@ public sealed class SampleHostTests : IAsyncLifetime
 
         public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
+            Lines.Enqueue(formatter(state, exception));
+
             if (id == LogCodeSender.CodeSent && state is IEnumerable<KeyValuePair<string, object?>> values)
                 Last = (string)values.Single(x => x.Key == "Code").Value!;
         }
@@ -342,6 +487,8 @@ public sealed class SampleHostTests : IAsyncLifetime
     /// <summary>Every answer has the same shape: an entity, or a message with a code.</summary>
     private sealed record Answer(int Status, JsonElement Body)
     {
+        public bool NoStore { get; init; }
+
         public JsonElement Entity => Member(Body, "Entity");
 
         public (int, string?) Refusal => (Status, Text(Member(Body, "Additional"), "Code"));
