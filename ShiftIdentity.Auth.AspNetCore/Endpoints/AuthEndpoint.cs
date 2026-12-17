@@ -37,6 +37,14 @@ internal interface IAuthEndpoint
     IEnumerable<(Type Source, Type Destination)> RequiredMaps { get; }
 }
 
+/// <summary>The answer of an endpoint that has nothing to answer: the response's <c>Entity</c> is null.</summary>
+public sealed class AuthNoResponse
+{
+    private AuthNoResponse()
+    {
+    }
+}
+
 /// <summary>The request of an endpoint that reads no body, such as a <c>GET</c>.</summary>
 public sealed class AuthNoRequest
 {

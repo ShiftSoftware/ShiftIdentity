@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 using ShiftIdentity.Auth.Sample.Data;
+using ShiftIdentity.Auth.Sample.Endpoints;
 using ShiftSoftware.TypeAuth.AspNetCore.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,16 +15,37 @@ builder.Services.AddTypeAuth();
 
 builder.Services.AddOpenApi();
 
-// The ready-made auth endpoints. The context is named once; the account store is chosen with nothing written: the
-// sample has no repository for Customer, so the endpoints work through a plain ShiftRepository for it.
-builder.Services.AddShiftAuthEndpoints<SampleDb, Customer, CustomerSession>();
+// The ready-made auth endpoints: the context, the account and the session are named once, here. The package's tables go
+// into the context's model by themselves, and the endpoints work through a plain ShiftRepository for Customer, because
+// the sample has none of its own.
+builder.Services
+    .AddShiftAuthEndpoints<SampleDb, Customer, CustomerSession>(o =>
+    {
+        var settings = builder.Configuration.GetSection("Auth");
+
+        o.Sessions.Issuer = settings["Issuer"] ?? "";
+        o.Sessions.RefreshTokenKey = Convert.FromBase64String(settings["RefreshTokenKey"] ?? "");
+        o.SigningKeys.PrivateKeyBase64 = settings["PrivateKey"] ?? "";
+
+        // The sample sends no codes yet, so nobody can prove a phone or an email: an account signs in without it.
+        o.Password.VerifiedOnly = false;
+    })
+    .Replace<CustomerRegister>()
+    .Replace<CustomerMe>()
+    .Replace<CustomerUpdateMe>();
 
 var app = builder.Build();
 
-// The sample makes its database and schema itself when they are missing; a real host uses migrations.
+// The sample brings its own database up to date when it starts. The migrations are SQL Server's, so the tests' SQLite
+// database is made from the model.
 using (var scope = app.Services.CreateScope())
 {
-    scope.ServiceProvider.GetRequiredService<SampleDb>().Database.EnsureCreated();
+    var database = scope.ServiceProvider.GetRequiredService<SampleDb>().Database;
+
+    if (database.IsSqlServer())
+        database.Migrate();
+    else
+        database.EnsureCreated();
 }
 
 app.MapOpenApi();

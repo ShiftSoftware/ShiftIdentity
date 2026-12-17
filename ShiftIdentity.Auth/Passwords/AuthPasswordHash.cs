@@ -97,6 +97,25 @@ public static class AuthPasswordHash
         }
     }
 
+    /// <summary>
+    /// The work of a check that fails, for a sign-in with no hash to check (an unknown identifier, an account without a
+    /// password), so the time it takes says nothing about the account.
+    /// </summary>
+    internal static void Spend(string? password)
+    {
+        if (password is null || password.Length > 1024)
+            return;
+
+        try
+        {
+            CryptographicOperations.ZeroMemory(Derive(password, new byte[16], Iterations));
+        }
+        catch (ArgumentException)
+        {
+            // Not valid Unicode: a check of a real hash stops here too.
+        }
+    }
+
     // A hash from before version 1 is checked on the exact UTF-8 bytes. A malformed versioned value never falls back to it.
     private static bool VerifyLegacy(string password, byte[] salt, byte[] hash)
     {

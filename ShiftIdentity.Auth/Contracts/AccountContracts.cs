@@ -32,6 +32,10 @@ public record RegisterRequest : IShiftEntityValidatable
     /// </summary>
     [MaxLength(16)]
     public string? Code { get; init; }
+
+    /// <summary>The device's own ID, when the app has one, kept on the session. Read by the package only.</summary>
+    [MaxLength(128)]
+    public string? DeviceID { get; init; }
 }
 
 /// <summary>Signs in with an identifier (a username, an email or a phone, as the host accepts) and a password.</summary>
@@ -66,6 +70,13 @@ public record LogOutRequest : IShiftEntityValidatable
     public string RefreshToken { get; init; } = "";
 }
 
+/// <summary>
+/// Changes the signed-in account. It has no member of its own: a host derives from it and adds the fields a person may
+/// change on their own account, and only those are ever written. The phone, the email and the password have endpoints of
+/// their own.
+/// </summary>
+public record UpdateAccountRequest : IShiftEntityValidatable;
+
 /// <summary>An account, as the endpoints answer it. A host derives from it to add its own fields.</summary>
 public record AccountResponse
 {
@@ -75,6 +86,19 @@ public record AccountResponse
     public string? Phone { get; set; }
 
     public string? Email { get; set; }
+}
+
+/// <summary>The answer of a registration: the new account, and its first session when it may sign in already.</summary>
+/// <typeparam name="TAccount">The answer for the account.</typeparam>
+public record RegisterResponse<TAccount>
+    where TAccount : AccountResponse
+{
+    public TAccount Account { get; set; } = default!;
+
+    /// <summary>
+    /// The tokens; null when the account cannot sign in yet, for example until it has proven its phone or email.
+    /// </summary>
+    public SessionResponse? Session { get; set; }
 }
 
 /// <summary>A session's tokens.</summary>

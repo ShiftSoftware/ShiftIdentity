@@ -1,0 +1,37 @@
+using Microsoft.Extensions.DependencyInjection;
+using ShiftSoftware.ShiftIdentity.Auth.Accounts;
+using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Sessions;
+
+namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
+
+/// <summary>
+/// Ends the session a refresh token belongs to. It answers a success also when the session had ended already or the token
+/// is unknown: the device is signed out either way.
+/// </summary>
+/// <remarks>The steps, in order: <see cref="CheckAsync"/>, the sign-out, <see cref="OnSignedOutAsync"/>.</remarks>
+/// <typeparam name="TAccount">The host's account entity.</typeparam>
+/// <typeparam name="TSession">The host's session entity.</typeparam>
+public class SignOutEndpoint<TAccount, TSession> : AuthEndpoint<LogOutRequest, AuthNoResponse>
+    where TAccount : class, IAuthAccount
+    where TSession : AuthSession<TSession>, new()
+{
+    /// <inheritdoc/>
+    public override async Task<AuthEndpointResult<AuthNoResponse>> HandleAsync(LogOutRequest request, AuthEndpointContext context)
+    {
+        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+
+        await CheckAsync(request, context);
+
+        if (await services.Sessions.SignOutAsync(request.RefreshToken, context.CancellationToken))
+            await OnSignedOutAsync(request, context);
+
+        return new();
+    }
+
+    /// <summary>The host's own check, before the sign-out. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>
+    protected virtual Task CheckAsync(LogOutRequest request, AuthEndpointContext context) => Task.CompletedTask;
+
+    /// <summary>The host's own work after this call ended the session.</summary>
+    protected virtual Task OnSignedOutAsync(LogOutRequest request, AuthEndpointContext context) => Task.CompletedTask;
+}

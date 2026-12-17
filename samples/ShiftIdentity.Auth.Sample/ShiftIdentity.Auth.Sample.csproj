@@ -11,7 +11,18 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0" PrivateAssets="all" />
+    <!-- The design package brings an older one than the rest of its Roslyn. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.VisualBasic" Version="5.9.0" PrivateAssets="all" />
     <PackageReference Include="Scalar.AspNetCore" Version="2.18.0" />
     <ProjectReference Include="..\..\ShiftIdentity.Auth.AspNetCore\ShiftIdentity.Auth.AspNetCore.csproj" />
+  </ItemGroup>
+  <!-- ShiftMapper with its generator: it writes the maps of the sample's own request and answer types. -->
+  <Import Project="..\..\..\ShiftTemplates\ShiftFrameworkGlobalSettings.props" Condition="Exists('..\..\..\ShiftTemplates\ShiftFrameworkGlobalSettings.props')" />
+  <Import Project="..\..\..\s\ShiftFrameworkGlobalSettings.props" Condition="Exists('..\..\..\s\ShiftFrameworkGlobalSettings.props')" />
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\ShiftMapper\ShiftMapper\ShiftMapper.csproj" Condition="Exists('..\..\..\ShiftMapper\ShiftMapper\ShiftMapper.csproj')" />
+    <ProjectReference Include="..\..\..\ShiftMapper\ShiftMapper.Generator\ShiftMapper.Generator.csproj" Condition="Exists('..\..\..\ShiftMapper\ShiftMapper.Generator\ShiftMapper.Generator.csproj')" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <PackageReference Include="ShiftSoftware.ShiftMapper" Version="$(ShiftMapperVersion)" Condition="!Exists('..\..\..\ShiftMapper\ShiftMapper\ShiftMapper.csproj')" />
   </ItemGroup>
 </Project>
