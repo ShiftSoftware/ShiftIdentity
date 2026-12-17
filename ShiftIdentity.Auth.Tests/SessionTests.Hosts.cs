@@ -336,6 +336,68 @@ public sealed partial class SessionTests
         Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(laptop.Tokens!.RefreshToken, options)).Status);
     }
 
+    [Fact]
+    public async Task The_hosts_own_values_are_in_every_refresh_token_and_come_from_the_session_and_the_account()
+    {
+        var hooks = new AuthSessionHooks<Device, Account>
+        {
+            RefreshTokenClaims = (session, account) => [new("host_device", $"{account.ID}:{session.ID}")],
+        };
+
+        await using var db = NewDb();
+
+        var reader = AuthRefreshTokens.ForSessions(new(), RefreshKey, db.Model.FindEntityType(typeof(Device))!.GetSchemaQualifiedTableName()!);
+
+        void Check(AuthTokens? tokens, long sessionID)
+        {
+            var read = reader.Read(tokens!.RefreshToken, clock.GetUtcNow());
+
+            Assert.NotNull(read);
+            Assert.Equal((1, sessionID, tokens.RefreshTokenID), (read.AccountID, read.SessionID, read.TokenID));
+            Assert.Equal($"1:{sessionID}", Assert.Single(read.Claims, x => x.Type == "host_device").Value);
+        }
+
+        var signedIn = await SignIn();
+        var refreshed = await RefreshWith(signedIn.Tokens!.RefreshToken, hooks);
+
+        Check(refreshed.Tokens, signedIn.Session!.ID);
+
+        var others = await Sessions(db).SignOutOthersAsync(refreshed.Tokens!.RefreshToken, hooks, Ct);
+
+        Check(others.Tokens, signedIn.Session.ID);
+    }
+
+    [Fact]
+    public async Task A_value_of_the_hosts_that_uses_the_packages_own_name_issues_nothing_and_leaves_the_token_working()
+    {
+        var signedIn = await SignIn();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RefreshWith(signedIn.Tokens!.RefreshToken, new()
+        {
+            RefreshTokenClaims = (_, _) => [new("sid", "2")],
+        }));
+
+        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(signedIn.Tokens!.RefreshToken)).Status);
+    }
+
+    [Fact]
+    public async Task A_signed_token_that_names_no_session_is_the_hosts_to_accept_and_the_sessions_refuse_it()
+    {
+        var format = new AuthRefreshTokenFormat { SigningKey = RefreshKey };
+        var options = Options(o => o.RefreshTokenFormat = format);
+
+        var signedIn = await SignIn(options: options);
+
+        var token = new AuthRefreshTokens(format).Write(new(1, null, "no-session", clock.GetUtcNow().AddDays(1)), clock.GetUtcNow());
+
+        Assert.Equal(AuthRefreshStatus.UnknownToken, (await Refresh(token, options)).Status);
+
+        await using (var db = NewDb())
+            Assert.False(await Sessions(db, options).SignOutAsync(token, Ct));
+
+        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(signedIn.Tokens!.RefreshToken, options)).Status);
+    }
+
     private async Task<AuthRefreshResult<Device>> RefreshWith(string token, AuthSessionHooks<Device, Account> hooks)
     {
         await using var db = NewDb();

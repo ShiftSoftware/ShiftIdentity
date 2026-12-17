@@ -34,7 +34,7 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
         var result = await services.Sessions.SignInAsync(unit.User, null, Hooks(proof), ct);
 
         return result.Status == AuthSignInStatus.SignedIn
-            ? Issued(result.Tokens!, result.Session!.ID)
+            ? Issued(result.Tokens!)
             : Refuse(AuthenticationFailure.AccountUnavailable);
     }
 
@@ -80,7 +80,7 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
 
                 SeenNow();
 
-                return Issued(result.Tokens!, result.Session!.ID);
+                return Issued(result.Tokens!);
 
             // A step the session still owes is taken at a sign-in or at the next refresh, not on the device list.
             case AuthSignOutOthersStatus.Held:
@@ -147,6 +147,7 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
         Describe = proof is null ? null : session => Describe(session, proof),
         Check = Check,
         AccessToken = AccessToken,
+        RefreshTokenClaims = (session, _) => AdmissionTokenCodec.RefreshClaims(ProofOf(services, session)),
     };
 
     private void Describe(UserSession session, SessionProof proof)
@@ -202,7 +203,7 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
             case AuthRefreshStatus.Refreshed:
                 SeenNow();
 
-                return Issued(result.Tokens!, result.Session!.ID);
+                return Issued(result.Tokens!);
 
             case AuthRefreshStatus.Held:
                 return refused ?? Refuse(AuthenticationFailure.Unavailable);
@@ -227,7 +228,7 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
         _ => Refuse(AuthenticationFailure.InvalidGrant),
     };
 
-    private SessionIssued Issued(AuthTokens tokens, long sessionID) => new(services.Tokens.Answer(decision!, tokens, sessionID));
+    private SessionIssued Issued(AuthTokens tokens) => new(services.Tokens.Answer(decision!, tokens));
 
     // Every renewal records LastSeen. The apps' renewal timer keeps it current through both refresh addresses.
     private void SeenNow()

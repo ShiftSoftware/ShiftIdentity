@@ -49,15 +49,21 @@ public sealed partial class AuthenticationFlow
 
     /// <summary>
     /// Signs out every other device of the signed-in account. The host needs this device's refresh token too, of the same
-    /// stored session as the access token. This device gets a new session, which is stored as a sign-in's is; the answer is
-    /// <see cref="SessionIssued"/>.
+    /// stored session as the access token. This device gets new tokens, which replace the stored ones; the answer is
+    /// <see cref="SessionIssued"/>. When another tab logged out, signed in or renewed the session meanwhile, what it left
+    /// stored stays.
     /// </summary>
-    public Task<AuthOutcome> SignOutOtherDevicesAsync(string access, string refreshToken) => SendAsync(() =>
+    public async Task<AuthOutcome> SignOutOtherDevicesAsync(string access, string refreshToken)
     {
-        var request = Request("sessions/sign-out-others", new SignOutOtherDevicesRequest(refreshToken));
-        request.Headers.Authorization = new("Bearer", access);
-        return request;
-    });
+        var sent = await store.ReadCheckpointAsync() with { Access = access, Refresh = refreshToken };
+
+        return await SendAsync(() =>
+        {
+            var request = Request("sessions/sign-out-others", new SignOutOtherDevicesRequest(refreshToken));
+            request.Headers.Authorization = new("Bearer", access);
+            return request;
+        }, replaces: sent);
+    }
 
     /// <summary>An administrator signs out one device of the user with this encoded key. <see cref="DevicesSignedOut"/> on success.</summary>
     public Task<AuthOutcome> SignOutUserDeviceAsync(string access, string userKey, long sessionID) =>

@@ -8,7 +8,7 @@ namespace ShiftSoftware.ShiftIdentity.Auth.Sessions;
 /// <param name="AccessToken">The signed access token.</param>
 /// <param name="AccessTokenExpiresAt">When the access token expires: never after the session's own end.</param>
 /// <param name="RefreshToken">
-/// The refresh token to send next time, a signed JWT that names the account (<c>sub</c>), the session (<c>sid</c>) and its
+/// The refresh token to send next time, a signed JWT that names the account (<c>sub</c> by default), the session (<c>sid</c>) and its
 /// own ID (<c>jti</c>). The ID is a new one with rotation and the same one without.
 /// </param>
 /// <param name="RefreshTokenExpiresAt">
@@ -19,8 +19,7 @@ public sealed record AuthTokens(string AccessToken, DateTimeOffset AccessTokenEx
     DateTimeOffset? RefreshTokenExpiresAt = null)
 {
     /// <summary>
-    /// The refresh token's own ID (<c>jti</c>), whose hash the session holds, for a host that signs a refresh token of its
-    /// own around it. Null for a token of the host's old format, returned as it came. Not written to JSON.
+    /// The refresh token's own ID (<c>jti</c>), whose hash the session holds. Null for a token of the host's old format, returned as it came. Not written to JSON.
     /// </summary>
     [JsonIgnore]
     public string? RefreshTokenID { get; init; }
@@ -80,6 +79,12 @@ public sealed class AuthSessionHooks<TSession, TAccount>
 
     /// <summary>The access token for the session; null: the account ID as subject, the options' audience and claims.</summary>
     public Func<TSession, TAccount, AuthAccessToken>? AccessToken { get; init; }
+
+    /// <summary>
+    /// The host's own values for the refresh token, read back with <see cref="AuthRefreshTokens"/>; null: none. A name the
+    /// package writes itself is refused. The package never decides on them.
+    /// </summary>
+    public Func<TSession, TAccount, IEnumerable<Claim>>? RefreshTokenClaims { get; init; }
 }
 
 /// <summary>What a sign-in did.</summary>

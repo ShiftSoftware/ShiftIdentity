@@ -373,13 +373,13 @@ public sealed partial class SessionTests
         // Signed with the right key for the right session, but for another account.
         await using var db = NewDb();
 
-        var codec = new RefreshTokenCodec(RefreshKey, db.Model.FindEntityType(typeof(Device))!.GetSchemaQualifiedTableName()!);
-        var otherTable = new RefreshTokenCodec(RefreshKey, "Staff");
+        var tokens = AuthRefreshTokens.ForSessions(new(), RefreshKey, db.Model.FindEntityType(typeof(Device))!.GetSchemaQualifiedTableName()!);
+        var otherTable = AuthRefreshTokens.ForSessions(new(), RefreshKey, "Staff");
 
-        Assert.Equal(signedIn.Session!.ID, codec.Read(signedIn.Tokens!.RefreshToken, Now)!.SessionID);
+        Assert.Equal(signedIn.Session!.ID, tokens.Read(signedIn.Tokens!.RefreshToken, Now)!.SessionID);
 
-        Assert.Equal(AuthRefreshStatus.UnknownToken, (await Refresh(codec.Write(2, signedIn.Session.ID, "guess", Now, null))).Status);
-        Assert.Equal(AuthRefreshStatus.UnknownToken, (await Refresh(otherTable.Write(1, signedIn.Session.ID, "guess", Now, null))).Status);
+        Assert.Equal(AuthRefreshStatus.UnknownToken, (await Refresh(tokens.Write(new(2, signedIn.Session.ID, "guess", null), Now))).Status);
+        Assert.Equal(AuthRefreshStatus.UnknownToken, (await Refresh(otherTable.Write(new(1, signedIn.Session.ID, "guess", null), Now))).Status);
         Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(signedIn.Tokens.RefreshToken)).Status);
     }
 

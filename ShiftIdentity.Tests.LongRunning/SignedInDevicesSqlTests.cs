@@ -262,6 +262,50 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
         Assert.Equal(AuthenticationFailure.StaleOperation, Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(renewed.RefreshToken)).Code);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_server_of_the_version_before_reads_every_refresh_token(bool rotate)
+    {
+        fixture.RotateRefreshTokens(rotate);
+
+        using var host = new IdentityHttpHost(fixture);
+
+        void Check(string refreshToken, bool session)
+        {
+            var read = PreviousRefreshTokenReader.Read(refreshToken, fixture.Options, clock);
+
+            Assert.NotNull(read);
+            Assert.Equal(fixture.UserID, read.Proof.UserID);
+            Assert.Equal(session, read.SessionID is not null);
+            Assert.Equal(SessionOf(refreshToken), read.SessionID?.ToString());
+            Assert.Equal(session ? TokenIDOf(refreshToken) : null, read.TokenID);
+        }
+
+        var signedIn = await LoginAsync(host, fixture.Username, Chrome);
+
+        Check(signedIn.RefreshToken, rotate);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        var refreshed = Assert.IsType<SessionIssued>(await host.RefreshAsync(signedIn.RefreshToken)).Session;
+
+        Check(refreshed.RefreshToken, rotate);
+
+        if (rotate)
+        {
+            Check(Assert.IsType<SessionIssued>(await SignOutOthersAsync(host, refreshed.Token, refreshed.RefreshToken)).Session.RefreshToken, true);
+            return;
+        }
+
+        // Without rotation there is no other device to sign out. Once it is on, the token gets a session.
+        fixture.RotateRefreshTokens(true);
+
+        using var rotating = new IdentityHttpHost(fixture);
+
+        Check(Assert.IsType<SessionIssued>(await rotating.RefreshAsync(refreshed.RefreshToken)).Session.RefreshToken, true);
+    }
+
     [Fact]
     public async Task Turning_rotation_on_later_gives_a_token_without_a_session_one_session_once()
     {

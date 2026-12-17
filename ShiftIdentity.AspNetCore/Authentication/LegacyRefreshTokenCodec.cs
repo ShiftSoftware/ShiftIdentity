@@ -66,7 +66,8 @@ internal sealed class LegacyRefreshTokenCodec(RefreshTokenSettingsModel settings
             if (expiresAt > clock.GetUtcNow().AddSeconds(settings.ExpireSeconds)) return null;
             return new(subject, expiresAt);
         }
-        catch (Exception e) when (e is SecurityTokenException or ArgumentException or FormatException or JsonException)
+        // InvalidOperationException: a JSON name that is not text, such as half of a surrogate pair.
+        catch (Exception e) when (e is SecurityTokenException or ArgumentException or FormatException or JsonException or InvalidOperationException)
         {
             return null;
         }

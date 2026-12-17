@@ -147,7 +147,7 @@ public sealed class TokenValidationTests
     }
 
     public static IEnumerable<object[]> MalformedTokenCases => ForBothKinds(
-        "null", "empty", "missing-segments", "extra-segment", "base64", "json", "array", "missing-signature", "oversized");
+        "null", "empty", "missing-segments", "extra-segment", "base64", "json", "array", "name-that-is-no-text", "missing-signature", "oversized");
 
     [Theory]
     [MemberData(nameof(MalformedTokenCases))]
@@ -165,6 +165,7 @@ public sealed class TokenValidationTests
             "base64" => pieces[0] + ".%." + pieces[2],
             "json" => SignJson("{", access),
             "array" => SignJson("[]", access),
+            "name-that-is-no-text" => pieces[0] + "." + Base64UrlEncoder.Encode("{\"\\ud800\":1}") + "." + pieces[2],
             "missing-signature" => pieces[0] + "." + pieces[1] + ".",
             "oversized" => Sign(new Dictionary<string, object>(Payload(access)) { ["padding"] = new string('x', 16384) }, access),
             _ => throw new ArgumentOutOfRangeException(nameof(scenario))

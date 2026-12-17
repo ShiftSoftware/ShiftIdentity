@@ -216,7 +216,7 @@ else
     private string RefusalMessage(AuthenticationRefused refused) => refused.Code switch
     {
         AuthenticationFailure.AccessNotCovered => AdministratorCover.Describe(x => Loc[x], refused),
-        AuthenticationFailure.ClientDenied => Loc["You can't sign out this user's devices. You need the right to edit users, and your own devices are signed out from your profile."],
+        AuthenticationFailure.ClientDenied when UserKey is not null => Loc["You can't sign out this user's devices. You need the right to edit users, and your own devices are signed out from your profile."],
         AuthenticationFailure.Unavailable => Loc["The service is unavailable. Wait a moment and try again."],
         _ => Loc["The devices could not be signed out. Sign in again, then try again."]
     };

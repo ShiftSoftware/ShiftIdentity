@@ -48,7 +48,7 @@ public sealed class AuthSessions<TSession, TAccount>
     private readonly DbContext db;
     private readonly SigningKeyRing keys;
     private readonly AuthSessionOptions<TAccount> options;
-    private readonly RefreshTokenCodec refreshTokens;
+    private readonly AuthRefreshTokens refreshTokens;
 
     /// <param name="db">The host's context, whose model has the session table and the account table.</param>
     /// <param name="keys">Signs the access tokens.</param>
@@ -72,7 +72,8 @@ public sealed class AuthSessions<TSession, TAccount>
         this.keys = keys;
         this.options = options;
 
-        refreshTokens = new(options.RefreshTokenKey!, table.GetSchemaQualifiedTableName() ?? table.Name);
+        refreshTokens = AuthRefreshTokens.ForSessions(options.RefreshTokenFormat, options.RefreshTokenKey!,
+            table.GetSchemaQualifiedTableName() ?? table.Name);
     }
 
     /// <summary>Where the time comes from: the system clock, unless a test sets its own.</summary>
@@ -163,10 +164,9 @@ public sealed class AuthSessions<TSession, TAccount>
     }
 
     /// <summary>
-    /// Issues new tokens for a refresh token the host signs itself, as
-    /// <see cref="RefreshAsync(string, AuthSessionHooks{TSession, TAccount}, CancellationToken)"/>. The host has checked the
-    /// token's signature and lifetime, and passes what it names. It signs the next one around
-    /// <see cref="AuthTokens.RefreshTokenID"/>.
+    /// Issues new tokens for a refresh token the host has read itself, as
+    /// <see cref="RefreshAsync(string, AuthSessionHooks{TSession, TAccount}, CancellationToken)"/>. The host has read it with
+    /// <see cref="AuthRefreshTokens"/>, checked that it has not expired and any value of its own, and passes what it names.
     /// </summary>
     /// <param name="accountID">The account the token names.</param>
     /// <param name="sessionID">The session the token names.</param>
@@ -233,8 +233,8 @@ public sealed class AuthSessions<TSession, TAccount>
     }
 
     /// <summary>
-    /// Signs out the device that holds a refresh token the host signs itself, as
-    /// <see cref="SignOutAsync(string, CancellationToken)"/>: the host has checked the signature, and passes what it names.
+    /// Signs out the device that holds a refresh token the host has read itself (<see cref="AuthRefreshTokens"/>), as
+    /// <see cref="SignOutAsync(string, CancellationToken)"/>.
     /// </summary>
     /// <returns>True when a live session was ended.</returns>
     /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
@@ -317,10 +317,9 @@ public sealed class AuthSessions<TSession, TAccount>
     }
 
     /// <summary>
-    /// Signs out every other device of the account for a refresh token the host signs itself, as
-    /// <see cref="SignOutOthersAsync(string, AuthSessionHooks{TSession, TAccount}, CancellationToken)"/>. The host has
-    /// checked the token's signature and lifetime, and passes what it names. It signs the next one around
-    /// <see cref="AuthTokens.RefreshTokenID"/>.
+    /// Signs out every other device of the account for a refresh token the host has read itself, as
+    /// <see cref="SignOutOthersAsync(string, AuthSessionHooks{TSession, TAccount}, CancellationToken)"/>. The host has read it
+    /// with <see cref="AuthRefreshTokens"/>, checked that it has not expired and any value of its own, and passes what it names.
     /// </summary>
     /// <param name="accountID">The account the refresh token names.</param>
     /// <param name="sessionID">The session the refresh token names.</param>
@@ -943,12 +942,15 @@ public sealed class AuthSessions<TSession, TAccount>
     {
         try
         {
-            if (refreshTokens.Read(refreshToken, Clock.GetUtcNow()) is { } signed)
+            var now = Clock.GetUtcNow();
+
+            // A signed token that names no session is the host's to accept: here it can only be one of its old format.
+            if (refreshTokens.Read(refreshToken, now) is { SessionID: { } signedSessionID } signed)
             {
-                var owner = await ReadAccountIDAsync(signed.SessionID, cancellationToken);
+                var owner = await ReadAccountIDAsync(signedSessionID, cancellationToken);
 
                 return owner == signed.AccountID
-                    ? new(signed.SessionID, signed.AccountID, signed.TokenID, signed.Expired ? TokenKind.SignedExpired : TokenKind.Signed)
+                    ? new(signedSessionID, signed.AccountID, signed.TokenID!, signed.IsExpired(now) ? TokenKind.SignedExpired : TokenKind.Signed)
                     : null;
             }
 
@@ -1024,7 +1026,12 @@ public sealed class AuthSessions<TSession, TAccount>
         if (next.AsItCame)
             return new(accessToken, expires, next.Value, refreshExpires);
 
-        return new(accessToken, expires, refreshTokens.Write(session.AccountID, session.ID, next.Value, now, refreshExpires), refreshExpires)
+        var refreshToken = new AuthRefreshToken(session.AccountID, session.ID, next.Value, refreshExpires)
+        {
+            Claims = hooks.RefreshTokenClaims?.Invoke(session, account).ToList() ?? [],
+        };
+
+        return new(accessToken, expires, refreshTokens.Write(refreshToken, now), refreshExpires)
         {
             RefreshTokenID = next.Value,
         };

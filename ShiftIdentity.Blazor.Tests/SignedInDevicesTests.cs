@@ -92,12 +92,40 @@ public sealed class SignedInDevicesTests
         var store = new RecordingStore();
         store.Writes.Add(AuthenticationFlowTests.Session().Session);
         var flow = new AuthenticationFlow(host.Client(), store.Session);
+        var held = store.Read()!;
 
-        Assert.IsType<SessionIssued>(await flow.SignOutOtherDevicesAsync("access", "held-refresh"));
+        Assert.IsType<SessionIssued>(await flow.SignOutOtherDevicesAsync(held.Token, held.RefreshToken));
 
         Assert.Equal("renewed-refresh", store.Read()!.RefreshToken);
-        Assert.Equal(("POST", "/api/identity/v2/sessions/sign-out-others", "access"), (host.Requests[0].Method, host.Requests[0].Path, host.Requests[0].Credential));
-        Assert.Equal("held-refresh", JsonSerializer.Deserialize<SignOutOtherDevicesRequest>(host.Requests[0].Body, ScriptedHttp.Json)!.RefreshToken);
+        Assert.Equal(("POST", "/api/identity/v2/sessions/sign-out-others", held.Token), (host.Requests[0].Method, host.Requests[0].Path, host.Requests[0].Credential));
+        Assert.Equal("synthetic-refresh", JsonSerializer.Deserialize<SignOutOtherDevicesRequest>(host.Requests[0].Body, ScriptedHttp.Json)!.RefreshToken);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("another-sign-in")]
+    public async Task The_answer_does_not_overwrite_what_another_tab_left_stored_meanwhile(string? stored)
+    {
+        var store = new RecordingStore();
+        store.Writes.Add(AuthenticationFlowTests.Session().Session);
+        var held = store.Read()!;
+        var host = new DeviceHost(Devices())
+        {
+            // Another tab writes the storage itself, and this one does not hear of it.
+            BeforeAnswer = () =>
+            {
+                store.Writes.Clear();
+                if (stored is null) return;
+                var session = AuthenticationFlowTests.Session().Session;
+                session.RefreshToken = stored;
+                store.Writes.Add(session);
+            }
+        };
+        var flow = new AuthenticationFlow(host.Client(), store.Session);
+
+        Assert.IsType<SessionIssued>(await flow.SignOutOtherDevicesAsync(held.Token, held.RefreshToken));
+
+        Assert.Equal(stored, store.Read()?.RefreshToken);
     }
 
     [Fact]
@@ -285,6 +313,21 @@ public sealed class SignedInDevicesTests
         Assert.Equal(3, cut.FindAll("[data-testid=signed-in-device]").Count);
     }
 
+    [Theory]
+    [InlineData(null, "The devices could not be signed out.")]
+    [InlineData("user-key", "You need the right to edit users")]
+    public void A_denied_sign_out_names_the_right_only_to_an_administrator(string? userKey, string message)
+    {
+        var host = new DeviceHost(Devices());
+        var cut = Panel(host, userKey, canSignOut: true);
+        host.Refusal = AuthenticationFailure.ClientDenied;
+
+        cut.Find("[data-testid=signed-in-devices-sign-out-all]").Click();
+        cut.Find("[data-testid=signed-in-devices-confirm-sign-out-all]").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains(message, cut.Find("[data-testid=signed-in-devices-result]").TextContent));
+    }
+
     [Fact]
     public async Task A_refused_sign_out_of_every_other_device_keeps_the_list_and_the_stored_session()
     {
@@ -356,6 +399,7 @@ public sealed class SignedInDevicesTests
     {
         public bool Mapped { get; set; } = true;
         public bool Fail { get; set; }
+        public Action? BeforeAnswer { get; set; }
         public AuthenticationFailure? Refusal { get; set; }
         public List<(string Method, string Path, string? Credential, string Body)> Requests { get; } = [];
         public HttpClient Client() => new(this) { BaseAddress = new("https://identity.invalid/") };
@@ -367,6 +411,7 @@ public sealed class SignedInDevicesTests
             Requests.Add((request.Method.Method, path, request.Headers.Authorization?.Parameter, body));
             if (Fail) throw new HttpRequestException("The host is down.");
             if (!Mapped) return new(HttpStatusCode.NotFound);
+            BeforeAnswer?.Invoke();
             if (Refusal is { } code) return Answer(new AuthenticationRefused(code), HttpStatusCode.Forbidden);
 
             var route = path["/api/identity/v2/".Length..];

@@ -30,11 +30,18 @@ public sealed class AuthSessionOptions<TAccount> where TAccount : class, IAuthAc
 
     /// <summary>
     /// The secret that signs refresh tokens, at least 32 bytes; required. Keep it the same on every instance: changing it
-    /// signs every device out, and so does renaming the session table or its schema, as the signature covers the name. With rotation it also makes a new token's ID from the one it replaces (HMAC-SHA256), so two
-    /// refreshes of one token at once (two tabs of one browser) get the same new token, and whichever answer the device
-    /// keeps is the session's token.
+    /// signs every device out, and so does renaming the session table or its schema, as the signature covers the name. A
+    /// <see cref="RefreshTokenFormat"/> with a signing key of its own signs them instead. With rotation this secret also makes
+    /// a new token's ID from the one it replaces (HMAC-SHA256), so two refreshes of one token at once (two tabs of one
+    /// browser) get the same new token, and whichever answer the device keeps is the session's token.
     /// </summary>
     public byte[]? RefreshTokenKey { get; set; }
+
+    /// <summary>
+    /// How refresh tokens look: the signature, the issuer and audience, and the claim of the account. The default is the
+    /// package's own format. Changing it signs every device out, as the tokens they hold are no longer accepted.
+    /// </summary>
+    public AuthRefreshTokenFormat RefreshTokenFormat { get; set; } = new();
 
     /// <summary>
     /// True: the host opens the transaction around every call that changes sessions, after its own locks, and commits,
@@ -111,7 +118,12 @@ public sealed class AuthSessionOptions<TAccount> where TAccount : class, IAuthAc
             throw new InvalidOperationException("A session lifetime is either null (off) or longer than zero.");
 
         if (RefreshTokenKey is not { Length: >= 32 })
-            throw new InvalidOperationException("The sessions need a refresh token key of at least 32 bytes: it signs the refresh tokens.");
+            throw new InvalidOperationException("The sessions need a refresh token key of at least 32 bytes.");
+
+        if (RefreshTokenFormat is null)
+            throw new InvalidOperationException("The sessions need a refresh token format.");
+
+        RefreshTokenFormat.Validate();
     }
 }
 

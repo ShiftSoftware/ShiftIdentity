@@ -106,6 +106,7 @@ internal sealed record IdentityAdmissionServices(
             AccessTokenLifetime = TimeSpan.FromSeconds(options.AccessLifetimeSeconds),
             RotateRefreshTokens = options.RotateRefreshTokens,
             RefreshTokenKey = HMACSHA256.HashData(options.RefreshKey, "ShiftIdentity refresh token derivation v1"u8),
+            RefreshTokenFormat = AdmissionTokenCodec.RefreshTokenFormat(options),
             HostTransactions = true,
             ReuseGraceWindow = TimeSpan.FromSeconds(options.RefreshReuseGraceSeconds),
             RefreshTokenLifetime = null,
