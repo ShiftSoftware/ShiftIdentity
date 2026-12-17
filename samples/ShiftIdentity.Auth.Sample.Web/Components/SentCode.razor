@@ -1,0 +1,49 @@
+@* The field for a code that was sent, and the button to ask for another once the API allows it. *@
+@implements IDisposable
+
+<MudText Typo="Typo.body2" Class="mb-3">
+    If @To is right, a code is on its way. It works until @Sent.ExpiresAt.ToLocalTime().ToString("t").
+</MudText>
+
+<Field Name="Code" Label="Code" Value="@Value" ValueChanged="ValueChanged" Answer="Answer" AutoComplete="one-time-code" />
+
+<MudButton Size="Size.Small" Disabled="Wait > 0 || Busy" OnClick="OnSendAgain" Class="mb-3 send-again">
+    @(Wait > 0 ? $"Send again in {Wait} s" : "Send again")
+</MudButton>
+
+@code {
+    private readonly PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
+
+    [Parameter, EditorRequired]
+    public string To { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public CodeSent Sent { get; set; } = default!;
+
+    [Parameter]
+    public string Value { get; set; } = "";
+
+    [Parameter]
+    public EventCallback<string> ValueChanged { get; set; }
+
+    [Parameter]
+    public Answer? Answer { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public EventCallback OnSendAgain { get; set; }
+
+    private int Wait => (int)Math.Ceiling((Sent.ResendAfter - DateTimeOffset.UtcNow).TotalSeconds);
+
+    protected override void OnInitialized() => _ = CountDownAsync();
+
+    public void Dispose() => timer.Dispose();
+
+    private async Task CountDownAsync()
+    {
+        while (await timer.WaitForNextTickAsync())
+            await InvokeAsync(StateHasChanged);
+    }
+}

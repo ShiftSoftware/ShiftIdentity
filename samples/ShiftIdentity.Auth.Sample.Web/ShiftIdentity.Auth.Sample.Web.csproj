@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+  <!-- The sample's UI: a customer's register, sign-in and account pages over the ready-made auth endpoints. The sample's
+       API serves it, so there is nothing to start here. It knows the API as any other app does, by its addresses and its
+       JSON, and references nothing of the auth packages. -->
+  <Import Project="..\..\..\ShiftTemplates\ShiftFrameworkGlobalSettings.props" Condition="Exists('..\..\..\ShiftTemplates\ShiftFrameworkGlobalSettings.props')" />
+  <Import Project="..\..\..\s\ShiftFrameworkGlobalSettings.props" Condition="Exists('..\..\..\s\ShiftFrameworkGlobalSettings.props')" />
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>ShiftIdentity.Auth.Sample.Web</RootNamespace>
+    <!-- A call to the page's script can lose its connection only in an app that runs on the server. -->
+    <NoWarn>$(NoWarn);BL0016</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Authorization" Version="11.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />
+    <ProjectReference Include="..\..\..\ShiftBlazor\ShiftBlazor\ShiftBlazor.csproj" Condition="Exists('..\..\..\ShiftBlazor\ShiftBlazor\ShiftBlazor.csproj')" />
+    <PackageReference Include="ShiftSoftware.ShiftBlazor" Version="$(ShiftFrameworkVersion)" Condition="!Exists('..\..\..\ShiftBlazor\ShiftBlazor\ShiftBlazor.csproj')" />
+  </ItemGroup>
+</Project>

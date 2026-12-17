@@ -1,0 +1,64 @@
+@page "/"
+@attribute [Authorize]
+@inject AccountClient Account
+@inject MessageService Messages
+
+<PageTitle>Profile</PageTitle>
+
+<AnswerAlert Answer="answer" Fields="@(["City", "PreferredLanguage"])" />
+
+@if (profile is not null)
+{
+    <ShiftFormBasic T="ProfileFields" Value="fields" Title="Your profile" SubmitText="Save" IconSvg="@Icons.Material.Filled.Person" AutoFocus="false" OnValidSubmit="SaveAsync">
+        <MudTextField T="string" Value="@(profile.Phone ?? "-")" Label="Phone" ReadOnly="true" Class="mb-3" />
+        <MudTextField T="string" Value="@(profile.Email ?? "-")" Label="Email" ReadOnly="true" Class="mb-3" />
+        <MudTextField T="string" Value="@profile.MemberSince.ToLocalTime().ToString("D")" Label="Member since" ReadOnly="true" Class="mb-6" />
+
+        <Field Name="City" Label="City" @bind-Value="fields.City" Answer="answer" AutoComplete="address-level2" />
+        <LanguageField @bind-Value="fields.PreferredLanguage" Answer="answer" />
+    </ShiftFormBasic>
+}
+else if (answer is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+
+@code {
+    private ProfileFields fields = new();
+    private CustomerProfile? profile;
+    private Answer? answer;
+
+    protected override async Task OnInitializedAsync() => Show(await Account.MeAsync());
+
+    private async Task SaveAsync()
+    {
+        Show(await Account.UpdateMeAsync(fields.City, fields.PreferredLanguage));
+
+        if (answer is { Succeeded: true })
+            Messages.Success("Saved.");
+    }
+
+    private void Show(Answer<CustomerProfile> result)
+    {
+        answer = result;
+
+        // After a refusal, what the customer typed stays in the form.
+        if (result.Entity is not { } saved)
+            return;
+
+        profile = saved;
+        fields = new()
+        {
+            City = saved.City ?? "",
+            PreferredLanguage = saved.PreferredLanguage,
+        };
+    }
+
+    /// <summary>What a customer can change here: the sample's own two fields.</summary>
+    public sealed class ProfileFields
+    {
+        public string City { get; set; } = "";
+
+        public string? PreferredLanguage { get; set; }
+    }
+}

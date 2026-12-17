@@ -67,6 +67,10 @@ using (var scope = app.Services.CreateScope())
         database.EnsureCreated();
 }
 
+// The sample's UI, from the same address as the API it calls.
+app.UseBlazorFrameworkFiles();
+app.UseStaticFiles();
+
 app.MapOpenApi();
 app.MapScalarApiReference();
 
@@ -92,7 +96,9 @@ auth.WithTags("Account").AddEndpointFilter(async (context, next) =>
 
 auth.MapSignOutEverywhere();
 
-app.MapGet("/", () => Results.Redirect("/scalar")).ExcludeFromDescription();
+// Every other address is a page of the UI, which finds it itself. One under api is not: it is an endpoint that is not there.
+app.Map("/api/{**path}", () => Results.NotFound()).ExcludeFromDescription();
+app.MapFallbackToFile("index.html");
 
 app.Run();
 

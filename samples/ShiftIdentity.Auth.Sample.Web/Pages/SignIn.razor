@@ -1,0 +1,170 @@
+@page "/sign-in"
+@inject AccountClient Account
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in</PageTitle>
+
+<MudPaper Class="pa-6">
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="mb-4">@Title</MudText>
+
+    <AnswerAlert Answer="answer" Fields="@(["Identifier", "Phone", "Email", "Password", "Code", "NewPassword"])" />
+
+    @* Each step is a new form for the browser, so nothing typed in one is kept for the next. *@
+    <form @key="(step, withCode)" @onsubmit="SubmitAsync">
+        @if (step == SignInStep.Mfa)
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">Enter the code your authenticator app shows now.</MudText>
+            <Field Name="Code" Label="Code" @bind-Value="code" Answer="answer" AutoComplete="one-time-code" />
+            <SubmitButton Busy="busy">Sign in</SubmitButton>
+            <MudButton OnClick="StartAgain" Class="mt-2">Start again</MudButton>
+        }
+        else if (step == SignInStep.ChangePassword)
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">Choose a new password to sign in.</MudText>
+            <Field Name="NewPassword" Label="New password" Type="InputType.Password" @bind-Value="password" Answer="answer" AutoComplete="new-password" />
+            <SubmitButton Busy="busy">Save and sign in</SubmitButton>
+            <MudButton OnClick="StartAgain" Class="mt-2">Start again</MudButton>
+        }
+        else if (withCode)
+        {
+            <Field Name="Identifier" Names="PhoneOrEmail.Fields" Label="Phone or email" Value="@identifier" ValueChanged="SendTo" Answer="answer" AutoComplete="username" />
+
+            @if (sent is null)
+            {
+                <SubmitButton Busy="busy">Send me a code</SubmitButton>
+            }
+            else
+            {
+                <SentCode To="@identifier" Sent="sent" @bind-Value="code" Answer="answer" Busy="busy" OnSendAgain="SendCodeAsync" />
+                <SubmitButton Busy="busy">Sign in</SubmitButton>
+            }
+
+            <MudButton OnClick="() => Use(aCode: false)" Class="mt-2">Use my password</MudButton>
+        }
+        else
+        {
+            <Field Name="Identifier" Label="Phone or email" @bind-Value="identifier" Answer="answer" AutoComplete="username" />
+            <Field Name="Password" Label="Password" Type="InputType.Password" @bind-Value="password" Answer="answer" AutoComplete="current-password" />
+            <SubmitButton Busy="busy">Sign in</SubmitButton>
+            <div class="d-flex justify-space-between mt-2">
+                <MudButton OnClick="() => Use(aCode: true)" Class="use-code">Use a code</MudButton>
+                <MudButton Href="forgot-password">Forgot password</MudButton>
+            </div>
+        }
+    </form>
+</MudPaper>
+
+@code {
+    // SignedIn here means that no step is open: the page asks for the phone or the email.
+    private SignInStep step = SignInStep.SignedIn;
+    private string pending = "";
+
+    private bool withCode;
+    private CodeSent? sent;
+
+    private string identifier = "";
+    private string password = "";
+    private string code = "";
+
+    private Answer? answer;
+    private bool busy;
+
+    /// <summary>The page the customer asked for before they were sent here.</summary>
+    [SupplyParameterFromQuery(Name = SignInAddress.ReturnTo)]
+    private string? ReturnTo { get; set; }
+
+    private string Title => step switch
+    {
+        SignInStep.Mfa => "Your authenticator",
+        SignInStep.ChangePassword => "A new password",
+        _ => "Sign in",
+    };
+
+    private async Task SubmitAsync()
+    {
+        if (step == SignInStep.Mfa)
+            await ContinueAsync(Account.SignInMfaAsync(pending, code));
+        else if (step == SignInStep.ChangePassword)
+            await ContinueAsync(Account.SignInNewPasswordAsync(pending, password));
+        else if (!withCode)
+            await ContinueAsync(Account.SignInAsync(identifier, password));
+        else if (sent is null)
+            await SendCodeAsync();
+        else
+            await ContinueAsync(Account.SignInWithCodeAsync(PhoneOrEmail.Of(identifier), code));
+    }
+
+    // Every way in has the same answer: signed in, or one more step.
+    private async Task ContinueAsync(Task<Answer<SignInProgress>> request)
+    {
+        busy = true;
+
+        var result = await request;
+
+        busy = false;
+        answer = result;
+
+        if (result.Entity is not { } progress)
+        {
+            // The step took too long, or the account changed meanwhile.
+            if (result.Code == "StepExpired")
+                ToStart();
+
+            return;
+        }
+
+        if (progress.Step == SignInStep.SignedIn)
+        {
+            Navigation.NavigateTo(SignInAddress.After(Navigation, ReturnTo));
+
+            return;
+        }
+
+        ToStart();
+
+        step = progress.Step;
+        pending = progress.Pending ?? "";
+    }
+
+    private async Task SendCodeAsync()
+    {
+        busy = true;
+
+        var result = await Account.SendCodeAsync(PhoneOrEmail.Of(identifier), CodePurpose.SignIn);
+
+        busy = false;
+        answer = result;
+        sent = result.Entity ?? sent;
+    }
+
+    // A code goes with the phone or the email it was sent to.
+    private void SendTo(string value)
+    {
+        identifier = value;
+        sent = null;
+        code = "";
+    }
+
+    private void Use(bool aCode)
+    {
+        StartAgain();
+
+        withCode = aCode;
+    }
+
+    private void StartAgain()
+    {
+        answer = null;
+
+        ToStart();
+    }
+
+    private void ToStart()
+    {
+        step = SignInStep.SignedIn;
+        pending = "";
+        password = "";
+        code = "";
+        sent = null;
+    }
+}

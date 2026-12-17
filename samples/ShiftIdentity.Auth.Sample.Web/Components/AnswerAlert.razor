@@ -1,0 +1,36 @@
+@* What a refusal says, apart from the errors that the page's own fields show. *@
+@if (Lines.Count > 0)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">
+        @foreach (var line in Lines)
+        {
+            <div>@line</div>
+        }
+    </MudAlert>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public Answer? Answer { get; set; }
+
+    /// <summary>The fields the page shows the errors of.</summary>
+    [Parameter]
+    public string[] Fields { get; set; } = [];
+
+    private List<string> Lines
+    {
+        get
+        {
+            if (Answer is null or { Succeeded: true })
+                return [];
+
+            if (Answer.Errors.Count == 0)
+                return [Answer.Title];
+
+            return Answer.Errors
+                .Where(x => !Fields.Contains(x.Key, StringComparer.OrdinalIgnoreCase))
+                .Select(x => x.Value)
+                .ToList();
+        }
+    }
+}

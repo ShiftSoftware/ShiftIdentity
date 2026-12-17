@@ -1,0 +1,31 @@
+#blazor-error-ui {
+    display: none;
+    position: fixed;
+    bottom: 0;
+    width: 100%;
+    padding: 12px 20px;
+    background: #fff3cd;
+    z-index: 2000;
+}
+
+/* The heading takes the focus when a page opens, for a screen reader. It is nothing to click. */
+h1:focus {
+    outline: none;
+}
+
+.mud-appbar .mud-button-root {
+    white-space: nowrap;
+}
+
+/* A scanner needs the white border around the code, in a dark theme too. */
+.qr-code {
+    width: 220px;
+    padding: 12px;
+    background: #fff;
+}
+
+    .qr-code svg {
+        display: block;
+        width: 100%;
+        height: auto;
+    }

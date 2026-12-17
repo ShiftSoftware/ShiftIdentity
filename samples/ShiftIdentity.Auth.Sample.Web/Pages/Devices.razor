@@ -1,0 +1,97 @@
+@page "/devices"
+@attribute [Authorize]
+@inject AccountClient Account
+@inject MessageService Messages
+
+<PageTitle>Devices</PageTitle>
+
+<MudPaper Class="pa-6">
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="mb-4">Your devices</MudText>
+
+    <AnswerAlert Answer="answer" />
+
+    @if (devices is not null)
+    {
+        @foreach (var device in devices)
+        {
+            <div @key="device.ID" class="device d-flex align-center mb-4">
+                <div class="flex-grow-1">
+                    <MudText>@(device.DeviceID ?? "A device")</MudText>
+                    <MudText Typo="Typo.caption">
+                        Signed in @device.SignedInAt.ToLocalTime().ToString("g"), last seen @device.LastSeenAt.ToLocalTime().ToString("g")
+                    </MudText>
+                </div>
+                @if (device.Current)
+                {
+                    <MudChip T="string" Color="Color.Success" Size="Size.Small">This device</MudChip>
+                }
+                else
+                {
+                    <MudButton Disabled="busy" OnClick="() => SignOutAsync(device)">Sign out</MudButton>
+                }
+            </div>
+        }
+
+        <MudButton Variant="Variant.Outlined" Disabled="@(busy || devices.All(x => x.Current))" OnClick="SignOutOthersAsync" Class="mr-2 mb-2 sign-out-others">Sign out the others</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="busy" OnClick="SignOutEverywhereAsync" Class="mb-2 sign-out-everywhere">Sign out everywhere</MudButton>
+    }
+    else if (answer is null)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+</MudPaper>
+
+@code {
+    private List<Device>? devices;
+    private Answer? answer;
+    private bool busy;
+
+    protected override Task OnInitializedAsync() => ShowAsync();
+
+    private async Task SignOutAsync(Device device)
+    {
+        busy = true;
+
+        if (await ShowAfterAsync(await Account.SignOutDeviceAsync(device.ID)))
+            Messages.Success("The device is signed out.");
+    }
+
+    private async Task SignOutOthersAsync()
+    {
+        busy = true;
+
+        if (await ShowAfterAsync(await Account.SignOutOthersAsync()))
+            Messages.Success("Your other devices are signed out.");
+    }
+
+    // This device is signed out with the rest, so the router opens the sign-in page.
+    private async Task SignOutEverywhereAsync()
+    {
+        busy = true;
+
+        answer = await Account.SignOutEverywhereAsync();
+
+        busy = false;
+    }
+
+    // The list is read again after a refusal too: the device may have signed out by itself meanwhile.
+    private async Task<bool> ShowAfterAsync(Answer result)
+    {
+        await ShowAsync();
+
+        busy = false;
+
+        if (!result.Succeeded)
+            answer = result;
+
+        return result.Succeeded;
+    }
+
+    private async Task ShowAsync()
+    {
+        var result = await Account.DevicesAsync();
+
+        answer = result;
+        devices = result.Entity ?? devices;
+    }
+}

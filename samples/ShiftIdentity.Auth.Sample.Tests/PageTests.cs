@@ -1,0 +1,415 @@
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
+using MudBlazor;
+using OtpNet;
+using ShiftIdentity.Auth.Sample.Data;
+using ShiftIdentity.Auth.Sample.Web.Api;
+using ShiftIdentity.Auth.Sample.Web.Components;
+using ShiftIdentity.Auth.Sample.Web.Pages;
+using ShiftSoftware.ShiftBlazor.Extensions;
+using System.Net;
+using System.Runtime.CompilerServices;
+using Xunit;
+
+namespace ShiftIdentity.Auth.Sample.Tests;
+
+/// <summary>
+/// The pages of the sample's UI against the sample's own API, so a page that reads an answer wrongly fails here. Only the
+/// browser's storage is replaced.
+/// </summary>
+public sealed class PageTests : BunitContext, IAsyncLifetime
+{
+    private const string Phone = "+964 750 123 4567";
+    private const string Password = "a long walk by the river";
+
+    private static CancellationToken Ct => Xunit.TestContext.Current.CancellationToken;
+
+    private readonly SampleHost host = new();
+    private readonly Wire wire = new();
+    private readonly MemoryStorage storage = new();
+
+    private AccountClient Account => Services.GetRequiredService<AccountClient>();
+
+    private string Address => Services.GetRequiredService<NavigationManager>().Uri;
+
+    // A first render takes longer than bUnit's one second on a busy machine. A wait ends as soon as it holds.
+    [ModuleInitializer]
+    internal static void WaitLonger() => DefaultWaitTimeout = TimeSpan.FromSeconds(30);
+
+    public ValueTask InitializeAsync()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+
+        Services.AddShiftBlazor(x => x.ShiftConfiguration = o => o.BaseAddress = "http://localhost/");
+        Services.AddAccountClient();
+        Services.AddScoped<ISessionStorage>(_ => storage);
+        Services.AddScoped(_ => host.CreateClient(wire));
+
+        return ValueTask.CompletedTask;
+    }
+
+    async ValueTask IAsyncDisposable.DisposeAsync()
+    {
+        await DisposeAsync();
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Sign_in_shows_what_is_wrong_and_then_opens_the_page_that_was_asked_for()
+    {
+        await RegisterAsync();
+        await Account.SignOutAsync();
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo("sign-in?returnTo=devices");
+
+        var page = Render<SignIn>();
+
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("The Password field is required.", page.Markup));
+
+        await TypeAsync(page, "Identifier", Phone);
+        await TypeAsync(page, "Password", "another long password");
+
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("The sign-in name or the password is wrong.", page.Markup));
+        Assert.Null(storage.Tokens);
+
+        await TypeAsync(page, "Password", Password);
+
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Equal("http://localhost/devices", Address));
+        Assert.NotNull(storage.Tokens);
+    }
+
+    [Fact]
+    public async Task Sign_in_asks_for_the_authenticator_before_it_has_any_tokens()
+    {
+        await RegisterAsync();
+
+        var setup = (await Account.SetUpMfaAsync(Password, code: null)).Entity!;
+        var app = new Totp(Base32Encoding.ToBytes(setup.ManualKey));
+
+        Assert.True((await Account.ActivateMfaAsync(setup.Pending, app.ComputeTotp())).Entity!.Enabled);
+
+        await Account.SignOutAsync();
+        await host.ForgetLastMfaCodeAsync();
+
+        var page = Render<SignIn>();
+
+        await TypeAsync(page, "Identifier", Phone);
+        await TypeAsync(page, "Password", Password);
+        await SubmitAsync(page);
+
+        page.WaitForAssertion(() => Assert.Equal("Your authenticator", page.Find("h1").TextContent));
+        Assert.Null(storage.Tokens);
+
+        await TypeAsync(page, "Code", "12");
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("The code is wrong.", page.Markup));
+
+        await TypeAsync(page, "Code", app.ComputeTotp());
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.NotNull(storage.Tokens));
+    }
+
+    [Fact]
+    public async Task Sign_in_asks_for_a_new_password_when_the_account_must_set_one()
+    {
+        await RegisterAsync();
+        await Account.SignOutAsync();
+        await RequireNewPasswordAsync();
+
+        var page = Render<SignIn>();
+
+        await TypeAsync(page, "Identifier", Phone);
+        await TypeAsync(page, "Password", Password);
+        await SubmitAsync(page);
+
+        page.WaitForAssertion(() => Assert.Equal("A new password", page.Find("h1").TextContent));
+
+        await TypeAsync(page, "NewPassword", Password);
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("The new password is the current one.", page.Markup));
+
+        await TypeAsync(page, "NewPassword", "a short walk by the sea");
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.NotNull(storage.Tokens));
+    }
+
+    [Fact]
+    public async Task Sign_in_starts_again_when_the_account_changed_during_a_step()
+    {
+        const string newPassword = "a short walk by the sea";
+
+        await RegisterAsync();
+        await Account.SignOutAsync();
+        await RequireNewPasswordAsync();
+
+        var page = Render<SignIn>();
+
+        await TypeAsync(page, "Identifier", Phone);
+        await TypeAsync(page, "Password", Password);
+        await SubmitAsync(page);
+
+        page.WaitForAssertion(() => Assert.Equal("A new password", page.Find("h1").TextContent));
+
+        // Meanwhile the customer sets one on another device.
+        Assert.True((await Account.ForgotPasswordAsync(PhoneOrEmail.Of(Phone))).Succeeded);
+        Assert.True((await Account.ResetPasswordAsync(PhoneOrEmail.Of(Phone), host.Codes.Last, newPassword)).Succeeded);
+
+        await TypeAsync(page, "NewPassword", "a third walk in the hills");
+        await SubmitAsync(page);
+
+        page.WaitForAssertion(() => Assert.Contains("Start again.", page.Markup));
+        Assert.Equal("Sign in", page.Find("h1").TextContent);
+
+        await TypeAsync(page, "Password", newPassword);
+        await SubmitAsync(page);
+
+        page.WaitForAssertion(() => Assert.NotNull(storage.Tokens));
+    }
+
+    [Fact]
+    public async Task Sign_in_takes_a_code_for_the_phone_it_was_sent_to()
+    {
+        await RegisterAsync();
+        await Account.SignOutAsync();
+
+        var page = Render<SignIn>();
+
+        await page.InvokeAsync(() => page.Find(".use-code").Click());
+        await TypeAsync(page, "Identifier", Phone);
+        await SubmitAsync(page);
+        page.WaitForElement("#Code");
+
+        // Another phone is another code.
+        await TypeAsync(page, "Identifier", "+964 750 123 4568");
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll("#Code")));
+
+        await TypeAsync(page, "Identifier", Phone);
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("A code was sent a moment ago.", page.Markup));
+    }
+
+    [Fact]
+    public async Task The_profile_is_shown_and_saved_and_a_refusal_keeps_what_was_typed()
+    {
+        await RegisterAsync();
+
+        var page = RenderWithPopovers<Profile>();
+
+        page.WaitForAssertion(() => Assert.Equal("Erbil", page.Find("#City").GetAttribute("value")));
+        Assert.Contains(Phone, page.Markup);
+        Assert.Contains("Kurdish", page.Markup);
+
+        var tooLong = new string('x', 101);
+
+        await TypeAsync(page, "City", tooLong);
+        await SaveAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("maximum length of '100'", page.Find(".mud-input-helper-text.mud-input-error").TextContent));
+        Assert.Equal(tooLong, page.Find("#City").GetAttribute("value"));
+
+        await TypeAsync(page, "City", "Duhok");
+        await SaveAsync(page);
+        page.WaitForAssertion(() => Assert.DoesNotContain("maximum length", page.Markup));
+
+        var customer = await host.CustomerAsync();
+
+        Assert.Equal(("Duhok", "ku"), (customer.City, customer.PreferredLanguage));
+    }
+
+    [Fact]
+    public async Task Tokens_that_ran_out_are_renewed_once_for_calls_made_together()
+    {
+        await RegisterAsync();
+
+        storage.Tokens = storage.Tokens! with { AccessTokenExpiresAt = DateTimeOffset.UtcNow };
+        wire.Sent.Clear();
+
+        var answers = await Task.WhenAll(Account.MeAsync(), Account.MeAsync(), Account.MeAsync());
+
+        Assert.All(answers, x => Assert.True(x.Succeeded));
+        Assert.Single(wire.Sent, x => x.EndsWith("token/refresh"));
+    }
+
+    [Fact]
+    public async Task A_session_that_was_ended_elsewhere_signs_this_device_out()
+    {
+        await RegisterAsync();
+
+        var other = storage.Tokens!;
+
+        await Account.SignInAsync(Phone, Password);
+        await Account.SignOutEverywhereAsync();
+
+        // The access token has minutes left, and no session.
+        storage.Tokens = other;
+
+        var answer = await Account.MeAsync();
+
+        Assert.Equal((HttpStatusCode.Unauthorized, "SessionEnded"), (answer.Status, answer.Code));
+        Assert.Null(storage.Tokens);
+        Assert.False(await SignedInAsync());
+    }
+
+    [Fact]
+    public async Task A_server_that_cannot_be_reached_does_not_sign_this_device_out()
+    {
+        await RegisterAsync();
+
+        storage.Tokens = storage.Tokens! with { AccessTokenExpiresAt = DateTimeOffset.UtcNow };
+        wire.Cut = true;
+
+        var page = RenderWithPopovers<Profile>();
+
+        page.WaitForAssertion(() => Assert.Contains("The server cannot be reached.", page.Markup));
+        Assert.NotNull(storage.Tokens);
+        Assert.True(await SignedInAsync());
+
+        wire.Cut = false;
+
+        Assert.True((await Account.MeAsync()).Succeeded);
+
+        // Signing out is different: the customer wants this device to forget them now.
+        wire.Cut = true;
+
+        await Account.SignOutAsync();
+
+        Assert.Null(storage.Tokens);
+    }
+
+    [Theory]
+    [InlineData(null, "http://localhost/")]
+    [InlineData("devices", "http://localhost/devices")]
+    [InlineData("https://example.com/", "http://localhost/")]
+    [InlineData("//example.com/", "http://localhost/")]
+    [InlineData("http://localhost.example.com/", "http://localhost/")]
+    [InlineData("javascript:alert(1)", "http://localhost/")]
+    public void Only_a_page_of_this_app_is_opened_after_the_sign_in(string? returnTo, string expected)
+    {
+        Assert.Equal(expected, SignInAddress.After(Services.GetRequiredService<NavigationManager>(), returnTo));
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/devices")]
+    public async Task The_sample_serves_the_pages(string address)
+    {
+        using var client = host.CreateClient();
+
+        Assert.Contains("_framework/blazor.webassembly", await client.GetStringAsync(address, Ct));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/account/nothing", Ct)).StatusCode);
+    }
+
+    // A customer with every field of the sample, signed in here.
+    private async Task RegisterAsync()
+    {
+        Assert.True((await Account.SendCodeAsync(PhoneOrEmail.Of(Phone), CodePurpose.Register)).Succeeded);
+
+        var answer = await Account.RegisterAsync(new(Phone, null, Password, host.Codes.Last, "Erbil", "ku"));
+
+        Assert.NotNull(answer.Entity?.Session);
+        Assert.Equal(answer.Entity.Session, storage.Tokens);
+    }
+
+    // As an administrator does after giving the customer a password of their own.
+    private async Task RequireNewPasswordAsync()
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+
+        await scope.ServiceProvider.GetRequiredService<SampleDb>().Customers
+            .ExecuteUpdateAsync(x => x.SetProperty(c => c.RequireChangePassword, true), Ct);
+    }
+
+    private async Task<bool> SignedInAsync()
+    {
+        var state = await Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
+
+        return state.User.Identity!.IsAuthenticated;
+    }
+
+    // MudBlazor's select draws its list in a provider that the layout has.
+    private IRenderedComponent<IComponent> RenderWithPopovers<TPage>()
+        where TPage : IComponent
+    {
+        return Render(x =>
+        {
+            x.OpenComponent<MudPopoverProvider>(0);
+            x.CloseComponent();
+            x.OpenComponent<TPage>(1);
+            x.CloseComponent();
+        });
+    }
+
+    // An element is found and used in one turn of the renderer, so that no render of the page comes between the two.
+
+    private static Task TypeAsync(IRenderedComponent<IComponent> page, string field, string text)
+    {
+        return page.InvokeAsync(() => page.Find($"#{field}").Change(text));
+    }
+
+    private static Task SubmitAsync(IRenderedComponent<IComponent> page)
+    {
+        return page.InvokeAsync(() => page.Find("form").Submit());
+    }
+
+    private static Task SaveAsync(IRenderedComponent<IComponent> page)
+    {
+        return page.InvokeAsync(() => page.FindAll("button").Single(x => x.TextContent.Trim() == "Save").Click());
+    }
+
+    /// <summary>One device's storage, without a browser.</summary>
+    private sealed class MemoryStorage : ISessionStorage
+    {
+        private readonly SemaphoreSlim gate = new(1);
+
+        public SessionTokens? Tokens { get; set; }
+
+        public ValueTask<SessionTokens?> ReadAsync() => new(Tokens);
+
+        public ValueTask WriteAsync(SessionTokens? tokens)
+        {
+            Tokens = tokens;
+
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask<string> DeviceIDAsync() => new("test-device");
+
+        public async Task<T> LockedAsync<T>(Func<Task<T>> work)
+        {
+            await gate.WaitAsync();
+
+            try
+            {
+                return await work();
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+    }
+
+    /// <summary>What the pages send, and a way to cut them off.</summary>
+    private sealed class Wire : DelegatingHandler
+    {
+        public List<string> Sent { get; } = [];
+
+        public bool Cut { get; set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (Cut)
+                throw new HttpRequestException("No connection.");
+
+            lock (Sent)
+                Sent.Add(request.RequestUri!.AbsolutePath);
+
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+}

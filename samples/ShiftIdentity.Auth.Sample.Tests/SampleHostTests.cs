@@ -1,17 +1,8 @@
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using OtpNet;
-using ShiftIdentity.Auth.Sample.Codes;
 using ShiftIdentity.Auth.Sample.Data;
-using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -30,36 +21,22 @@ public sealed class SampleHostTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private readonly string database = Path.Combine(Path.GetTempPath(), $"auth-sample-{Guid.NewGuid():N}.db");
+    private readonly SampleHost host = new();
 
-    private readonly CodeLog codes = new();
-
-    private WebApplicationFactory<Program> factory = default!;
     private HttpClient client = default!;
 
     public ValueTask InitializeAsync()
     {
-        factory = new WebApplicationFactory<Program>().WithWebHostBuilder(x => x.ConfigureTestServices(services =>
-        {
-            services.RemoveAll<DbContextOptions<SampleDb>>();
-            services.RemoveAll<IDbContextOptionsConfiguration<SampleDb>>();
-
-            services.AddDbContext<SampleDb>(o => o.UseSqlite($"Data Source={database};Pooling=False"));
-            services.AddSingleton<ILoggerProvider>(codes);
-        }));
-
-        client = factory.CreateClient();
+        client = host.CreateClient();
 
         return ValueTask.CompletedTask;
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         client.Dispose();
 
-        await factory.DisposeAsync();
-
-        File.Delete(database);
+        return host.DisposeAsync();
     }
 
     [Fact]
@@ -101,7 +78,7 @@ public sealed class SampleHostTests : IAsyncLifetime
         Assert.Equal(200, changed.Status);
         Assert.Equal((Phone, "Duhok", "en"), Profile(changed.Entity));
 
-        var customer = await CustomerAsync();
+        var customer = await host.CustomerAsync();
 
         Assert.Equal((Phone, "Duhok", 0), (customer.Phone, customer.City, customer.CreditLimit));
         Assert.Equal(customer.ID, customer.LastSavedByUserID);
@@ -146,7 +123,7 @@ public sealed class SampleHostTests : IAsyncLifetime
         Assert.True(Member((await SendAsync(HttpMethod.Get, "mfa", null, accessToken)).Entity, "Enabled").GetBoolean());
 
         // Turn it off. The test does not wait for a code of a later period: it forgets that the last one was used.
-        await ForgetLastCodeAsync();
+        await host.ForgetLastMfaCodeAsync();
 
         Assert.Equal(200, (await SendAsync(HttpMethod.Post, "mfa/turn-off", new { Code = app.ComputeTotp() }, accessToken)).Status);
         Assert.Equal(1, Member((await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Entity, "Step").GetInt32());
@@ -162,7 +139,7 @@ public sealed class SampleHostTests : IAsyncLifetime
 
         await SendAsync(HttpMethod.Post, "codes/send", new { Purpose = 1, Phone });
 
-        Assert.Equal(200, (await SendAsync(HttpMethod.Post, "login/code", new { Phone, Code = codes.Last })).Status);
+        Assert.Equal(200, (await SendAsync(HttpMethod.Post, "login/code", new { Phone, Code = host.Codes.Last })).Status);
     }
 
     [Fact]
@@ -176,7 +153,7 @@ public sealed class SampleHostTests : IAsyncLifetime
         Assert.Equal(200, (await SendAsync(HttpMethod.Post, "password/forgot", new { Phone })).Status);
         Assert.Equal(
             200,
-            (await SendAsync(HttpMethod.Post, "password/reset", new { Phone, Code = codes.Last, NewPassword = newPassword })).Status);
+            (await SendAsync(HttpMethod.Post, "password/reset", new { Phone, Code = host.Codes.Last, NewPassword = newPassword })).Status);
 
         Assert.Equal((401, "InvalidCredentials"), (await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Refusal);
 
@@ -238,7 +215,7 @@ public sealed class SampleHostTests : IAsyncLifetime
 
         Assert.Equal(200, registered.Status);
 
-        var customer = await CustomerAsync();
+        var customer = await host.CustomerAsync();
 
         Assert.Equal(
             (1L, "Erbil", 0, false, false),
@@ -268,7 +245,7 @@ public sealed class SampleHostTests : IAsyncLifetime
     [Fact]
     public async Task Closed_registration_leaves_no_account_and_the_code_unused()
     {
-        var settings = factory.Services.GetRequiredService<IConfiguration>();
+        var settings = host.Services.GetRequiredService<IConfiguration>();
         var code = await SendCodeAsync();
 
         settings["Sample:RegistrationOpen"] = "false";
@@ -278,7 +255,7 @@ public sealed class SampleHostTests : IAsyncLifetime
         settings["Sample:RegistrationOpen"] = "true";
 
         Assert.Equal(200, (await SendAsync(HttpMethod.Post, "register", new { Phone, Password, Code = code })).Status);
-        Assert.Equal(1, (await CustomerAsync()).ID);
+        Assert.Equal(1, (await host.CustomerAsync()).ID);
     }
 
     [Fact]
@@ -290,7 +267,7 @@ public sealed class SampleHostTests : IAsyncLifetime
 
         Assert.Equal((401, "InvalidCredentials"), refused.Refusal);
 
-        var line = Assert.Single(codes.Lines, x => x.StartsWith("A sign-in was refused"));
+        var line = Assert.Single(host.Codes.Lines, x => x.StartsWith("A sign-in was refused"));
 
         Assert.Equal("A sign-in was refused: InvalidCredentials.", line);
     }
@@ -396,7 +373,7 @@ public sealed class SampleHostTests : IAsyncLifetime
     {
         Assert.Equal(200, (await SendAsync(HttpMethod.Post, "codes/send", new { Purpose = 2, Phone })).Status);
 
-        return codes.Last;
+        return host.Codes.Last;
     }
 
     private async Task<Answer> RegisterAsync()
@@ -406,22 +383,6 @@ public sealed class SampleHostTests : IAsyncLifetime
         Assert.Equal(200, registered.Status);
 
         return registered;
-    }
-
-    private async Task<Customer> CustomerAsync()
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-
-        return await scope.ServiceProvider.GetRequiredService<SampleDb>().Customers.SingleAsync(Ct);
-    }
-
-    private async Task ForgetLastCodeAsync()
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-
-        await scope.ServiceProvider.GetRequiredService<SampleDb>()
-            .Set<AuthSecurityState>()
-            .ExecuteUpdateAsync(x => x.SetProperty(s => s.LastAcceptedTotpStep, (long?)null), Ct);
     }
 
     private async Task<Answer> SendAsync(HttpMethod method, string route, object? body, string? accessToken = null)
@@ -455,33 +416,6 @@ public sealed class SampleHostTests : IAsyncLifetime
     private static (string?, string?, string?) Profile(JsonElement account)
     {
         return (Text(account, "Phone"), Text(account, "City"), Text(account, "PreferredLanguage"));
-    }
-
-    /// <summary>The sample's log. A developer reads the codes there, and so do the tests.</summary>
-    private sealed class CodeLog : ILoggerProvider, ILogger
-    {
-        public string Last { get; private set; } = "";
-
-        public ConcurrentQueue<string> Lines { get; } = [];
-
-        public ILogger CreateLogger(string categoryName) => this;
-
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            Lines.Enqueue(formatter(state, exception));
-
-            if (id == LogCodeSender.CodeSent && state is IEnumerable<KeyValuePair<string, object?>> values)
-                Last = (string)values.Single(x => x.Key == "Code").Value!;
-        }
-
-        public void Dispose()
-        {
-        }
     }
 
     /// <summary>Every answer has the same shape: an entity, or a message with a code.</summary>
