@@ -76,12 +76,6 @@ public sealed class AuthoritySettingsModel
     public int RefreshReuseGraceSeconds { get; set; } = 10;
 
     /// <summary>
-    /// How long the refresh token that signing out every other device replaced still refreshes, for a device that lost
-    /// the answer. Defaults to 2 minutes; 0 to 3600.
-    /// </summary>
-    public int RefreshReissueGraceSeconds { get; set; } = 120;
-
-    /// <summary>
     /// Maximum age of actual password and applicable MFA authentication for protected administrator actions.
     /// Defaults to 20 hours; must be positive. Read at startup. Token renewal never extends this interval.
     /// This does not change the separate five-minute confirmation-operation deadline.

@@ -69,7 +69,6 @@ public sealed class AuthorityRegistrationTests
         Assert.Equal(1, options.PolicyRevision);
         Assert.False(options.RotateRefreshTokens);
         Assert.Equal(10, options.RefreshReuseGraceSeconds);
-        Assert.Equal(120, options.RefreshReissueGraceSeconds);
         Assert.Equal(new AuthenticationClient("identity-host", "configured-api"), registration.Client);
         Assert.True(registration.MfaEnabled); Assert.False(registration.MfaMandatory); Assert.True(registration.RequireVerifiedEmail);
         Assert.Equal("identity-host", registration.ClientDisplayName);
@@ -100,7 +99,6 @@ public sealed class AuthorityRegistrationTests
         var configuration = Valid();
         configuration.Authority.RotateRefreshTokens = true;
         configuration.Authority.RefreshReuseGraceSeconds = 30;
-        configuration.Authority.RefreshReissueGraceSeconds = 600;
 
         var options = IdentityAuthorityRegistration.Create(configuration).Options;
         var sessions = IdentityAdmissionServices.SessionOptions(options);
@@ -111,7 +109,6 @@ public sealed class AuthorityRegistrationTests
         Assert.True(sessions.HostTransactions);
         Assert.True(sessions.DeleteEndedSessions);
         Assert.Equal(TimeSpan.FromSeconds(30), sessions.ReuseGraceWindow);
-        Assert.Equal(TimeSpan.FromMinutes(10), sessions.ReissueGraceWindow);
         // The refresh lifetime slides with every refresh, as the signed refresh token's did; no other limit.
         Assert.Equal(TimeSpan.FromSeconds(options.RefreshLifetimeSeconds), sessions.IdleTimeout);
         Assert.Null(sessions.RefreshTokenLifetime);
@@ -183,8 +180,6 @@ public sealed class AuthorityRegistrationTests
         { "Authority.AdministratorAuthenticationGraceSeconds", c => c.Authority.AdministratorAuthenticationGraceSeconds = -1 },
         { "Authority.RefreshReuseGraceSeconds", c => c.Authority.RefreshReuseGraceSeconds = -1 },
         { "Authority.RefreshReuseGraceSeconds", c => c.Authority.RefreshReuseGraceSeconds = 301 },
-        { "Authority.RefreshReissueGraceSeconds", c => c.Authority.RefreshReissueGraceSeconds = -1 },
-        { "Authority.RefreshReissueGraceSeconds", c => c.Authority.RefreshReissueGraceSeconds = 3601 },
         { "Security.LoginAttemptsForLockDown", c => c.Security.LoginAttemptsForLockDown = -1 },
         { "Security.LockDownInMinutes", c => c.Security.LockDownInMinutes = -1 },
         { "Token.RSAPrivateKeyBase64", c => c.Token.RSAPrivateKeyBase64 = PublicKey },

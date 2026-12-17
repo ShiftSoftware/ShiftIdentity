@@ -126,11 +126,14 @@ public enum AuthSignOutOthersStatus
     /// <summary>The other sessions ended and this one got new tokens.</summary>
     SignedOutOthers = 1,
 
-    /// <summary>The account has no session of that ID.</summary>
-    UnknownSession = 2,
+    /// <summary>The refresh token names no session, or is past its own lifetime.</summary>
+    UnknownToken = 2,
 
     /// <summary>This session has ended, before or by this call, for the result's reason; nothing else changed.</summary>
     Ended = 3,
+
+    /// <summary>The host's check held this session (see <see cref="AuthRefreshCheck"/>): nothing changed.</summary>
+    Held = 4,
 }
 
 /// <summary>The result of signing out the other devices.</summary>

@@ -154,7 +154,7 @@ public sealed class SecondHostTests : IAsyncLifetime
         {
             Assert.True(await Sessions(db).IsLiveAsync(7, signedIn.Session!.ID, Ct));
 
-            others = await Sessions(db).SignOutOthersAsync(7, signedIn.Session!.ID, Ct);
+            others = await Sessions(db).SignOutOthersAsync(signedIn.Tokens!.RefreshToken, Ct);
         }
 
         Assert.Equal((AuthSignOutOthersStatus.SignedOutOthers, 1), (others.Status, others.SignedOut));
@@ -191,7 +191,7 @@ public sealed class SecondHostTests : IAsyncLifetime
         var signedIn = await SignInWithPhoneAsync("device-new");
 
         await using (var db = NewDb())
-            await Sessions(db).SignOutOthersAsync(7, signedIn.Session!.ID, Ct);
+            await Sessions(db).SignOutOthersAsync(signedIn.Tokens!.RefreshToken, Ct);
 
         clock.Advance(TimeSpan.FromMinutes(10));
 

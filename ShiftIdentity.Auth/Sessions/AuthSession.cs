@@ -21,12 +21,12 @@ public abstract class AuthSession<T> : ShiftEntity<T> where T : AuthSession<T>
     /// <summary>The hash of the current refresh token's ID. Null on a host's existing row until its first refresh.</summary>
     public byte[]? RefreshTokenHash { get; set; }
 
-    /// <summary>The hash of the ID of the refresh token the last rotation or re-key replaced.</summary>
+    /// <summary>The hash of the ID of the refresh token that was last replaced.</summary>
     public byte[]? PreviousRefreshTokenHash { get; set; }
 
     /// <summary>
-    /// Until when the replaced token still refreshes, after a re-key (signing out the other devices), after a refresh with the
-    /// token a re-key replaced, or after the one retry of a lost answer. Null after a rotation: the replaced token then refreshes for a short window from
+    /// Until when the replaced token still refreshes, after signing out the other devices with rotation off, after the one
+    /// retry of a lost answer, or after a refresh with a token that the current one was not made from. Null after a rotation: the replaced token then refreshes for a short window from
     /// <see cref="RotatedAt"/>, and once more after it while the new token has not been used. The rotation right after a
     /// retry sets it to the end of that window, as two lost answers in a row are not allowed.
     /// </summary>
@@ -41,7 +41,7 @@ public abstract class AuthSession<T> : ShiftEntity<T> where T : AuthSession<T>
     /// <summary>When the session signed in.</summary>
     public DateTimeOffset SignedInAt { get; set; }
 
-    /// <summary>When the refresh token was last replaced; null before the first rotation or re-key.</summary>
+    /// <summary>When the refresh token was last replaced; null while the session has its first one.</summary>
     public DateTimeOffset? RotatedAt { get; set; }
 
     /// <summary>When the session last signed in or refreshed.</summary>

@@ -278,31 +278,67 @@ public sealed class AuthSessions<TSession, TAccount>
     }
 
     /// <summary>
-    /// Signs out every other device of the account (<see cref="SessionRevokeReason.SignedOutOthers"/>) and gives this
-    /// session new tokens, so a copy of this device (an app restored from a backup) holding the old refresh token is
-    /// signed out too. The old token still refreshes for <see cref="AuthSessionOptions{TAccount}.ReissueGraceWindow"/>,
-    /// with rotation on or off, so a device that lost the response keeps its session.
+    /// Signs out every other device of the account (<see cref="SessionRevokeReason.SignedOutOthers"/>) and refreshes this
+    /// one, as <see cref="RefreshAsync(string, CancellationToken, Action{TSession}?)"/> does and by the same rules. It
+    /// needs the device's refresh token: an access token alone, which a thief may hold, gets no new tokens.
     /// </summary>
-    /// <param name="accountID">The account, from the access token.</param>
-    /// <param name="sessionID">This device's session, from the access token's <c>sid</c>.</param>
+    /// <remarks>
+    /// This device always gets a new refresh token, so a copy of it (an app restored from a backup) holding the old one is
+    /// signed out too. With rotation the old one follows the rules of any refresh. Without it, the old one gives the same
+    /// new token again for <see cref="AuthSessionOptions{TAccount}.ReissueGraceWindow"/>, for an answer that is lost, and
+    /// ends the session after it.
+    /// </remarks>
+    /// <param name="refreshToken">This device's refresh token. It names the account and the session.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
-    public Task<AuthSignOutOthersResult<TSession>> SignOutOthersAsync(long accountID, long sessionID, CancellationToken cancellationToken) =>
-        SignOutOthersAsync(accountID, sessionID, NoHooks, cancellationToken);
+    public Task<AuthSignOutOthersResult<TSession>> SignOutOthersAsync(string refreshToken, CancellationToken cancellationToken) =>
+        SignOutOthersAsync(refreshToken, NoHooks, cancellationToken);
 
     /// <summary>
-    /// Signs out every other device of the account, as <see cref="SignOutOthersAsync(long, long, CancellationToken)"/>, with
-    /// the shape of the host's access token.
+    /// Signs out every other device of the account, as <see cref="SignOutOthersAsync(string, CancellationToken)"/>, with the
+    /// host's checks, its fields and the shape of its access token. A check that holds or ends this session leaves the
+    /// other devices signed in.
     /// </summary>
     /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
-    public async Task<AuthSignOutOthersResult<TSession>> SignOutOthersAsync(long accountID, long sessionID,
+    public async Task<AuthSignOutOthersResult<TSession>> SignOutOthersAsync(string refreshToken,
         AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrEmpty(refreshToken);
         ArgumentNullException.ThrowIfNull(hooks);
 
         EnsureReady();
 
-        return await ChangeAsync(accountID, () => SignOutOthersLockedAsync(accountID, sessionID, hooks, cancellationToken), cancellationToken);
+        var found = await FindByTokenAsync(refreshToken, cancellationToken);
+
+        if (found is null)
+            return new(AuthSignOutOthersStatus.UnknownToken);
+
+        return await ChangeAsync(found.AccountID, () => SignOutOthersLockedAsync(found, hooks, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>
+    /// Signs out every other device of the account for a refresh token the host signs itself, as
+    /// <see cref="SignOutOthersAsync(string, AuthSessionHooks{TSession, TAccount}, CancellationToken)"/>. The host has
+    /// checked the token's signature and lifetime, and passes what it names. It signs the next one around
+    /// <see cref="AuthTokens.RefreshTokenID"/>.
+    /// </summary>
+    /// <param name="accountID">The account the refresh token names.</param>
+    /// <param name="sessionID">The session the refresh token names.</param>
+    /// <param name="refreshTokenID">The refresh token's own ID.</param>
+    /// <param name="hooks">The host's checks, its fields and the shape of its access token.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
+    public async Task<AuthSignOutOthersResult<TSession>> SignOutOthersAsync(long accountID, long sessionID, string refreshTokenID,
+        AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(refreshTokenID);
+        ArgumentNullException.ThrowIfNull(hooks);
+
+        EnsureReady();
+
+        var found = new Found(sessionID, accountID, refreshTokenID, TokenKind.Signed);
+
+        return await ChangeAsync(accountID, () => SignOutOthersLockedAsync(found, hooks, cancellationToken), cancellationToken);
     }
 
     /// <summary>One session of an account, live or ended, not tracked; null when the account has no session of that ID.</summary>
@@ -540,8 +576,9 @@ public sealed class AuthSessions<TSession, TAccount>
         return await RevokeAsync(found.AccountID, found.SessionID, SessionRevokeReason.SignedOut, cancellationToken);
     }
 
+    // With signOutOthers, a refresh that goes through also ends these sessions and always gives a new token.
     private async Task<AuthRefreshResult<TSession>> RefreshLockedAsync(Found found,
-        AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
+        AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken, List<TSession>? signOutOthers = null)
     {
         var now = Clock.GetUtcNow();
 
@@ -573,7 +610,17 @@ public sealed class AuthSessions<TSession, TAccount>
             return new(AuthRefreshStatus.Ended, session, Reason: SessionRevokeReason.RefreshTokenReused);
         }
 
-        return await ContinueRefreshAsync(session, Next(session, token, found, now), now, hooks, cancellationToken);
+        var next = Next(session, token, found, now, alwaysNew: signOutOthers is not null);
+
+        NextToken RefreshToken()
+        {
+            foreach (var other in signOutOthers ?? [])
+                Revoke(other, now, SessionRevokeReason.SignedOutOthers);
+
+            return next();
+        }
+
+        return await ContinueRefreshAsync(session, RefreshToken, now, hooks, cancellationToken);
     }
 
     // Whether a token still refreshes. A replaced one whose new token was never used does so once after the window: the
@@ -632,8 +679,9 @@ public sealed class AuthSessions<TSession, TAccount>
         return new(AuthRefreshStatus.Refreshed, session, tokens);
     }
 
-    // The refresh token a refresh answers with, set on the session when it is called.
-    private Func<NextToken> Next(TSession session, TokenMatch token, Found found, DateTimeOffset now)
+    // The refresh token a refresh answers with, set on the session when it is called. With alwaysNew the token is replaced
+    // without rotation too.
+    private Func<NextToken> Next(TSession session, TokenMatch token, Found found, DateTimeOffset now, bool alwaysNew)
     {
         // The same new token again: for two refreshes at once, or for an answer the device never received. After the
         // window this was the one retry, and a new window starts, for two tabs that retry at once.
@@ -648,8 +696,9 @@ public sealed class AuthSessions<TSession, TAccount>
             };
         }
 
-        // A re-key or another old-format token replaced this one: a new token whatever the setting, since the token the
-        // device should hold is stored only as a hash and cannot be given back. It gets the window and no retry after it.
+        // Another old-format token replaced this one, or a sign-out of the other devices did when it still gave a random
+        // token: a new token whatever the setting, since the token the device should hold is stored only as a hash and
+        // cannot be given back. It gets the window and no retry after it.
         if (token == TokenMatch.Replaced)
             return () => new(Replace(session, now, Derive(found.TokenID), validUntil: now + options.ReuseGraceWindow));
 
@@ -660,52 +709,31 @@ public sealed class AuthSessions<TSession, TAccount>
                 validUntil: CurrentTokenWasRetried(session) ? now + options.ReuseGraceWindow : null));
         }
 
+        if (alwaysNew)
+            return () => new(Replace(session, now, Derive(found.TokenID), validUntil: now + options.ReissueGraceWindow));
+
         // Without rotation the token stays. One of the host's old format goes back as it came.
         return () => new(found.TokenID, AsItCame: found.Kind == TokenKind.OldFormat);
     }
 
-    private async Task<AuthSignOutOthersResult<TSession>> SignOutOthersLockedAsync(long accountID, long sessionID,
+    private async Task<AuthSignOutOthersResult<TSession>> SignOutOthersLockedAsync(Found found,
         AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
     {
-        var now = Clock.GetUtcNow();
-
-        var session = await db.Set<TSession>()
-            .IgnoreQueryFilters()
-            .SingleOrDefaultAsync(x => x.ID == sessionID && x.AccountID == accountID, cancellationToken);
-
-        if (session is null)
-            return new(AuthSignOutOthersStatus.UnknownSession);
-
-        if (session.RevokedAt is not null)
-            return new(AuthSignOutOthersStatus.Ended, session, Reason: session.RevokeReason);
-
-        var (account, end) = await CheckLiveAsync(session, now, cancellationToken);
-
-        if (end is not null)
-        {
-            await EndAsync(session, now, end.Value, cancellationToken);
-
-            return new(AuthSignOutOthersStatus.Ended, session, Reason: end);
-        }
-
         var others = await db.Set<TSession>()
             .IgnoreQueryFilters()
-            .Where(x => x.AccountID == accountID && x.RevokedAt == null && x.ID != sessionID)
+            .Where(x => x.AccountID == found.AccountID && x.RevokedAt == null && x.ID != found.SessionID)
             .ToListAsync(cancellationToken);
 
-        foreach (var other in others)
-            Revoke(other, now, SessionRevokeReason.SignedOutOthers);
+        var refreshed = await RefreshLockedAsync(found, hooks, cancellationToken, signOutOthers: others);
 
-        // A random ID, not a derived one: the server never holds the current one in the clear to derive from.
-        var next = Replace(session, now, NewTokenID(), validUntil: now + options.ReissueGraceWindow);
-
-        session.LastSeenAt = now;
-
-        await SaveAsync(cancellationToken);
-
-        var tokens = await IssueAsync(account!, session, new(next), now, hooks, cancellationToken);
-
-        return new(AuthSignOutOthersStatus.SignedOutOthers, session, tokens, others.Count);
+        return refreshed.Status switch
+        {
+            AuthRefreshStatus.Refreshed =>
+                new(AuthSignOutOthersStatus.SignedOutOthers, refreshed.Session, refreshed.Tokens, others.Count),
+            AuthRefreshStatus.Ended => new(AuthSignOutOthersStatus.Ended, refreshed.Session, Reason: refreshed.Reason),
+            AuthRefreshStatus.Held => new(AuthSignOutOthersStatus.Held, refreshed.Session),
+            _ => new(AuthSignOutOthersStatus.UnknownToken),
+        };
     }
 
     // A new session row, added to the context and not yet saved.
@@ -777,7 +805,7 @@ public sealed class AuthSessions<TSession, TAccount>
     private TokenMatch Match(TSession session, Found found)
     {
         // An old-format token keeps working until the session holds a token of the package's: from its first rotation, or
-        // a re-key with rotation off. From then on it counts as replaced, like any other.
+        // from signing out the other devices with rotation off. From then on it counts as replaced, like any other.
         if (found.Kind == TokenKind.OldFormat && session.RefreshTokenHash is null)
             return TokenMatch.Current;
 
@@ -805,16 +833,18 @@ public sealed class AuthSessions<TSession, TAccount>
     private bool InsideGraceWindow(TSession session, DateTimeOffset now) =>
         (session.PreviousRefreshTokenValidUntil ?? session.RotatedAt + options.ReuseGraceWindow) is { } until && now <= until;
 
-    // A rotation leaves the time empty; the retry after the window sets it, and so does a re-key. A session seen after the
-    // window has used its new token: with rotation off since, that token is still the current one.
+    // A rotation leaves the time empty. The retry after the window sets it, and so does signing out the other devices with
+    // rotation off: neither gets a retry. A session seen after the window has used its new token: with rotation off since,
+    // that token is still the current one.
     private bool CanRetryOnce(TSession session) =>
         session.PreviousRefreshTokenValidUntil is null && session.LastSeenAt <= session.RotatedAt + options.ReuseGraceWindow;
 
     // Whether the device got the session's current token through the one retry. Without this, every rotation would bring a
     // new retry, and a stolen token always one behind the device's would refresh for ever. The retry opens a window after the
-    // rotation's own and is the last the session was seen, apart from tabs inside that window. After a re-key the
-    // session was last seen at the start of a longer window, and a token used after the window (rotation was off meanwhile)
-    // arrived normally.
+    // rotation's own and is the last the session was seen, apart from tabs inside that window. A
+    // token used after the window (rotation was off meanwhile) arrived normally. Signing out the other devices with rotation
+    // off opens a longer window, at whose start the session was seen: only a session seen again in the last seconds of it
+    // counts as retried, though its token may have arrived normally.
     private bool CurrentTokenWasRetried(TSession session) =>
         session.PreviousRefreshTokenValidUntil is { } until
         && until > session.RotatedAt + options.ReuseGraceWindow
@@ -1123,7 +1153,7 @@ public sealed class AuthSessions<TSession, TAccount>
         /// <summary>The token the current one was made from: the answer that carried the current one may be lost.</summary>
         Unanswered,
 
-        /// <summary>A token replaced by one that was not made from it (a re-key, another old-format token).</summary>
+        /// <summary>A token replaced by one that was not made from it (by another old-format token, or by a random one of before).</summary>
         Replaced,
     }
 }

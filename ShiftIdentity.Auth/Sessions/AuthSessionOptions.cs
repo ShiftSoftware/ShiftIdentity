@@ -54,9 +54,10 @@ public sealed class AuthSessionOptions<TAccount> where TAccount : class, IAuthAc
     public TimeSpan ReuseGraceWindow { get; set; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// How long the refresh token a re-key replaced still refreshes, whatever <see cref="RotateRefreshTokens"/> says: a
-    /// device that signed out the others and lost the response keeps its session. A copy of the device (an app restored
-    /// from a backup) still holding the old token after the window is signed out.
+    /// With <see cref="RotateRefreshTokens"/> off, how long the refresh token still works that signing out the other devices
+    /// replaced: a device that lost the answer gets the same new token again. A copy of the device (an app restored from a
+    /// backup) still holding the old token after the window is signed out. With rotation on it is not used: the replaced
+    /// token follows the rules of any refresh.
     /// </summary>
     public TimeSpan ReissueGraceWindow { get; set; } = TimeSpan.FromMinutes(2);
 

@@ -161,12 +161,12 @@ else
         await LoadAsync();
     }
 
-    private async Task<string?> AccessAsync() =>
-        await Session.GetTokenAsync() is { Flow: AuthPurpose.None, Token: { Length: > 0 } token } ? token : null;
+    private async Task<TokenDTO?> SignedInAsync() =>
+        await Session.GetTokenAsync() is { Flow: AuthPurpose.None, Token.Length: > 0 } token ? token : null;
 
     private async Task LoadAsync()
     {
-        devices = await AccessAsync() is { } access && await Flow.ReadDevicesAsync(access, UserKey) is SignedInDevicesRead read
+        devices = await SignedInAsync() is { } signedIn && await Flow.ReadDevicesAsync(signedIn.Token, UserKey) is SignedInDevicesRead read
             ? read.Devices
             : null;
         loaded = true;
@@ -178,9 +178,9 @@ else
 
     private async Task SignOutDevice(long sessionID)
     {
-        await RunAsync(access => UserKey is null
-            ? Flow.SignOutDeviceAsync(access, sessionID)
-            : Flow.SignOutUserDeviceAsync(access, UserKey, sessionID),
+        await RunAsync(signedIn => UserKey is null
+            ? Flow.SignOutDeviceAsync(signedIn.Token, sessionID)
+            : Flow.SignOutUserDeviceAsync(signedIn.Token, UserKey, sessionID),
             result => result is DevicesSignedOut { Count: 0 }
                 ? Loc["That device had already signed out."]
                 : Loc["The device is signed out."]);
@@ -188,22 +188,22 @@ else
 
     private async Task SignOutAll()
     {
-        await RunAsync(access => UserKey is null
-            ? Flow.SignOutOtherDevicesAsync(access)
-            : Flow.SignOutUserEverywhereAsync(access, UserKey),
+        await RunAsync(signedIn => UserKey is null
+            ? Flow.SignOutOtherDevicesAsync(signedIn.Token, signedIn.RefreshToken)
+            : Flow.SignOutUserEverywhereAsync(signedIn.Token, UserKey),
             _ => UserKey is null ? Loc["Every other device is signed out."] : Loc["The user is signed out everywhere."]);
     }
 
     // Runs inside the feedback's attempt, which closes the last answer first and allows one press at a time.
-    private async Task RunAsync(Func<string, Task<AuthOutcome>> send, Func<AuthOutcome, string> done)
+    private async Task RunAsync(Func<TokenDTO, Task<AuthOutcome>> send, Func<AuthOutcome, string> done)
     {
-        if (await AccessAsync() is not { } access)
+        if (await SignedInAsync() is not { } signedIn)
         {
             (severity, message) = (Severity.Error, Loc["Sign in again, then try again."]);
             return;
         }
 
-        var result = await send(access);
+        var result = await send(signedIn);
         confirming = null;
         (severity, message) = result is AuthenticationRefused refused ? (Severity.Error, RefusalMessage(refused)) : (Severity.Success, done(result));
         var before = devices;

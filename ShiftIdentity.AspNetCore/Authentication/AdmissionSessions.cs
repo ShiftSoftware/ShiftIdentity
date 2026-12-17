@@ -65,23 +65,33 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
     }
 
     /// <summary>
-    /// Signs out every other device of the user and gives this device's session new tokens. The admission has checked
-    /// the access token that names it.
+    /// Signs out every other device of the user and refreshes this device's session, with the same checks as a refresh. The
+    /// admission has checked the access token and the refresh token, which name the same session.
     /// </summary>
-    internal async Task<AuthOutcome> SignOutOthersAsync(long sessionID, CancellationToken ct)
+    internal async Task<AuthOutcome> SignOutOthersAsync(long sessionID, string tokenID, CancellationToken ct)
     {
-        var result = await services.Sessions.SignOutOthersAsync(unit.User.ID, sessionID, Hooks(null), ct);
+        var result = await services.Sessions.SignOutOthersAsync(unit.User.ID, sessionID, tokenID, Hooks(null), ct);
 
-        if (result.Status == AuthSignOutOthersStatus.Ended)
-            return Ended(result.Reason);
+        switch (result.Status)
+        {
+            case AuthSignOutOthersStatus.SignedOutOthers:
+                if (result.SignedOut > 0)
+                    unit.Audit("OtherDevicesSignedOut", now);
 
-        if (result.Status != AuthSignOutOthersStatus.SignedOutOthers)
-            return Refuse(AuthenticationFailure.InvalidGrant);
+                SeenNow();
 
-        if (result.SignedOut > 0)
-            unit.Audit("OtherDevicesSignedOut", now);
+                return Issued(result.Tokens!, result.Session!.ID);
 
-        return Issued(result.Tokens!, result.Session!.ID);
+            // A step the session still owes is taken at a sign-in or at the next refresh, not on the device list.
+            case AuthSignOutOthersStatus.Held:
+                return refused as AuthenticationRefused ?? Refuse(AuthenticationFailure.ReauthenticationRequired);
+
+            case AuthSignOutOthersStatus.Ended:
+                return refused ?? Ended(result.Reason);
+
+            default:
+                return Refuse(AuthenticationFailure.InvalidGrant);
+        }
     }
 
     /// <summary>

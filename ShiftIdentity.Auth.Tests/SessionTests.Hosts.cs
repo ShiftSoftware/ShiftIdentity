@@ -279,7 +279,7 @@ public sealed partial class SessionTests
 
         await using (var db = NewDb())
         {
-            var others = await Sessions(db, options).SignOutOthersAsync(1, tablet.Session!.ID, Ct);
+            var others = await Sessions(db, options).SignOutOthersAsync(tablet.Tokens!.RefreshToken, Ct);
 
             Assert.Equal(AuthSignOutOthersStatus.SignedOutOthers, others.Status);
             Assert.Equal(1, others.SignedOut);

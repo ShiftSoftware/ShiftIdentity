@@ -141,7 +141,7 @@ public sealed partial class SessionTests
 
         clock.Advance(TimeSpan.FromMinutes(5));
 
-        var token = (await SignOutOthers(1, phone.Session!.ID)).Tokens!.RefreshToken;
+        var token = (await SignOutOthers(phone.Tokens!.RefreshToken)).Tokens!.RefreshToken;
 
         clock.Advance(TimeSpan.FromMinutes(1));
         await Refresh(token);

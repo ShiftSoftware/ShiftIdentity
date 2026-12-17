@@ -32,6 +32,13 @@ public sealed record DevicesSignedOut(int Count) : AuthOutcome;
 public sealed record SignOutDeviceRequest(
     [property: Range(1, long.MaxValue)] long SessionID);
 
+/// <summary>
+/// Signs out every other device of the signed-in account and gives this one a new session. <see cref="RefreshToken"/> is
+/// this device's own, of the same session as the access token: an access token alone gets no new session.
+/// </summary>
+public sealed record SignOutOtherDevicesRequest(
+    [property: Required, MaxLength(16384)] string RefreshToken);
+
 /// <summary>Ends the device that holds this refresh token. It needs no access token, so it works after one expired.</summary>
 public sealed record LogOutRequest(
     [property: Required, MaxLength(16384)] string RefreshToken);

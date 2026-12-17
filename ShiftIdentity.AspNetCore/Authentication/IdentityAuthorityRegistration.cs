@@ -198,9 +198,6 @@ internal sealed class IdentityAuthorityRegistration
         if (settings.RefreshReuseGraceSeconds is < 0 or > 300)
             throw Invalid("Authority.RefreshReuseGraceSeconds", "must be between 0 and 300 seconds.");
 
-        if (settings.RefreshReissueGraceSeconds is < 0 or > 3600)
-            throw Invalid("Authority.RefreshReissueGraceSeconds", "must be between 0 and 3600 seconds.");
-
         var proofLimit = CreateProofLimit(configuration.Security);
         var microsoftProblem = ValidateMicrosoft(settings.Microsoft);
         var googleProblem = ValidateGoogle(settings.Google);
@@ -221,8 +218,7 @@ internal sealed class IdentityAuthorityRegistration
             AdministratorAuthenticationGraceSeconds: settings.AdministratorAuthenticationGraceSeconds,
             AcceptedAccessPublicKeys: acceptedAccessKeys,
             RotateRefreshTokens: settings.RotateRefreshTokens,
-            RefreshReuseGraceSeconds: settings.RefreshReuseGraceSeconds,
-            RefreshReissueGraceSeconds: settings.RefreshReissueGraceSeconds);
+            RefreshReuseGraceSeconds: settings.RefreshReuseGraceSeconds);
 
         return new(options, new AuthenticationClient(clientID, audience), configuration)
         {

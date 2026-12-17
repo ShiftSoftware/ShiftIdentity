@@ -93,10 +93,11 @@ public sealed class SignedInDevicesTests
         store.Writes.Add(AuthenticationFlowTests.Session().Session);
         var flow = new AuthenticationFlow(host.Client(), store.Session);
 
-        Assert.IsType<SessionIssued>(await flow.SignOutOtherDevicesAsync("access"));
+        Assert.IsType<SessionIssued>(await flow.SignOutOtherDevicesAsync("access", "held-refresh"));
 
         Assert.Equal("renewed-refresh", store.Read()!.RefreshToken);
         Assert.Equal(("POST", "/api/identity/v2/sessions/sign-out-others", "access"), (host.Requests[0].Method, host.Requests[0].Path, host.Requests[0].Credential));
+        Assert.Equal("held-refresh", JsonSerializer.Deserialize<SignOutOtherDevicesRequest>(host.Requests[0].Body, ScriptedHttp.Json)!.RefreshToken);
     }
 
     [Fact]
@@ -222,7 +223,9 @@ public sealed class SignedInDevicesTests
         cut.Find("[data-testid=signed-in-devices-confirm-sign-out-all]").Click();
 
         cut.WaitForAssertion(() => Assert.Contains("Every other device is signed out.", cut.Find("[data-testid=signed-in-devices-result]").TextContent));
-        Assert.Contains(host.Requests, x => x.Path.EndsWith("/sessions/sign-out-others"));
+        // It sends the refresh token this browser has stored.
+        var signOut = host.Requests.Single(x => x.Path.EndsWith("/sessions/sign-out-others"));
+        Assert.Equal("synthetic-refresh", JsonSerializer.Deserialize<SignOutOtherDevicesRequest>(signOut.Body, ScriptedHttp.Json)!.RefreshToken);
         Assert.Single(cut.FindAll("[data-testid=signed-in-device]"));
     }
 
@@ -280,6 +283,22 @@ public sealed class SignedInDevicesTests
 
         cut.WaitForAssertion(() => Assert.Contains("You need the right to edit users", cut.Find("[data-testid=signed-in-devices-result]").TextContent));
         Assert.Equal(3, cut.FindAll("[data-testid=signed-in-device]").Count);
+    }
+
+    [Fact]
+    public async Task A_refused_sign_out_of_every_other_device_keeps_the_list_and_the_stored_session()
+    {
+        var host = new DeviceHost(Devices());
+        var cut = Panel(host, userKey: null);
+        var session = cut.Instance.AdmissionSession!;
+        host.Refusal = AuthenticationFailure.ReauthenticationRequired;
+
+        cut.Find("[data-testid=signed-in-devices-sign-out-all]").Click();
+        cut.Find("[data-testid=signed-in-devices-confirm-sign-out-all]").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Sign in again, then try again.", cut.Find("[data-testid=signed-in-devices-result]").TextContent));
+        Assert.Equal(3, cut.FindAll("[data-testid=signed-in-device]").Count);
+        Assert.Equal("synthetic-refresh", (await session.GetTokenAsync())!.RefreshToken);
     }
 
     private static IRenderedComponent<SignedInDevicesPanel> Panel(DeviceHost host, string? userKey, bool canSignOut = false)

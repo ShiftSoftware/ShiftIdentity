@@ -108,7 +108,6 @@ internal sealed record IdentityAdmissionServices(
             RefreshTokenKey = HMACSHA256.HashData(options.RefreshKey, "ShiftIdentity refresh token derivation v1"u8),
             HostTransactions = true,
             ReuseGraceWindow = TimeSpan.FromSeconds(options.RefreshReuseGraceSeconds),
-            ReissueGraceWindow = TimeSpan.FromSeconds(options.RefreshReissueGraceSeconds),
             RefreshTokenLifetime = null,
             IdleTimeout = TimeSpan.FromSeconds(options.RefreshLifetimeSeconds),
             AbsoluteLifetime = null,
@@ -143,8 +142,7 @@ internal sealed record IdentityAdmissionOptions(
     // its refresh token names it, and each refresh answers with a new one. The replaced one works inside the reuse window,
     // and once after it while the new one has not been used (not on two refreshes in a row); any other use of an old one ends the device's session.
     bool RotateRefreshTokens = false,
-    int RefreshReuseGraceSeconds = 10,
-    int RefreshReissueGraceSeconds = 120);
+    int RefreshReuseGraceSeconds = 10);
 
 internal sealed record SessionProof(
     long UserID, long SecurityVersion, long PolicyRevision, long FactorGeneration,

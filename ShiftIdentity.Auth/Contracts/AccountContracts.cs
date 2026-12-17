@@ -89,7 +89,7 @@ public record SessionResponse
     /// <summary>When the refresh token stops working at the latest; null when the host sets no limit.</summary>
     public DateTimeOffset? RefreshTokenExpiresAt { get; set; }
 
-    /// <summary>The tokens a sign-in, a refresh or a re-key issued.</summary>
+    /// <summary>The tokens a sign-in, a refresh or signing out the other devices issued.</summary>
     public static SessionResponse From(AuthTokens tokens)
     {
         ArgumentNullException.ThrowIfNull(tokens);

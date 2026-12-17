@@ -48,12 +48,13 @@ public sealed partial class AuthenticationFlow
         SecurityRequestAsync("sessions/sign-out", new SignOutDeviceRequest(sessionID), result => result is DevicesSignedOut, access);
 
     /// <summary>
-    /// Signs out every other device of the signed-in account. This device gets a new session, which is stored as a
-    /// sign-in's is; the answer is <see cref="SessionIssued"/>.
+    /// Signs out every other device of the signed-in account. The host needs this device's refresh token too, of the same
+    /// stored session as the access token. This device gets a new session, which is stored as a sign-in's is; the answer is
+    /// <see cref="SessionIssued"/>.
     /// </summary>
-    public Task<AuthOutcome> SignOutOtherDevicesAsync(string access) => SendAsync(() =>
+    public Task<AuthOutcome> SignOutOtherDevicesAsync(string access, string refreshToken) => SendAsync(() =>
     {
-        var request = Request("sessions/sign-out-others", new { });
+        var request = Request("sessions/sign-out-others", new SignOutOtherDevicesRequest(refreshToken));
         request.Headers.Authorization = new("Bearer", access);
         return request;
     });

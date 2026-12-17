@@ -249,7 +249,7 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
         // Nothing to list or end; the routes answer as much.
         Assert.Empty(await DevicesAsync(host, renewed.Token));
         Assert.Equal(0, Assert.IsType<DevicesSignedOut>(await SendAsync(host, "sessions/sign-out", renewed.Token, new SignOutDeviceRequest(1))).Count);
-        Assert.Equal(0, Assert.IsType<DevicesSignedOut>(await SendAsync(host, "sessions/sign-out-others", renewed.Token, new { })).Count);
+        Assert.Equal(0, Assert.IsType<DevicesSignedOut>(await SendAsync(host, "sessions/sign-out-others", renewed.Token, new SignOutOtherDevicesRequest(renewed.RefreshToken))).Count);
         Assert.Equal(0, Assert.IsType<DevicesSignedOut>(await LogOutAsync(host, renewed.RefreshToken)).Count);
 
         // An administrator's sign-out everywhere still ends every device, through the security version.
@@ -551,7 +551,7 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
     }
 
     [Fact]
-    public async Task Signing_out_every_other_device_gives_this_one_new_tokens_and_the_old_ones_work_for_a_while()
+    public async Task Signing_out_every_other_device_refreshes_this_one_by_the_rules_of_a_refresh()
     {
         using var host = new IdentityHttpHost(fixture);
 
@@ -559,16 +559,21 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
         var phone = await LoginAsync(host, fixture.Username, Safari);
         var tablet = await LoginAsync(host, fixture.Username, Safari);
 
-        var kept = Assert.IsType<SessionIssued>(await SendAsync(host, "sessions/sign-out-others", laptop.Token, new { })).Session;
+        var kept = Assert.IsType<SessionIssued>(await SignOutOthersAsync(host, laptop.Token, laptop.RefreshToken)).Session;
 
-        Assert.NotEqual(laptop.RefreshToken, kept.RefreshToken);
+        Assert.NotEqual(TokenIDOf(laptop.RefreshToken), TokenIDOf(kept.RefreshToken));
+        Assert.Equal(SessionOf(laptop.RefreshToken), SessionOf(kept.RefreshToken));
         Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(phone.RefreshToken));
         Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(tablet.RefreshToken));
 
-        // The laptop lost the answer: its old token still refreshes for a while, and the session goes on.
+        // The laptop lost the answer: the token it still holds gives the same new one, once after the first seconds.
+        clock.Advance(TimeSpan.FromMinutes(1));
+
         var recovered = Assert.IsType<SessionIssued>(await host.RefreshAsync(laptop.RefreshToken)).Session;
 
-        clock.Advance(TimeSpan.FromMinutes(3));
+        Assert.Equal(TokenIDOf(kept.RefreshToken), TokenIDOf(recovered.RefreshToken));
+
+        clock.Advance(TimeSpan.FromMinutes(1));
 
         Assert.IsType<SessionIssued>(await host.RefreshAsync(recovered.RefreshToken));
 
@@ -581,6 +586,136 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
         Assert.Single(await db.Set<AuthenticationAuditEvent>()
             .Where(x => x.Outcome == "OtherDevicesSignedOut")
             .ToListAsync());
+    }
+
+    [Fact]
+    public async Task Signing_out_every_other_device_needs_this_devices_own_refresh_token()
+    {
+        using var host = new IdentityHttpHost(fixture);
+
+        var laptop = await LoginAsync(host, fixture.Username, Chrome);
+        var phone = await LoginAsync(host, fixture.Username, Safari);
+        var otherUser = await LoginAsync(host, AdminName, Chrome);
+
+        // What an app from before sends, and a blank one.
+        Assert.Equal(AuthenticationFailure.InvalidRequest, await RefusalAsync(new { }));
+        Assert.Equal(AuthenticationFailure.InvalidRequest, await RefusalAsync(new SignOutOtherDevicesRequest("")));
+
+        // An access token, another device of the account, another account, and text that is no token.
+        Assert.Equal(AuthenticationFailure.InvalidGrant, await RefusalAsync(new SignOutOtherDevicesRequest(laptop.Token)));
+        Assert.Equal(AuthenticationFailure.InvalidGrant, await RefusalAsync(new SignOutOtherDevicesRequest(phone.RefreshToken)));
+        Assert.Equal(AuthenticationFailure.InvalidGrant, await RefusalAsync(new SignOutOtherDevicesRequest(otherUser.RefreshToken)));
+        Assert.Equal(AuthenticationFailure.InvalidGrant, await RefusalAsync(new SignOutOtherDevicesRequest("not-a-token")));
+
+        // The refresh token without an access token.
+        Assert.Equal(AuthenticationFailure.InvalidGrant,
+            Assert.IsType<AuthenticationRefused>(await SignOutOthersAsync(host, "not-a-token", laptop.RefreshToken)).Code);
+
+        Assert.Equal(3, await SessionCountAsync());
+        Assert.IsType<SessionIssued>(await host.RefreshAsync(laptop.RefreshToken));
+        Assert.IsType<SessionIssued>(await host.RefreshAsync(phone.RefreshToken));
+        Assert.IsType<SessionIssued>(await host.RefreshAsync(otherUser.RefreshToken));
+
+        async Task<AuthenticationFailure> RefusalAsync<T>(T body) =>
+            Assert.IsType<AuthenticationRefused>(await SendAsync(host, "sessions/sign-out-others", laptop.Token, body)).Code;
+    }
+
+    [Fact]
+    public async Task Signing_out_every_other_device_with_an_expired_refresh_token_ends_nothing()
+    {
+        using var host = new IdentityHttpHost(fixture);
+
+        var half = TimeSpan.FromSeconds(fixture.Options.RefreshLifetimeSeconds / 2 + 1);
+        var first = await LoginAsync(host, fixture.Username, Chrome);
+
+        clock.Advance(half);
+
+        var second = Assert.IsType<SessionIssued>(await host.RefreshAsync(first.RefreshToken)).Session;
+
+        clock.Advance(half);
+
+        // The first token is past its lifetime; its session, refreshed since, goes on.
+        var third = Assert.IsType<SessionIssued>(await host.RefreshAsync(second.RefreshToken)).Session;
+        var phone = await LoginAsync(host, fixture.Username, Safari);
+
+        var refused = Assert.IsType<AuthenticationRefused>(await SignOutOthersAsync(host, third.Token, first.RefreshToken));
+
+        Assert.Equal(AuthenticationFailure.InvalidGrant, refused.Code);
+        Assert.Equal(2, await SessionCountAsync());
+        Assert.IsType<SessionIssued>(await host.RefreshAsync(third.RefreshToken));
+        Assert.IsType<SessionIssued>(await host.RefreshAsync(phone.RefreshToken));
+    }
+
+    [Fact]
+    public async Task Signing_out_every_other_device_with_an_older_refresh_token_ends_only_this_one()
+    {
+        using var host = new IdentityHttpHost(fixture);
+
+        var first = await LoginAsync(host, fixture.Username, Chrome);
+        var phone = await LoginAsync(host, fixture.Username, Safari);
+        var second = Assert.IsType<SessionIssued>(await host.RefreshAsync(first.RefreshToken)).Session;
+        var third = Assert.IsType<SessionIssued>(await host.RefreshAsync(second.RefreshToken)).Session;
+
+        Assert.IsType<AuthenticationRefused>(await SignOutOthersAsync(host, third.Token, first.RefreshToken));
+
+        Assert.Equal(1, await SessionCountAsync());
+        Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(third.RefreshToken));
+        Assert.IsType<SessionIssued>(await host.RefreshAsync(phone.RefreshToken));
+    }
+
+    [Fact]
+    public async Task Signing_out_every_other_device_again_and_again_with_a_stolen_token_ends_the_session()
+    {
+        using var host = new IdentityHttpHost(fixture);
+
+        var laptop = await LoginAsync(host, fixture.Username, Chrome);
+
+        // The thief calls first each time, more than the reuse window before the laptop's own refresh.
+        var stolen = Assert.IsType<SessionIssued>(await SignOutOthersAsync(host, laptop.Token, laptop.RefreshToken)).Session;
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        var held = Assert.IsType<SessionIssued>(await host.RefreshAsync(laptop.RefreshToken)).Session;
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        stolen = Assert.IsType<SessionIssued>(await SignOutOthersAsync(host, stolen.Token, stolen.RefreshToken)).Session;
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(held.RefreshToken));
+        Assert.IsType<AuthenticationRefused>(await host.RefreshAsync(stolen.RefreshToken));
+        Assert.Equal(0, await SessionCountAsync());
+    }
+
+    [Fact]
+    public async Task A_device_that_owes_a_step_signs_out_no_other_device_and_gets_no_new_tokens()
+    {
+        using var host = new IdentityHttpHost(fixture);
+
+        var laptop = await LoginAsync(host, fixture.Username, Chrome);
+        var phone = await LoginAsync(host, fixture.Username, Safari);
+
+        await SetRequireChangePasswordAsync(true);
+
+        var refused = Assert.IsType<AuthenticationRefused>(await SignOutOthersAsync(host, laptop.Token, laptop.RefreshToken));
+
+        Assert.Equal(AuthenticationFailure.ReauthenticationRequired, refused.Code);
+        Assert.Equal(2, await SessionCountAsync());
+
+        await SetRequireChangePasswordAsync(false);
+
+        Assert.IsType<SessionIssued>(await host.RefreshAsync(laptop.RefreshToken));
+        Assert.IsType<SessionIssued>(await host.RefreshAsync(phone.RefreshToken));
+    }
+
+    private async Task SetRequireChangePasswordAsync(bool value)
+    {
+        await using var db = fixture.CreateContext();
+
+        await db.Users.IgnoreQueryFilters()
+            .Where(x => x.ID == fixture.UserID)
+            .ExecuteUpdateAsync(x => x.SetProperty(u => u.RequireChangePassword, value));
     }
 
     [Fact]
@@ -695,6 +830,9 @@ public sealed class SignedInDevicesSqlTests(SqlIdentityFixture fixture) : IClass
 
         return await IdentityHttpHost.Read(await host.Client.SendAsync(request));
     }
+
+    private static Task<AuthOutcome> SignOutOthersAsync(IdentityHttpHost host, string access, string refreshToken) =>
+        SendAsync(host, "sessions/sign-out-others", access, new SignOutOtherDevicesRequest(refreshToken));
 
     private static string? SessionOf(string token) =>
         new JwtSecurityTokenHandler().ReadJwtToken(token).Claims.SingleOrDefault(x => x.Type == "sid")?.Value;

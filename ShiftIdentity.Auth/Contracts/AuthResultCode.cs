@@ -152,8 +152,9 @@ public static class AuthResultCodes
     public static AuthResultCode? Of(AuthSignOutOthersStatus status) => status switch
     {
         AuthSignOutOthersStatus.SignedOutOthers => null,
-        AuthSignOutOthersStatus.UnknownSession => AuthResultCode.NotFound,
+        AuthSignOutOthersStatus.UnknownToken => AuthResultCode.SessionUnknown,
         AuthSignOutOthersStatus.Ended => AuthResultCode.SessionEnded,
+        AuthSignOutOthersStatus.Held => AuthResultCode.SessionHeld,
         _ => throw Unknown(status),
     };
 
