@@ -26,7 +26,7 @@ public class RefreshEndpoint<TAccount, TSession> : AuthEndpoint<RefreshRequest, 
         var result = await services.Sessions.RefreshAsync(request.RefreshToken, context.CancellationToken);
 
         if (AuthResultCodes.Of(result.Status) is { } refusal)
-            throw AuthAnswers.Refuse(refusal);
+            throw context.Answers.Refuse(refusal);
 
         await OnRefreshedAsync(request, result.Session!, context);
 

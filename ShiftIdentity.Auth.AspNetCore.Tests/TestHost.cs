@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
@@ -94,6 +95,15 @@ internal sealed class TestHost : IAsyncDisposable
             context.Connection.RemoteIpAddress = IPAddress.Parse("203.0.113.7");
 
             return next(context);
+        });
+
+        // English unless the request asks for one of the others, as a host's request localization does.
+        app.UseRequestLocalization(x =>
+        {
+            x.SetDefaultCulture("en");
+            x.AddSupportedCultures("en", "ar-IQ", "ku-IQ", "ru", "fr");
+            x.AddSupportedUICultures("en", "ar-IQ", "ku-IQ", "ru", "fr");
+            x.RequestCultureProviders = [new AcceptLanguageHeaderRequestCultureProvider()];
         });
 
         using (var scope = app.Services.CreateScope())

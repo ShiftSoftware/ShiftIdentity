@@ -68,13 +68,13 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
         var page = Render<SignIn>();
 
         await SubmitAsync(page);
-        page.WaitForAssertion(() => Assert.Contains("The Password field is required.", page.Markup));
+        page.WaitForAssertion(() => Assert.Contains("Password is required.", page.Markup));
 
         await TypeAsync(page, "Identifier", Phone);
         await TypeAsync(page, "Password", "another long password");
 
         await SubmitAsync(page);
-        page.WaitForAssertion(() => Assert.Contains("The sign-in name or the password is wrong.", page.Markup));
+        page.WaitForAssertion(() => Assert.Contains("The phone, the email or the password is wrong.", page.Markup));
         Assert.Null(storage.Tokens);
 
         await TypeAsync(page, "Password", Password);
@@ -209,12 +209,12 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
 
         await TypeAsync(page, "City", tooLong);
         await SaveAsync(page);
-        page.WaitForAssertion(() => Assert.Contains("maximum length of '100'", page.Find(".mud-input-helper-text.mud-input-error").TextContent));
+        page.WaitForAssertion(() => Assert.Contains("City can be at most 100 characters long.", page.Find(".mud-input-helper-text.mud-input-error").TextContent));
         Assert.Equal(tooLong, page.Find("#City").GetAttribute("value"));
 
         await TypeAsync(page, "City", "Duhok");
         await SaveAsync(page);
-        page.WaitForAssertion(() => Assert.DoesNotContain("maximum length", page.Markup));
+        page.WaitForAssertion(() => Assert.DoesNotContain("at most 100 characters", page.Markup));
 
         var customer = await host.CustomerAsync();
 

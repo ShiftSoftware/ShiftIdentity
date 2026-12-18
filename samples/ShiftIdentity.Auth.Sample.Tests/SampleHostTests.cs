@@ -40,6 +40,34 @@ public sealed class SampleHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_answers_are_in_the_customer_s_language_with_the_sample_s_texts_first()
+    {
+        // A field of the sample's, named in Arabic by the sample's texts, in the package's sentence.
+        var tooLong = await SendAsync(HttpMethod.Post, "register", new { Phone, Password, City = new string('x', 101) }, language: "ar-IQ");
+        var city = Member(Member(tooLong.Body, "Message"), "SubMessages")[0];
+
+        Assert.Equal(400, tooLong.Status);
+        Assert.Equal(("City", "المدينة"), (Text(city, "For"), Text(city, "Title")));
+        Assert.Equal("يجب ألا يتجاوز المدينة 100 حرفاً.", Text(Member(city, "SubMessages")[0], "Title"));
+
+        var code = await SendCodeAsync();
+
+        Assert.Equal(200, (await SendAsync(HttpMethod.Post, "register", new { Phone, Password, Code = code })).Status);
+
+        // The sample's welcome, in Arabic.
+        var signedIn = await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password }, language: "ar-IQ");
+
+        Assert.Equal("أهلاً بعودتك.", Text(Member(signedIn.Body, "Message"), "Title"));
+
+        // The sample changes one English text; in Arabic and Kurdish it is still the package's.
+        var wrong = new { Identifier = Phone, Password = "another long password" };
+
+        Assert.Equal("The phone, the email or the password is wrong.", Text(Member((await SendAsync(HttpMethod.Post, "login", wrong)).Body, "Message"), "Title"));
+        Assert.Equal("اسم تسجيل الدخول أو كلمة المرور غير صحيحة.", Text(Member((await SendAsync(HttpMethod.Post, "login", wrong, language: "ar-IQ")).Body, "Message"), "Title"));
+        Assert.Equal("ناوی چوونەژوورەوە یان وشەی نهێنی هەڵەیە.", Text(Member((await SendAsync(HttpMethod.Post, "login", wrong, language: "ku-IQ")).Body, "Message"), "Title"));
+    }
+
+    [Fact]
     public async Task A_customer_registers_signs_in_refreshes_changes_their_profile_and_signs_out()
     {
         // Register, with the sample's own fields and the code that proves the phone.
@@ -385,9 +413,12 @@ public sealed class SampleHostTests : IAsyncLifetime
         return registered;
     }
 
-    private async Task<Answer> SendAsync(HttpMethod method, string route, object? body, string? accessToken = null)
+    private async Task<Answer> SendAsync(HttpMethod method, string route, object? body, string? accessToken = null, string? language = null)
     {
         using var request = new HttpRequestMessage(method, "api/account/" + route);
+
+        if (language is not null)
+            request.Headers.AcceptLanguage.ParseAdd(language);
 
         if (body is not null)
             request.Content = JsonContent.Create(body);

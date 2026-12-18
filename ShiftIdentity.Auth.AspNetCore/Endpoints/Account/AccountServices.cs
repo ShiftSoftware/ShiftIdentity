@@ -46,12 +46,14 @@ internal sealed partial class AccountServices<TAccount, TSession>
         AuthPasswordSignIn passwordSignIn,
         AuthProofBudget budget,
         AuthThrottle throttle,
-        AuthThrottleSecret throttleSecret)
+        AuthThrottleSecret throttleSecret,
+        AuthAnswers answers)
     {
         this.provider = provider;
         this.registration = registration;
         this.throttle = throttle;
         this.throttleSecret = throttleSecret;
+        Answers = answers;
 
         Db = (DbContext)provider.GetRequiredService(registration.DbContextType);
         Options = options;
@@ -64,6 +66,9 @@ internal sealed partial class AccountServices<TAccount, TSession>
         PasswordSignIn = passwordSignIn;
         Budget = budget;
     }
+
+    /// <summary>The package's refusals, said in the request's language.</summary>
+    public AuthAnswers Answers { get; }
 
     public DbContext Db { get; }
 
@@ -115,24 +120,24 @@ internal sealed partial class AccountServices<TAccount, TSession>
         var key = AuthThrottleKeys.For(throttleSecret.Value, RegistrationScope, address);
 
         if (!await throttle.ConsumeAsync(key, limit, Options.Throttle.Window, context.CancellationToken))
-            throw AuthAnswers.Refuse(AuthResultCode.TooManyAttempts);
+            throw Answers.Refuse(AuthResultCode.TooManyAttempts);
     }
 
     /// <summary>The signed-in account of the request, its session still live and itself still allowed to sign in.</summary>
     public async Task<TAccount> SignedInAccountAsync(AuthEndpointContext context)
     {
         if (context.User.AccountID() is not { } accountID || context.User.SessionID() is not { } sessionID)
-            throw AuthAnswers.Refuse(AuthResultCode.SessionUnknown);
+            throw Answers.Refuse(AuthResultCode.SessionUnknown);
 
         // The access token outlives a sign-out by its lifetime, so the session itself is asked.
         if (!await Sessions.IsLiveAsync(accountID, sessionID, context.CancellationToken))
-            throw AuthAnswers.Refuse(AuthResultCode.SessionEnded);
+            throw Answers.Refuse(AuthResultCode.SessionEnded);
 
         var account = await Store.FindAsync(accountID, context.CancellationToken)
-            ?? throw AuthAnswers.Refuse(AuthResultCode.SessionUnknown);
+            ?? throw Answers.Refuse(AuthResultCode.SessionUnknown);
 
         if (!account.CanSignIn)
-            throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
+            throw Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
         return account;
     }
@@ -175,7 +180,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
         {
             Db.ChangeTracker.Clear();
 
-            throw AuthAnswers.Refuse(AuthResultCode.Conflict);
+            throw Answers.Refuse(AuthResultCode.Conflict);
         }
     }
 
@@ -227,7 +232,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
             async token =>
             {
                 var state = await LockAsync(account, token)
-                    ?? throw AuthAnswers.Refuse(AuthResultCode.SessionUnknown);
+                    ?? throw Answers.Refuse(AuthResultCode.SessionUnknown);
 
                 refusal = change(state);
 
@@ -236,7 +241,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
             cancellationToken);
 
         if (!live)
-            throw AuthAnswers.Refuse(AuthResultCode.SessionEnded);
+            throw Answers.Refuse(AuthResultCode.SessionEnded);
 
         if (refusal is not { } code)
             return;
@@ -244,10 +249,10 @@ internal sealed partial class AccountServices<TAccount, TSession>
         // The requests that end here name the same thing the same way.
         throw code switch
         {
-            AuthResultCode.CodeWrong => AuthAnswers.Refuse(code, nameof(MfaActivateRequest.Code)),
-            AuthResultCode.PasswordWrong => AuthAnswers.Refuse(code, nameof(ChangePasswordRequest.CurrentPassword)),
-            AuthResultCode.PasswordSameAsCurrent => AuthAnswers.Refuse(code, nameof(ChangePasswordRequest.NewPassword)),
-            _ => AuthAnswers.Refuse(code),
+            AuthResultCode.CodeWrong => Answers.Refuse(code, nameof(MfaActivateRequest.Code)),
+            AuthResultCode.PasswordWrong => Answers.Refuse(code, nameof(ChangePasswordRequest.CurrentPassword)),
+            AuthResultCode.PasswordSameAsCurrent => Answers.Refuse(code, nameof(ChangePasswordRequest.NewPassword)),
+            _ => Answers.Refuse(code),
         };
     }
 
@@ -272,7 +277,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
         var result = await Sessions.SignInAsync(account, deviceID, cancellationToken);
 
         if (AuthResultCodes.Of(result.Status) is { } refusal)
-            throw AuthAnswers.Refuse(refusal);
+            throw Answers.Refuse(refusal);
 
         var session = result.Session!;
 
@@ -282,7 +287,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
         {
             await Sessions.RevokeAsync(account.ID, session.ID, SessionRevokeReason.SecurityVersionChanged, cancellationToken);
 
-            throw AuthAnswers.Refuse(AuthResultCode.Conflict);
+            throw Answers.Refuse(AuthResultCode.Conflict);
         }
 
         return (session, SessionResponse.From(result.Tokens!));

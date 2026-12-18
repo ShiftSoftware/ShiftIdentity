@@ -52,6 +52,14 @@ public sealed class ShiftAuthOptions<TAccount>
     public string Scheme { get; set; } = DefaultScheme;
 
     /// <summary>
+    /// The host's own texts for the answers, looked up before the package's: a class with a resx of the same name and
+    /// namespace beside it (<c>AuthTexts.cs</c> and <c>AuthTexts.resx</c>, <c>AuthTexts.ar-IQ.resx</c>, ...), or the class
+    /// Visual Studio writes for a resx. The keys are the package's English texts and the fields' names; a text the host
+    /// leaves out is the package's, in the request's language. Null uses the package's texts alone.
+    /// </summary>
+    public Type? LocalizationResource { get; set; }
+
+    /// <summary>
     /// The account store the endpoints use, in place of the one chosen for the account: the host's repository for it,
     /// a plain ShiftRepository, or the EF store. Derive from
     /// <see cref="Accounts.ShiftRepositoryAccountStore{TAccount, TListDTO, TViewDTO}"/> to keep the repository and change one

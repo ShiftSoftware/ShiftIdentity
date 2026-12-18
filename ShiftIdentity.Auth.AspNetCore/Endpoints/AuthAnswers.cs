@@ -1,16 +1,20 @@
 using ShiftSoftware.ShiftEntity.Model;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Localization;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 
-/// <summary>The status code and the text of each refusal, so every endpoint says the same refusal the same way.</summary>
-internal static class AuthAnswers
+/// <summary>
+/// The status code and the text of each refusal, so every endpoint says the same refusal the same way. The text is said
+/// through <see cref="ShiftAuthLocalizer"/>, in the request's language. One for the host, from the services.
+/// </summary>
+internal sealed class AuthAnswers(ShiftAuthLocalizer localizer)
 {
     /// <summary>The key in <c>Additional</c> of when a new code may be asked for.</summary>
     public const string ResendAfterKey = "ResendAfter";
 
     /// <summary>A refusal to throw.</summary>
-    public static ShiftEntityException Refuse(AuthResultCode code)
+    public ShiftEntityException Refuse(AuthResultCode code)
     {
         var (status, title) = Of(code);
 
@@ -18,7 +22,7 @@ internal static class AuthAnswers
     }
 
     /// <summary>A code that was not sent, with when to ask again while that is known.</summary>
-    public static ShiftEntityException RefuseSend(AuthResultCode code, DateTimeOffset? resendAfter)
+    public ShiftEntityException RefuseSend(AuthResultCode code, DateTimeOffset? resendAfter)
     {
         var refusal = Refuse(code);
 
@@ -29,7 +33,7 @@ internal static class AuthAnswers
     }
 
     /// <summary>A refusal about one field of the request, named as ShiftEntity's validation names it, so a form shows it there.</summary>
-    public static ShiftEntityException Refuse(AuthResultCode code, string field)
+    public ShiftEntityException Refuse(AuthResultCode code, string field)
     {
         var (status, title) = Of(code);
 
@@ -39,7 +43,7 @@ internal static class AuthAnswers
             [
                 new()
                 {
-                    Title = field,
+                    Title = localizer[field],
                     For = field,
                     SubMessages = [new(title)],
                 },
@@ -49,37 +53,37 @@ internal static class AuthAnswers
         return new(message, status, AuthFailure.Additional(code));
     }
 
-    private static (int Status, string Title) Of(AuthResultCode code)
+    private (int Status, string Title) Of(AuthResultCode code)
     {
         return code switch
         {
-            AuthResultCode.InvalidRequest => (400, "The request is missing a value."),
-            AuthResultCode.InvalidCredentials => (401, "The sign-in name or the password is wrong."),
-            AuthResultCode.SignInNotAllowed => (403, "This account cannot sign in."),
-            AuthResultCode.TooManyAttempts => (429, "Too many attempts. Try again later."),
-            AuthResultCode.Conflict => (409, "The account changed meanwhile. Try again."),
-            AuthResultCode.PasswordTooShort => (400, "The password is too short."),
-            AuthResultCode.PasswordTooLong => (400, "The password is too long."),
-            AuthResultCode.PasswordInvalidText => (400, "The password has characters that are not allowed."),
-            AuthResultCode.PasswordBlocked => (400, "The password is too easy to guess."),
-            AuthResultCode.PasswordSameAsCurrent => (400, "The new password is the current one."),
-            AuthResultCode.CodeWrong => (400, "The code is wrong."),
-            AuthResultCode.CodeNotSent => (400, "No code is waiting. Ask for a new one."),
-            AuthResultCode.CodeExpired => (400, "The code has expired. Ask for a new one."),
-            AuthResultCode.CodeTooManyAttempts => (400, "Too many wrong codes. Ask for a new one."),
-            AuthResultCode.ResendTooSoon => (429, "A code was sent a moment ago. Wait before asking for another."),
-            AuthResultCode.TooManySends => (429, "Too many codes were sent. Try again later."),
-            AuthResultCode.SendFailed => (503, "The code could not be sent. Try again."),
-            AuthResultCode.SessionUnknown => (401, "Sign in again."),
-            AuthResultCode.SessionEnded => (401, "The session has ended. Sign in again."),
-            AuthResultCode.SessionHeld => (409, "The session cannot be renewed now."),
-            AuthResultCode.IdentifierInvalid => (400, "The phone number or the email address is not valid."),
-            AuthResultCode.IdentifierInUse => (409, "Another account has this phone number or email address."),
-            AuthResultCode.Unavailable => (503, "The service is not available now. Try again later."),
-            AuthResultCode.StepExpired => (400, "This took too long, or the account changed meanwhile. Start again."),
-            AuthResultCode.PasswordWrong => (400, "The password is wrong."),
-            AuthResultCode.NotFound => (404, "It was not found."),
-            AuthResultCode.ProviderTokenRefused => (401, "The sign-in was not accepted. Try again."),
+            AuthResultCode.InvalidRequest => (400, localizer["The request is missing a value."]),
+            AuthResultCode.InvalidCredentials => (401, localizer["The sign-in name or the password is wrong."]),
+            AuthResultCode.SignInNotAllowed => (403, localizer["This account cannot sign in."]),
+            AuthResultCode.TooManyAttempts => (429, localizer["Too many attempts. Try again later."]),
+            AuthResultCode.Conflict => (409, localizer["The account changed meanwhile. Try again."]),
+            AuthResultCode.PasswordTooShort => (400, localizer["The password is too short."]),
+            AuthResultCode.PasswordTooLong => (400, localizer["The password is too long."]),
+            AuthResultCode.PasswordInvalidText => (400, localizer["The password has characters that are not allowed."]),
+            AuthResultCode.PasswordBlocked => (400, localizer["The password is too easy to guess."]),
+            AuthResultCode.PasswordSameAsCurrent => (400, localizer["The new password is the current one."]),
+            AuthResultCode.CodeWrong => (400, localizer["The code is wrong."]),
+            AuthResultCode.CodeNotSent => (400, localizer["No code is waiting. Ask for a new one."]),
+            AuthResultCode.CodeExpired => (400, localizer["The code has expired. Ask for a new one."]),
+            AuthResultCode.CodeTooManyAttempts => (400, localizer["Too many wrong codes. Ask for a new one."]),
+            AuthResultCode.ResendTooSoon => (429, localizer["A code was sent a moment ago. Wait before asking for another."]),
+            AuthResultCode.TooManySends => (429, localizer["Too many codes were sent. Try again later."]),
+            AuthResultCode.SendFailed => (503, localizer["The code could not be sent. Try again."]),
+            AuthResultCode.SessionUnknown => (401, localizer["Sign in again."]),
+            AuthResultCode.SessionEnded => (401, localizer["The session has ended. Sign in again."]),
+            AuthResultCode.SessionHeld => (409, localizer["The session cannot be renewed now."]),
+            AuthResultCode.IdentifierInvalid => (400, localizer["The phone number or the email address is not valid."]),
+            AuthResultCode.IdentifierInUse => (409, localizer["Another account has this phone number or email address."]),
+            AuthResultCode.Unavailable => (503, localizer["The service is not available now. Try again later."]),
+            AuthResultCode.StepExpired => (400, localizer["This took too long, or the account changed meanwhile. Start again."]),
+            AuthResultCode.PasswordWrong => (400, localizer["The password is wrong."]),
+            AuthResultCode.NotFound => (404, localizer["It was not found."]),
+            AuthResultCode.ProviderTokenRefused => (401, localizer["The sign-in was not accepted. Try again."]),
             _ => throw new ArgumentOutOfRangeException(nameof(code), code, "No answer for this code."),
         };
     }

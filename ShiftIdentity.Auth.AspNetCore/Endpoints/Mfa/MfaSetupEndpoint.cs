@@ -78,7 +78,7 @@ public class MfaSetupEndpoint<TAccount, TSession> : AuthEndpoint<MfaSetupRequest
         await using var transaction = await services.Db.Database.BeginTransactionAsync(cancellationToken);
 
         var state = await services.LockAsync(account, cancellationToken)
-            ?? throw AuthAnswers.Refuse(AuthResultCode.SessionUnknown);
+            ?? throw services.Answers.Refuse(AuthResultCode.SessionUnknown);
 
         var (refusal, field) = state.HasAuthenticator
             ? (CheckCode(request.Code, state, services), nameof(MfaSetupRequest.Code))
@@ -89,8 +89,8 @@ public class MfaSetupEndpoint<TAccount, TSession> : AuthEndpoint<MfaSetupRequest
         return refusal switch
         {
             null => state,
-            AuthResultCode.InvalidRequest or AuthResultCode.CodeWrong or AuthResultCode.PasswordWrong => throw AuthAnswers.Refuse(refusal.Value, field),
-            _ => throw AuthAnswers.Refuse(refusal.Value),
+            AuthResultCode.InvalidRequest or AuthResultCode.CodeWrong or AuthResultCode.PasswordWrong => throw services.Answers.Refuse(refusal.Value, field),
+            _ => throw services.Answers.Refuse(refusal.Value),
         };
     }
 

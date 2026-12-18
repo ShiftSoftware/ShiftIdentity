@@ -138,7 +138,7 @@ public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
             identifiers.Add(services.ReadEmail(request.Email, nameof(request.Email)));
 
         if (identifiers.Count == 0)
-            throw AuthAnswers.Refuse(AuthResultCode.InvalidRequest);
+            throw services.Answers.Refuse(AuthResultCode.InvalidRequest);
 
         return identifiers;
     }
@@ -151,17 +151,17 @@ public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
 
         // One the host does not take is refused and not dropped: the person would believe the account has it.
         if (takesPassword != !string.IsNullOrEmpty(request.Password))
-            throw AuthAnswers.Refuse(AuthResultCode.InvalidRequest, nameof(request.Password));
+            throw services.Answers.Refuse(AuthResultCode.InvalidRequest, nameof(request.Password));
 
         if (takesPassword)
             services.RequireGoodPassword(request.Password!, [.. identifiers.Select(x => x.Value)], nameof(request.Password));
 
         // Without a password the code is the only proof there is.
         if (!takesPassword && !hasCode)
-            throw AuthAnswers.Refuse(AuthResultCode.InvalidRequest, nameof(request.Code));
+            throw services.Answers.Refuse(AuthResultCode.InvalidRequest, nameof(request.Code));
 
         if (hasCode && !identifiers.Any(x => services.Sends(x.Kind)))
-            throw AuthAnswers.Refuse(AuthResultCode.InvalidRequest, nameof(request.Code));
+            throw services.Answers.Refuse(AuthResultCode.InvalidRequest, nameof(request.Code));
     }
 
     // The phone or the email the code proves, or null without one. A wrong code stays counted, and there is no account then.
@@ -190,7 +190,7 @@ public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
                 break;
         }
 
-        throw AuthAnswers.Refuse(refusal, nameof(RegisterRequest.Code));
+        throw services.Answers.Refuse(refusal, nameof(RegisterRequest.Code));
     }
 
     // The slow hash, before the transaction. Returns the security version the password raised.
@@ -200,7 +200,7 @@ public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
         var prepared = services.PreparePassword(account, state, password);
 
         if (prepared.Failure is { } failure)
-            throw AuthAnswers.Refuse(AuthResultCodes.Of(failure), nameof(RegisterRequest.Password));
+            throw services.Answers.Refuse(AuthResultCodes.Of(failure), nameof(RegisterRequest.Password));
 
         services.Passwords.Set(prepared.Password!, (IPasswordAuthAccount)account, state);
 

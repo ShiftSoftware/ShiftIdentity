@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Localization;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 using ShiftIdentity.Auth.Sample.Codes;
 using ShiftIdentity.Auth.Sample.Data;
 using ShiftIdentity.Auth.Sample.Endpoints;
+using ShiftIdentity.Auth.Sample.Localization;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.TypeAuth.AspNetCore.Extensions;
 
@@ -46,6 +48,10 @@ builder.Services
         o.Mfa.AppName = "ShiftIdentity.Auth sample";
         o.Mfa.ActiveKeyId = "mfa-1";
         o.Mfa.Keys["mfa-1"] = settings["MfaKey"] ?? "";
+
+        // The answers are in the language the request asks for. The sample's own texts come first; the rest are the
+        // package's, in English, Arabic, Kurdish and Russian.
+        o.LocalizationResource = typeof(SampleTexts);
     })
     // Each class takes the place of the package's endpoint it derives from.
     .Replace<CustomerRegister>()
@@ -54,6 +60,17 @@ builder.Services
     .Replace<CustomerUpdateMe>();
 
 var app = builder.Build();
+
+// The language of each answer comes from the request's Accept-Language header: English unless it asks for another.
+app.UseRequestLocalization(o =>
+{
+    string[] languages = ["en", "ar-IQ", "ku-IQ", "ru"];
+
+    o.SetDefaultCulture("en");
+    o.AddSupportedCultures(languages);
+    o.AddSupportedUICultures(languages);
+    o.RequestCultureProviders = [new AcceptLanguageHeaderRequestCultureProvider()];
+});
 
 // The sample brings its own database up to date when it starts. The migrations are SQL Server's, so the tests' SQLite
 // database is made from the model.

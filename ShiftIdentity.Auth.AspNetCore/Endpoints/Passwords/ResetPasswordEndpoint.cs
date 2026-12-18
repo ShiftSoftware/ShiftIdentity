@@ -63,22 +63,22 @@ public class ResetPasswordEndpoint<TAccount, TSession> : AuthEndpoint<ResetPassw
         AccountServices<TAccount, TSession> services,
         CancellationToken cancellationToken)
     {
-        var password = prepared.Password ?? Again(prepared, account, newPassword);
+        var password = prepared.Password ?? Again(prepared, account, newPassword, services.Answers);
 
         await using var transaction = await services.Db.Database.BeginTransactionAsync(cancellationToken);
 
         var state = await services.LockAsync(account, cancellationToken)
-            ?? throw AuthAnswers.Refuse(AuthResultCode.Conflict);
+            ?? throw services.Answers.Refuse(AuthResultCode.Conflict);
 
         var withPassword = (IPasswordAuthAccount)account;
 
         if (!account.CanSignIn)
-            throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
+            throw services.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
         if (!services.Passwords.IsCurrent(prepared, withPassword, state)
             || !await services.ProveAsync(account, state, from, cancellationToken))
         {
-            throw AuthAnswers.Refuse(AuthResultCode.Conflict);
+            throw services.Answers.Refuse(AuthResultCode.Conflict);
         }
 
         services.Passwords.Set(password, withPassword, state);
@@ -92,13 +92,13 @@ public class ResetPasswordEndpoint<TAccount, TSession> : AuthEndpoint<ResetPassw
 
     // Someone who "forgot" the password and types the same one again gets in with it. An account that owes a new password
     // needs another one.
-    private static AuthHashedPassword Again(AuthNewPassword prepared, TAccount account, string newPassword)
+    private static AuthHashedPassword Again(AuthNewPassword prepared, TAccount account, string newPassword, AuthAnswers answers)
     {
         var failure = prepared.Failure!.Value;
 
         if (failure == AuthPasswordFailure.SameAsCurrent && !AccountServices<TAccount, TSession>.MustChangePassword(account))
             return AuthPasswordHash.Create(newPassword);
 
-        throw AuthAnswers.Refuse(AuthResultCodes.Of(failure), nameof(ResetPasswordRequest.NewPassword));
+        throw answers.Refuse(AuthResultCodes.Of(failure), nameof(ResetPasswordRequest.NewPassword));
     }
 }

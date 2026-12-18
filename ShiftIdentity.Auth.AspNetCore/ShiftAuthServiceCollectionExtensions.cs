@@ -15,6 +15,7 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Providers;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Sessions;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Localization;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Model;
 using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.Challenges;
@@ -88,6 +89,8 @@ public static class ShiftAuthServiceCollectionExtensions
 
         services.AddSingleton(registration);
         services.AddSingleton(options);
+        services.AddSingleton(_ => new ShiftAuthLocalizer(options.LocalizationResource));
+        services.AddSingleton<AuthAnswers>();
         services.AddSingleton<IModelBuildingContributor>(new ShiftAuthModelContributor<TDbContext, TAccount, TSession>(
             options.Tables,
             options.Providers.Enabled));
@@ -154,7 +157,8 @@ public static class ShiftAuthServiceCollectionExtensions
             services.AddSingleton(x => new ProviderServices(
                 options.Providers,
                 x.GetRequiredService<IHttpClientFactory>(),
-                x.GetRequiredService<ILogger<ProviderServices>>()));
+                x.GetRequiredService<ILogger<ProviderServices>>(),
+                x.GetRequiredService<AuthAnswers>()));
         }
 
         services.AddScoped<AccountServices<TAccount, TSession>>();
@@ -186,7 +190,8 @@ public static class ShiftAuthServiceCollectionExtensions
         services.AddScoped(x => new CodeServices(
             codes.PhoneProvider is null ? null : x.GetRequiredService<PhoneCodes>(),
             codes.EmailProvider is null ? null : x.GetRequiredService<EmailCodes>(),
-            x.GetRequiredService<ILogger<CodeServices>>()));
+            x.GetRequiredService<ILogger<CodeServices>>(),
+            x.GetRequiredService<AuthAnswers>()));
     }
 
     // The scheme of the access tokens. Its parameters are built when first needed, as the keys are.
@@ -368,6 +373,9 @@ public static class ShiftAuthServiceCollectionExtensions
         where TAccount : class, IAuthAccount
         where TSession : AuthSession<TSession>, new()
     {
+        // A resource without texts stops the host here, not at the first refusal.
+        _ = provider.GetRequiredService<ShiftAuthLocalizer>();
+
         if (options.Password.Enabled && !typeof(IPasswordAuthAccount).IsAssignableFrom(typeof(TAccount)))
         {
             throw new InvalidOperationException(

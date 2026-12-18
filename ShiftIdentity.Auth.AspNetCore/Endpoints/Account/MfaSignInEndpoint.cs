@@ -36,15 +36,15 @@ public class MfaSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReq
         await CheckAsync(request, context);
 
         var pending = services.Mfa!.Steps.ReadSignIn(request.Pending)
-            ?? throw AuthAnswers.Refuse(AuthResultCode.StepExpired);
+            ?? throw context.Answers.Refuse(AuthResultCode.StepExpired);
 
         var account = await services.Store.FindAsync(pending.AccountID, context.CancellationToken)
-            ?? throw AuthAnswers.Refuse(AuthResultCode.StepExpired);
+            ?? throw context.Answers.Refuse(AuthResultCode.StepExpired);
 
         var state = await AdmitAsync(request.Code, account, pending, services, context.CancellationToken);
 
         if (!await CanSignInAsync(account, context))
-            throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
+            throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
         if (services.NextStep(account, state, pending.DeviceID, requireMfa: false) is { } step)
             return AuthEndpointResult<SignInResponse>.Ok(step);
@@ -94,21 +94,21 @@ public class MfaSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReq
             || state.SecurityVersion != pending.SecurityVersion
             || state.FactorGeneration != pending.FactorGeneration)
         {
-            throw AuthAnswers.Refuse(AuthResultCode.StepExpired);
+            throw services.Answers.Refuse(AuthResultCode.StepExpired);
         }
 
         if (!account.CanSignIn)
-            throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
+            throw services.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
         var refusal = services.AcceptCode(state, code, clearBudget: services.IsComplete(account, state, requireMfa: false));
 
         await services.CommitAsync(transaction, state, cancellationToken);
 
         if (refusal == AuthResultCode.CodeWrong)
-            throw AuthAnswers.Refuse(AuthResultCode.CodeWrong, nameof(MfaSignInRequest.Code));
+            throw services.Answers.Refuse(AuthResultCode.CodeWrong, nameof(MfaSignInRequest.Code));
 
         if (refusal is { } other)
-            throw AuthAnswers.Refuse(other);
+            throw services.Answers.Refuse(other);
 
         return state;
     }

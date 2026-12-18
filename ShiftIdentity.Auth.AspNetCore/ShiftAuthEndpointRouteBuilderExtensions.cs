@@ -5,11 +5,11 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using ShiftMapper;
 using ShiftSoftware.ShiftEntity.Model;
-using ShiftSoftware.ShiftEntity.Web.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Localization;
 using ShiftSoftware.ShiftIdentity.Auth.Challenges;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
@@ -31,8 +31,9 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
     /// </summary>
     /// <remarks>
     /// Every endpoint answers <see cref="ShiftEntityResponse{T}"/>: a <see cref="ShiftEntityException"/> becomes its status
-    /// code with its message and additional data, and a request that fails its DataAnnotations answers 400 through
-    /// ShiftEntity's validation filter. Mapping stops with an error when a name in the options is not an endpoint or a
+    /// code with its message and additional data, and a request that fails its DataAnnotations answers 400 in the shape of
+    /// ShiftEntity's validation filter. The package's texts are in the request's language (see
+    /// <see cref="ShiftAuthLocalizer"/>). Mapping stops with an error when a name in the options is not an endpoint or a
     /// group, when the account store cannot be chosen, when the account lacks what a sign-in method needs, when the
     /// context's model lacks a table, when a key or the issuer is missing, or when the host's mapper lacks a map.
     /// </remarks>
@@ -80,7 +81,7 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
 
         var group = app.MapGroup(options.Prefix);
 
-        group.AddEndpointFilter<RouteGroupBuilder, ShiftEntityValidationEndpointFilter>();
+        group.AddEndpointFilter<RouteGroupBuilder, AuthValidationEndpointFilter>();
 
         foreach (var endpoint in endpoints)
         {
@@ -151,7 +152,7 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
             or PhoneCodeUnavailableException
             or EmailCodeUnavailableException)
         {
-            return Refused<TResponse>(AuthAnswers.Refuse(AuthResultCode.Unavailable));
+            return Refused<TResponse>(http.RequestServices.GetRequiredService<AuthAnswers>().Refuse(AuthResultCode.Unavailable));
         }
     }
 

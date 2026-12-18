@@ -46,7 +46,7 @@ public class CodeSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRe
         var state = await AdmitAsync(account, from, services, context.CancellationToken);
 
         if (!await CanSignInAsync(account, context))
-            throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
+            throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
         if (services.NextStep(account, state, request.DeviceID) is { } step)
             return AuthEndpointResult<SignInResponse>.Ok(step);
@@ -90,13 +90,13 @@ public class CodeSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRe
         await using var transaction = await services.Db.Database.BeginTransactionAsync(cancellationToken);
 
         var state = await services.LockAsync(account, cancellationToken)
-            ?? throw AuthAnswers.Refuse(AuthResultCode.Conflict);
+            ?? throw services.Answers.Refuse(AuthResultCode.Conflict);
 
         if (!account.CanSignIn)
-            throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
+            throw services.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
         if (!await services.ProveAsync(account, state, from, cancellationToken))
-            throw AuthAnswers.Refuse(AuthResultCode.Conflict);
+            throw services.Answers.Refuse(AuthResultCode.Conflict);
 
         if (services.IsComplete(account, state))
             services.Budget.Clear(state);

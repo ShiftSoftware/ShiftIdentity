@@ -62,14 +62,14 @@ internal sealed partial class AccountServices<TAccount, TSession>
         var hasEmail = !string.IsNullOrWhiteSpace(request.Email);
 
         if (hasPhone == hasEmail)
-            throw AuthAnswers.Refuse(AuthResultCode.InvalidRequest);
+            throw Answers.Refuse(AuthResultCode.InvalidRequest);
 
         var to = hasPhone
             ? ReadPhone(request.Phone!, nameof(request.Phone))
             : ReadEmail(request.Email!, nameof(request.Email));
 
         if (!Sends(to.Kind))
-            throw AuthAnswers.Refuse(AuthResultCode.IdentifierInvalid, to.Field);
+            throw Answers.Refuse(AuthResultCode.IdentifierInvalid, to.Field);
 
         return to;
     }
@@ -79,10 +79,10 @@ internal sealed partial class AccountServices<TAccount, TSession>
     {
         // An account without the column would lose the value without a word.
         if (!typeof(IPhoneAuthAccount).IsAssignableFrom(typeof(TAccount)))
-            throw AuthAnswers.Refuse(AuthResultCode.IdentifierInvalid, field);
+            throw Answers.Refuse(AuthResultCode.IdentifierInvalid, field);
 
         var phone = Keys.Normalize(AuthIdentifierKind.Phone, value)
-            ?? throw AuthAnswers.Refuse(AuthResultCode.IdentifierInvalid, field);
+            ?? throw Answers.Refuse(AuthResultCode.IdentifierInvalid, field);
 
         return new(AuthIdentifierKind.Phone, phone, field);
     }
@@ -91,10 +91,10 @@ internal sealed partial class AccountServices<TAccount, TSession>
     public AuthDestination ReadEmail(string value, string field)
     {
         if (!typeof(IEmailAuthAccount).IsAssignableFrom(typeof(TAccount)))
-            throw AuthAnswers.Refuse(AuthResultCode.IdentifierInvalid, field);
+            throw Answers.Refuse(AuthResultCode.IdentifierInvalid, field);
 
         if (Keys.Normalize(AuthIdentifierKind.Email, value) is null)
-            throw AuthAnswers.Refuse(AuthResultCode.IdentifierInvalid, field);
+            throw Answers.Refuse(AuthResultCode.IdentifierInvalid, field);
 
         return new(AuthIdentifierKind.Email, value.Trim(), field);
     }
@@ -121,11 +121,11 @@ internal sealed partial class AccountServices<TAccount, TSession>
     public async Task<TAccount> AcceptSentCodeAsync(AuthDestination from, string purpose, string code, CancellationToken cancellationToken)
     {
         if (await Codes!.CheckAsync(from, purpose, code, cancellationToken) is { } refusal)
-            throw AuthAnswers.Refuse(refusal, nameof(CodeSignInRequest.Code));
+            throw Answers.Refuse(refusal, nameof(CodeSignInRequest.Code));
 
         // Codes are delivered for accounts alone, so it was there a moment ago.
         return await FindHolderAsync(from, cancellationToken)
-            ?? throw AuthAnswers.Refuse(AuthResultCode.Conflict);
+            ?? throw Answers.Refuse(AuthResultCode.Conflict);
     }
 
     /// <summary>
@@ -177,7 +177,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
         foreach (var name in names.DefaultIfEmpty(""))
         {
             if (Passwords.Policy.Validate(password, name) is { } failure)
-                throw AuthAnswers.Refuse(AuthResultCodes.Of(failure), field);
+                throw Answers.Refuse(AuthResultCodes.Of(failure), field);
         }
     }
 
@@ -215,7 +215,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
                 var result = await Identifiers.SetAsync(account.ID, kind, value, verified, cancellationToken);
 
                 if (AuthResultCodes.Of(result) is { } code)
-                    throw AuthAnswers.Refuse(code, field);
+                    throw Answers.Refuse(code, field);
             }
 
             add?.Invoke();
@@ -231,7 +231,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
             catch (DbUpdateException)
             {
                 // Off SQL Server nothing locks the identifier, so the second of two registrations at once fails here.
-                throw AuthAnswers.Refuse(AuthResultCode.Conflict);
+                throw Answers.Refuse(AuthResultCode.Conflict);
             }
 
             await transaction.CommitAsync(cancellationToken);

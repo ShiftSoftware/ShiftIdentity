@@ -27,7 +27,7 @@ public class SignOutOthersEndpoint<TAccount, TSession> : AuthEndpoint<SignOutOth
         var result = await services.Sessions.SignOutOthersAsync(request.RefreshToken, context.CancellationToken);
 
         if (AuthResultCodes.Of(result.Status) is { } refusal)
-            throw AuthAnswers.Refuse(refusal);
+            throw context.Answers.Refuse(refusal);
 
         await OnSignedOutAsync(request, result.Session!, context);
 

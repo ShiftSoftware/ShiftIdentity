@@ -13,10 +13,12 @@ internal sealed class ProviderServices
     private readonly GoogleTokenClient? google;
     private readonly MicrosoftTokenClient? microsoft;
     private readonly ILogger<ProviderServices> logger;
+    private readonly AuthAnswers answers;
 
-    public ProviderServices(ShiftAuthProviderOptions options, IHttpClientFactory http, ILogger<ProviderServices> logger)
+    public ProviderServices(ShiftAuthProviderOptions options, IHttpClientFactory http, ILogger<ProviderServices> logger, AuthAnswers answers)
     {
         this.logger = logger;
+        this.answers = answers;
 
         if (options.Google.Enabled)
             google = new(ClientOf(options.Google, "Google"), http.CreateClient(ShiftAuthProviderOptions.HttpClientName));
@@ -41,10 +43,10 @@ internal sealed class ProviderServices
             // A wrong token is an answer and not an exception: what is left is the provider's keys out of reach.
             logger.LogError(exception, "The signing keys of {Provider} could not be read.", provider);
 
-            throw AuthAnswers.Refuse(AuthResultCode.Unavailable);
+            throw answers.Refuse(AuthResultCode.Unavailable);
         }
 
-        return identity ?? throw AuthAnswers.Refuse(AuthResultCode.ProviderTokenRefused);
+        return identity ?? throw answers.Refuse(AuthResultCode.ProviderTokenRefused);
     }
 
     // A client secret is for redeeming a code on a server. An ID token that an app got needs none.

@@ -33,7 +33,7 @@ public class SignOutSessionEndpoint<TAccount, TSession> : AuthEndpoint<SignOutSe
                 context.CancellationToken);
 
         if (!signedOut)
-            throw AuthAnswers.Refuse(AuthResultCode.NotFound);
+            throw context.Answers.Refuse(AuthResultCode.NotFound);
 
         await OnSignedOutAsync(request, account, context);
 

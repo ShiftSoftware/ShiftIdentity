@@ -12,12 +12,14 @@ internal sealed class CodeServices
     private readonly PhoneCodes? phone;
     private readonly EmailCodes? email;
     private readonly ILogger<CodeServices> logger;
+    private readonly AuthAnswers answers;
 
-    public CodeServices(PhoneCodes? phone, EmailCodes? email, ILogger<CodeServices> logger)
+    public CodeServices(PhoneCodes? phone, EmailCodes? email, ILogger<CodeServices> logger, AuthAnswers answers)
     {
         this.phone = phone;
         this.email = email;
         this.logger = logger;
+        this.answers = answers;
     }
 
     /// <summary>Whether the host sends codes to this kind of identifier.</summary>
@@ -49,7 +51,7 @@ internal sealed class CodeServices
         var (refusal, resendAfter, expiresAt) = await TrySendAsync(to, purpose, deliver, message, address, cancellationToken);
 
         if (refusal is { } code)
-            throw AuthAnswers.RefuseSend(code, resendAfter);
+            throw answers.RefuseSend(code, resendAfter);
 
         return new()
         {

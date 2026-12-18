@@ -36,13 +36,13 @@ public class NewPasswordSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpo
         await CheckAsync(request, context);
 
         var pending = services.NewPasswordSteps.ReadNewPassword(request.Pending)
-            ?? throw AuthAnswers.Refuse(AuthResultCode.StepExpired);
+            ?? throw context.Answers.Refuse(AuthResultCode.StepExpired);
 
         var account = await services.Store.FindAsync(pending.AccountID, context.CancellationToken)
-            ?? throw AuthAnswers.Refuse(AuthResultCode.StepExpired);
+            ?? throw context.Answers.Refuse(AuthResultCode.StepExpired);
 
         if (!await CanSignInAsync(account, context))
-            throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
+            throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
         services.RequireGoodPassword(request.NewPassword, AccountServices<TAccount, TSession>.NamesOf(account), nameof(request.NewPassword));
 
@@ -91,18 +91,18 @@ public class NewPasswordSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpo
             || state.SecurityVersion != pending.SecurityVersion
             || state.FactorGeneration != pending.FactorGeneration)
         {
-            throw AuthAnswers.Refuse(AuthResultCode.StepExpired);
+            throw services.Answers.Refuse(AuthResultCode.StepExpired);
         }
 
         if (!account.CanSignIn)
-            throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
+            throw services.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
         // Only now, when the value is known to hold: the answer says what the current password is.
         if (prepared.Failure is { } failure)
-            throw AuthAnswers.Refuse(AuthResultCodes.Of(failure), nameof(NewPasswordSignInRequest.NewPassword));
+            throw services.Answers.Refuse(AuthResultCodes.Of(failure), nameof(NewPasswordSignInRequest.NewPassword));
 
         if (!services.Passwords.Set(prepared, (IPasswordAuthAccount)account, state))
-            throw AuthAnswers.Refuse(AuthResultCode.StepExpired);
+            throw services.Answers.Refuse(AuthResultCode.StepExpired);
 
         services.Budget.Clear(state);
 

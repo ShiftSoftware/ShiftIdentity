@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using System.Security.Claims;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
@@ -22,4 +23,7 @@ public sealed class AuthEndpointContext
 
     /// <summary>Cancelled when the client goes away.</summary>
     public CancellationToken CancellationToken => HttpContext.RequestAborted;
+
+    /// <summary>The package's refusals, said in the request's language.</summary>
+    internal AuthAnswers Answers => Services.GetRequiredService<AuthAnswers>();
 }

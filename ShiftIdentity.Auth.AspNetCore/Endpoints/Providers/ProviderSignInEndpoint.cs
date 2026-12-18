@@ -53,7 +53,7 @@ public abstract class ProviderSignInEndpoint<TAccount, TSession, TRequest> : Aut
             ?? await RegisterAsync(request, identity, email, services, context);
 
         if (!await CanSignInAsync(account, context))
-            throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
+            throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
         if (services.NextStep(account, state, request.DeviceID, requireMfa) is { } step)
             return AuthEndpointResult<SignInResponse>.Ok(step);
@@ -126,7 +126,7 @@ public abstract class ProviderSignInEndpoint<TAccount, TSession, TRequest> : Aut
         {
             // The host's own filters hide it, a deleted one for example. It is not free for a new account either.
             account = await services.Store.FindAsync(known.AccountID, cancellationToken)
-                ?? throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
+                ?? throw services.Answers.Refuse(AuthResultCode.SignInNotAllowed);
         }
         else
         {
@@ -141,10 +141,10 @@ public abstract class ProviderSignInEndpoint<TAccount, TSession, TRequest> : Aut
         await using var transaction = await services.Db.Database.BeginTransactionAsync(cancellationToken);
 
         var state = await services.LockAsync(account, cancellationToken)
-            ?? throw AuthAnswers.Refuse(AuthResultCode.Conflict);
+            ?? throw services.Answers.Refuse(AuthResultCode.Conflict);
 
         if (!account.CanSignIn)
-            throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
+            throw services.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
         var link = await AuthProviderLinks.ReadForUpdateAsync(
             services.Db,
@@ -164,7 +164,7 @@ public abstract class ProviderSignInEndpoint<TAccount, TSession, TRequest> : Aut
         else
         {
             // Linked, unlinked or changed since it was read.
-            throw AuthAnswers.Refuse(AuthResultCode.Conflict);
+            throw services.Answers.Refuse(AuthResultCode.Conflict);
         }
 
         if (services.IsComplete(account, state, services.Options.Providers.RequireMfa))
@@ -183,7 +183,7 @@ public abstract class ProviderSignInEndpoint<TAccount, TSession, TRequest> : Aut
         AuthEndpointContext context)
     {
         if (!services.Options.Providers.CreateAccounts)
-            throw AuthAnswers.Refuse(AuthResultCode.NotFound);
+            throw context.Answers.Refuse(AuthResultCode.NotFound);
 
         await services.CountRegistrationAsync(context);
 

@@ -44,7 +44,7 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
 
         // Before every answer, so no later step starts for an account the host refuses.
         if (!await CanSignInAsync(account, context))
-            throw AuthAnswers.Refuse(AuthResultCode.SignInNotAllowed);
+            throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
         if (services.NextStep(account, state, request.DeviceID) is { } step)
             return AuthEndpointResult<SignInResponse>.Ok(step);
@@ -90,7 +90,7 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
             context.CancellationToken);
 
         if (start.Status == AuthPasswordSignInStatus.Throttled)
-            throw AuthAnswers.Refuse(AuthResultCode.TooManyAttempts);
+            throw context.Answers.Refuse(AuthResultCode.TooManyAttempts);
 
         var account = start.AccountID is { } accountID
             ? await services.Store.FindAsync(accountID, context.CancellationToken)
@@ -100,7 +100,7 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
         {
             AuthPasswordSignIn.CheckNoAccount(request.Password);
 
-            throw AuthAnswers.Refuse(AuthResultCode.InvalidCredentials);
+            throw context.Answers.Refuse(AuthResultCode.InvalidCredentials);
         }
 
         // The slow hash, before the lock.
@@ -118,7 +118,7 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
         await using var transaction = await services.Db.Database.BeginTransactionAsync(cancellationToken);
 
         var state = await services.LockAsync(account, cancellationToken)
-            ?? throw AuthAnswers.Refuse(AuthResultCode.InvalidCredentials);
+            ?? throw services.Answers.Refuse(AuthResultCode.InvalidCredentials);
 
         var withPassword = (IPasswordAuthAccount)account;
         var admission = services.PasswordSignIn.Admit(check, withPassword, state);
@@ -137,10 +137,10 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
 
         // That an account is blocked is for someone who knows its password.
         if (admission == AuthPasswordAdmission.CannotSignIn && !check.Valid)
-            throw AuthAnswers.Refuse(AuthResultCode.InvalidCredentials);
+            throw services.Answers.Refuse(AuthResultCode.InvalidCredentials);
 
         if (AuthResultCodes.Of(admission) is { } refusal)
-            throw AuthAnswers.Refuse(refusal);
+            throw services.Answers.Refuse(refusal);
 
         return state;
     }

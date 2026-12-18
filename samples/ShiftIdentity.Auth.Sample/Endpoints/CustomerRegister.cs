@@ -3,6 +3,7 @@ using ShiftIdentity.Auth.Sample.Data;
 using ShiftSoftware.ShiftEntity.Model;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Localization;
 
 namespace ShiftIdentity.Auth.Sample.Endpoints;
 
@@ -11,7 +12,7 @@ namespace ShiftIdentity.Auth.Sample.Endpoints;
 /// rest of the endpoint, every check included, stays the package's.
 /// </summary>
 /// <remarks>The class is created for each request, so it takes any service the sample registered.</remarks>
-public class CustomerRegister(IConfiguration settings)
+public class CustomerRegister(IConfiguration settings, ShiftAuthLocalizer localizer)
     : RegisterEndpoint<Customer, CustomerSession, CustomerRegisterRequest, CustomerProfile>
 {
     private static readonly string[] Languages = ["en", "ku", "ar"];
@@ -21,9 +22,9 @@ public class CustomerRegister(IConfiguration settings)
     {
         if (!settings.GetValue("Sample:RegistrationOpen", true))
         {
-            // Any status, message and code of the host's own.
+            // Any status, message and code of the host's own, the message in the customer's language.
             throw new ShiftEntityException(
-                new Message("New accounts are closed for now."),
+                new Message(localizer["New accounts are closed for now."]),
                 StatusCodes.Status403Forbidden,
                 new() { ["Code"] = "RegistrationClosed" });
         }
