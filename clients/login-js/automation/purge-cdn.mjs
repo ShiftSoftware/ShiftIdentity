@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
 const { name } = JSON.parse(await readFile(new URL('package.json', root), 'utf-8'));
-const files = (await readdir(new URL('dist/', root))).filter((file) => file.endsWith('.js'));
+const files = (await readdir(new URL('dist/', root), { recursive: true })).filter((file) => file.endsWith('.js')).map((file) => file.replaceAll('\\', '/'));
 
 if (!files.includes('index.js')) {
   console.error('dist/index.js is missing; run npm run build first.');
