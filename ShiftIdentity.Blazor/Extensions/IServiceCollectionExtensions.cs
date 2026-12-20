@@ -32,7 +32,10 @@ public static class IServiceCollectionExtensions
         services.TryAddSingleton(options);
         services.TryAddScoped<CookieService>();
         services.TryAddScoped<CodeVerifierService>();
-        services.TryAddScoped<ShiftIdentityService>();
+        services.TryAddScoped(sp => new ShiftIdentityService(sp.GetRequiredService<ShiftIdentityBlazorOptions>(),
+            sp.GetRequiredService<NavigationManager>(), sp.GetRequiredService<CodeVerifierService>(),
+            sp.GetRequiredService<IdentitySession>(), sp.GetRequiredService<ShiftIdentityHttpClient>(),
+            sp.GetRequiredService<CodeVerifierStorageService>(), sp.GetRequiredService<LoginJsSession>()));
         services.TryAddScoped<IShiftIdentityProvider, ShiftIdentityProvider>();
 
         // The client for the code exchange and the session renewal, at the identity API root. It has no bearer
@@ -57,8 +60,10 @@ public static class IServiceCollectionExtensions
         // Every app renews through the Identity host's v2 refresh address.
         services.TryAddScoped<IdentityRenewalTransport>(sp =>
             new AdmissionIdentityRenewalTransport(sp.GetRequiredService<ShiftIdentityHttpClient>()));
+        services.TryAddScoped<LoginJsSession>();
         services.TryAddScoped(sp => new IdentitySession(sp.GetRequiredService<IIdentityTokenStorage>(),
-            sp.GetRequiredService<IdentityRenewalTransport>()));
+            sp.GetRequiredService<IdentityRenewalTransport>(),
+            options.UseLoginJs ? sp.GetRequiredService<LoginJsSession>() : null));
 
         services.AddScoped<MessageService>();
         services.AddScoped<CodeVerifierStorageService>();

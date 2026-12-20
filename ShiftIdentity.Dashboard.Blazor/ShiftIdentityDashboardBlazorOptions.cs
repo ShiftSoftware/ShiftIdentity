@@ -44,6 +44,15 @@ public class ShiftIdentityDashboardBlazorOptions
     public bool EnablePreviewPages { get; set; }
 
     /// <summary>
+    /// Signs in on Login JS's auth pages instead of the Blazor pages: the login, the code page for apps, device
+    /// sign-in, and the reset and verification pages. The host serves the page at those addresses: an ASP.NET host calls
+    /// <c>MapShiftIdentityAuthPages()</c>, and Azure Static Web Apps rewrite them to
+    /// <c>_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html</c>. Where the host serves the app instead,
+    /// the Blazor page shows. Sessions carry over both ways: both keep the session in the same place.
+    /// </summary>
+    public bool UseLoginJsAuthPages { get; set; }
+
+    /// <summary>
     /// Link to a help guide for signing in, for example a PDF. The login page shows it only after a sign-in attempt
     /// fails, inside the error message. Use an absolute URL, or a path to a file the host serves from its
     /// <c>wwwroot</c> (for example <c>guides/sign-in.pdf</c>, resolved against the app's base address). When it is

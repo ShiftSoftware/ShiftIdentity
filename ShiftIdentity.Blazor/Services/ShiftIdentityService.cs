@@ -17,6 +17,7 @@ public class ShiftIdentityService
     private readonly IdentitySession tokenStore;
     private readonly ShiftIdentityHttpClient http;
     private readonly CodeVerifierStorageService codeVerifierStorage;
+    private readonly LoginJsSession? loginJs;
 
     public ShiftIdentityService(ShiftIdentityBlazorOptions options,
         NavigationManager navManager,
@@ -24,7 +25,19 @@ public class ShiftIdentityService
         IdentitySession tokenStore,
         ShiftIdentityHttpClient http,
         CodeVerifierStorageService codeVerifierStorage)
+        : this(options, navManager, codeVerifierService, tokenStore, http, codeVerifierStorage, null)
     {
+    }
+
+    internal ShiftIdentityService(ShiftIdentityBlazorOptions options,
+        NavigationManager navManager,
+        CodeVerifierService codeVerifierService,
+        IdentitySession tokenStore,
+        ShiftIdentityHttpClient http,
+        CodeVerifierStorageService codeVerifierStorage,
+        LoginJsSession? loginJs)
+    {
+        this.loginJs = options.UseLoginJs ? loginJs : null;
         this.options = options;
         this.navManager = navManager;
         this.codeVerifierService = codeVerifierService;
@@ -35,6 +48,12 @@ public class ShiftIdentityService
 
     public async Task LoginAsync(string returnUrl="")
     {
+        if (loginJs is not null)
+        {
+            await loginJs.SignInWithPageAsync(returnUrl);
+            return;
+        }
+
         var codeChallenge = await codeVerifierService.GenerateCodeChallengeAsync();
 
         var queryStrings = new Dictionary<string, object?>
@@ -57,6 +76,13 @@ public class ShiftIdentityService
 
     internal async Task GetTokenAsync(Guid authCode, string? returnUrl)
     {
+        if (loginJs is not null)
+        {
+            var signedIn = await loginJs.HandleRedirectAsync();
+            navManager.NavigateTo(signedIn ?? "/", signedIn is not null);
+            return;
+        }
+
         var codeVerifier = await codeVerifierService.LoadCodeVerifierAsync();
 
         var session = await ExchangeAsync(authCode, codeVerifier);

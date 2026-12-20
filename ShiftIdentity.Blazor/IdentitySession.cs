@@ -9,6 +9,7 @@ public sealed class IdentitySession
 {
     private readonly IIdentityTokenStorage storage;
     private readonly IdentityRenewalTransport transport;
+    private readonly LoginJsSession? loginJs;
     private readonly SemaphoreSlim state = new(1, 1);
     private long generation;
     private Renewal? renewal;
@@ -18,10 +19,12 @@ public sealed class IdentitySession
     private bool known;
     internal event Action? Changed;
 
-    internal IdentitySession(IIdentityTokenStorage storage, IdentityRenewalTransport transport)
+    internal IdentitySession(IIdentityTokenStorage storage, IdentityRenewalTransport transport, LoginJsSession? loginJs = null)
     {
         this.storage = storage;
         this.transport = transport;
+        this.loginJs = loginJs;
+        if (loginJs is not null) loginJs.Changed += Notify;
     }
 
     /// <summary>Reads the current access token synchronously for authentication state. Use GetTokenAsync for requests.</summary>
@@ -37,7 +40,7 @@ public sealed class IdentitySession
     // even when its access token has run out, and the app is not told that the user signed out: a later read renews it.
     internal async Task<SessionRead> ReadAsync()
     {
-        var read = await ReadOrRenewAsync(false);
+        var read = loginJs is null ? await ReadOrRenewAsync(false) : await ReadThroughLoginJsAsync(false);
 
         if (read.Token is not null)
         {
@@ -105,6 +108,16 @@ public sealed class IdentitySession
     /// </summary>
     public async Task LogOutAsync()
     {
+        if (loginJs is not null)
+        {
+            await state.WaitAsync();
+            try { generation++; known = false; }
+            finally { state.Release(); }
+            await loginJs.SignOutAsync();
+            Notify();
+            return;
+        }
+
         string? refreshToken;
         await state.WaitAsync();
         try
@@ -137,7 +150,25 @@ public sealed class IdentitySession
     }
 
     /// <summary>Renews through the same single-flight and storage-generation checks as refresh on read.</summary>
-    internal async Task<bool> RenewAsync() => (await ReadOrRenewAsync(true)).Renewed;
+    internal async Task<bool> RenewAsync() => loginJs is null
+        ? (await ReadOrRenewAsync(true)).Renewed
+        : (await ReadThroughLoginJsAsync(true)).Renewed;
+
+    // Login JS renews the session, one tab at a time, and saves it where storage reads it.
+    private async Task<SessionRead> ReadThroughLoginJsAsync(bool renew)
+    {
+        var before = await storage.ReadAsync();
+        if (before is null) return new(null, false);
+        // Restricted legacy journeys cannot renew and must keep their temporary credential.
+        if (before.Flow != AuthPurpose.None) return new(before, false);
+
+        var read = await loginJs!.GetTokenAsync(renew);
+        if (read == LoginJsSession.TokenRead.Unavailable) return new(null, false, Unavailable: true);
+        if (read == LoginJsSession.TokenRead.SignInRequired) return new(null, false);
+
+        var token = await storage.ReadAsync();
+        return string.IsNullOrWhiteSpace(token?.Token) ? new(null, false) : new(token, renew);
+    }
 
     private async Task<SessionRead> ReadOrRenewAsync(bool force)
     {

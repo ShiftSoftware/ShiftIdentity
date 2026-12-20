@@ -42,6 +42,31 @@
 		<Content Include="..\clients\javascript\src\*.js" Link="wwwroot\clients\%(Filename)%(Extension)" ContentRoot="$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', 'clients', 'javascript', 'src'))" />
 	</ItemGroup>
 
+	<!-- Login JS (clients/login-js), shipped as static web assets under _content/ShiftSoftware.ShiftIdentity.Blazor/login-js/
+	     with its dist, fonts and images folders side by side, as the auth pages find their fonts and logo next to dist.
+	     dist is built here from the TypeScript sources, so building this project needs Node.js. -->
+	<PropertyGroup>
+		<LoginJsFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', 'clients', 'login-js'))</LoginJsFolder>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<LoginJsSource Include="$(LoginJsFolder)src\**\*.ts;$(LoginJsFolder)package.json;$(LoginJsFolder)tsconfig.json" />
+	</ItemGroup>
+
+	<Target Name="BuildLoginJs" BeforeTargets="AssignTargetPaths;ResolveStaticWebAssetsConfiguration" Inputs="@(LoginJsSource)" Outputs="$(LoginJsFolder)dist\index.js">
+		<Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(LoginJsFolder)" Condition="!Exists('$(LoginJsFolder)node_modules\typescript')" />
+		<Exec Command="npm run build" WorkingDirectory="$(LoginJsFolder)" />
+	</Target>
+
+	<Target Name="IncludeLoginJs" AfterTargets="BuildLoginJs" BeforeTargets="AssignTargetPaths;ResolveStaticWebAssetsConfiguration">
+		<ItemGroup>
+			<_LoginJsFile Include="$(LoginJsFolder)dist\**\*.js" Folder="dist" />
+			<_LoginJsFile Include="$(LoginJsFolder)fonts\**\*.woff2" Folder="fonts" />
+			<_LoginJsFile Include="$(LoginJsFolder)images\*.png" Folder="images" />
+			<Content Include="@(_LoginJsFile)" Link="wwwroot\login-js\%(_LoginJsFile.Folder)\%(_LoginJsFile.RecursiveDir)%(_LoginJsFile.Filename)%(_LoginJsFile.Extension)" ContentRoot="$(LoginJsFolder)" />
+		</ItemGroup>
+	</Target>
+
 	<ItemGroup>
 		<ProjectReference Include="..\ShiftIdentity.Core\ShiftIdentity.Core.csproj" />
 		<InternalsVisibleTo Include="ShiftSoftware.ShiftIdentity.Dashboard.Blazor" />

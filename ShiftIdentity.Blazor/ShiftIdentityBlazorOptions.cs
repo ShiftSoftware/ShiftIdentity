@@ -19,6 +19,13 @@ public class ShiftIdentityBlazorOptions
     /// </summary>
     public string? CookieDomain { get; set; }
 
+    /// <summary>
+    /// Hands the session to Login JS, which ships with this package: the sign-in through Identity's page, the code
+    /// exchange, renewal and sign-out. The session stays where it is saved today, so users who are signed in stay signed
+    /// in. <see cref="IdentitySession"/> and the authentication state work as before.
+    /// </summary>
+    public bool UseLoginJs { get; set; }
+
     public ShiftIdentityBlazorOptions(string appId, string baseUrl, string frontEndBaseUrl, bool noNeedAuthCode)
     {
         AppId = appId;

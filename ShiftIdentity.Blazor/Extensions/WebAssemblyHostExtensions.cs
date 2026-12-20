@@ -19,6 +19,16 @@ public static class WebAssemblyHostExtensions
     /// </exception>
     public static async Task<WebAssemblyHost> RefreshTokenAsync(this WebAssemblyHost host, int everySeconds)
     {
+        if (host.Services.GetRequiredService<ShiftIdentityBlazorOptions>().UseLoginJs)
+        {
+            // Login JS renews before the token runs out and on this interval, while the tab is visible.
+            var loginJs = host.Services.GetRequiredService<LoginJsSession>();
+            loginJs.RenewEvery(Math.Max(10, everySeconds));
+            await loginJs.StartAsync();
+            await host.Services.GetRequiredService<IdentitySession>().RenewAsync();
+            return host;
+        }
+
         await RefreshAsync(host.Services, true);
 
         var timer = new System.Timers.Timer(TimeSpan.FromSeconds(everySeconds));
