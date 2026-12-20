@@ -21,10 +21,9 @@ export { TokenError, tokenDtoStore };
 
 export const version = '0.3.0';
 
-// The session that ShiftIdentity's Blazor apps on this address keep: their signed-in users stay signed in here.
 function sharedStore(storage: KeyValueStorage, options: Options, earlierKey: string): SessionStore {
   const store = tokenDtoStore({ storage, cookieDomain: options.cookieDomain, now: options.now });
-  // Until 0.3.0 the session was kept under this key.
+  // The key up to 0.3.0.
   const earlier = createSessionStore(storage, earlierKey);
   const session = earlier.read();
   if (session && !(options.cookieDomain && store.read())) store.write(session);
@@ -84,7 +83,6 @@ export function create(options: Options): LoginClient {
     lastFailure: { kind: 'temporarilyUnavailable', cause: 'network' },
     generation: 0,
     startSession(session) {
-      // Something else on the page, such as Blazor, may have ended the last session: say so before the new one starts.
       if (!store.read()) context.adopt(null);
       store.write(session);
       context.adopt(session);

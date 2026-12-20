@@ -6,7 +6,6 @@ import { IDENTITY, OLD_REFRESH, client, jwt, memoryStorage, refused, session, to
 const REFRESH = '/api/identity/v2/refresh';
 const entity = (dto) => ({ status: 200, body: { Entity: dto, Message: null } });
 
-// What a Blazor app on ShiftIdentity.Blazor leaves in this browser.
 function blazorUser(dto = tokenDto()) {
   const storage = memoryStorage();
   storage.setItem('token', JSON.stringify(dto));

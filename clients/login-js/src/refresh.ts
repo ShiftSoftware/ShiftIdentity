@@ -69,8 +69,7 @@ async function refresh(context: Context, started: Session): Promise<TokenResult>
     : temporarilyUnavailable(context.backoffInitialMs, { kind: 'temporarilyUnavailable', cause: 'server' });
 }
 
-// An older Identity server renews an app's session only at its old address, and a session from before v2 renews only
-// there on every server. So a session ends only when both addresses refuse it.
+// Servers before 2026.12.8.1, and sessions from before v2, renew only at the old address.
 async function send(context: Context, refreshToken: string): Promise<Response> {
   const generation = context.generation;
   const response = await sendV2(context, refreshToken);

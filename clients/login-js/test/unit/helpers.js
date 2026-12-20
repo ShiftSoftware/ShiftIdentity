@@ -36,7 +36,6 @@ export function fakeIdentity(routes) {
     const path = url.slice(IDENTITY.length);
     const request = { path, method: init.method, headers: init.headers, body: init.body === undefined ? undefined : JSON.parse(init.body) };
     calls.push(request);
-    // The older renewal address refuses unless a test gives it an answer.
     const queue = routes[path] ?? (path === OLD_REFRESH ? [{ status: 400, body: { Entity: null } }] : undefined);
     if (!queue || queue.length === 0) throw new Error('No answer queued for ' + path);
     let answer = queue.length > 1 ? queue.shift() : queue[0];

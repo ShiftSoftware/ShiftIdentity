@@ -36,7 +36,6 @@ export async function loadConfig(url: string): Promise<PageConfig> {
   return (await loadJson(url)) ?? {};
 }
 
-// White text on this color would have less than 3:1 contrast.
 export function isLightColor(color: string): boolean {
   const digits = /^#([0-9a-f]{3,8})$/i.exec(color.trim())?.[1];
   if (!digits) return false;

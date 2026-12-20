@@ -14,8 +14,7 @@ export interface TokenDtoStoreOptions {
   now?: () => number;
 }
 
-// No v2 access token of its own: another app on the cookie's domain signed in, or the session is from before v2. The
-// refresh token is enough to renew from.
+// No access token yet, only a refresh token to renew from.
 function renewOnly(refreshToken: string): Session {
   return { accessToken: '', accessExpiresAt: 0, refreshToken, refreshExpiresAt: null, userData: null };
 }
