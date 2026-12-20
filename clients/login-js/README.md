@@ -71,9 +71,23 @@ restyle it with CSS or use its own markup. The script finds the page's parts by 
 It reads the host's `identity-auth.json` (the branding below, fonts and languages) and takes the Identity API from the
 host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin.
 
-Branding, in that file or in an app's `config`: `organization` (the name beside the logo), `logo`, `icon` (the browser
-tab's icon), `title` (the tab's title), `primaryColor` and `footnote`. Without `organization`, `title` is shown beside
-the logo, as before.
+Without any configuration the default pages carry Shift Software's logo, name and yellow, and offer only the username
+and password. A host brands them, in that file or in an app's `config`, with its own logo and colour:
+
+```json
+{
+  "logo": "/img/logo.svg",
+  "primaryColor": "#0f766e",
+  "providers": { "microsoft": true }
+}
+```
+
+- `logo` and `primaryColor` replace Shift's. Text on the colour turns dark by itself when the colour is light.
+- `organization` is the name beside the logo; without it, `title` is shown there. With a `logo` of your own and neither
+  of them, no name is shown.
+- `providers` turns on the Microsoft and Google buttons. Each is off until it is `true` here, and shows only when the
+  Identity server offers it too.
+- `icon` is the browser tab's icon, `title` the tab's title, and `footnote` a line under the card.
 
 An app (React, Blazor or any other) mounts the same pages into an element of its own by passing its client:
 

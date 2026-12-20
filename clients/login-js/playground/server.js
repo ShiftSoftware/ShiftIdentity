@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const port = Number(process.env.PORT ?? 5300);
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.woff2': 'font/woff2' };
-const served = /^\/(dist|playground|docs|fonts|test\/fixtures)\//;
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png' };
+const served = /^\/(dist|playground|docs|fonts|images|test\/fixtures)\//;
 const pages = { '/': 'index', '/Auth/Token': 'index', '/signed-in': 'index', '/auth-pages': 'auth-pages', '/pages': 'pages' };
 
 // With an Identity address, the playground passes every path it does not serve to that Identity, so the page and

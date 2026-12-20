@@ -78,6 +78,38 @@ test('language, direction and branding change from the panel', async () => {
   assert.match(await page.locator('link[rel=icon]').getAttribute('href'), /^data:image\/svg/);
 });
 
+test('by default the pages carry Shift\'s brand and offer no providers', async () => {
+  await page.goto(ORIGIN + '/pages');
+  await ready();
+  const look = () => page.evaluate(async () => {
+    const logo = document.querySelector('[data-part=logo]');
+    await logo.decode();
+    const host = document.querySelector('.login-js-auth');
+    const button = getComputedStyle(host.querySelector('form[data-form=signIn] button.primary'));
+    return {
+      logo: logo.src.split('/').at(-1).slice(0, 14),
+      name: host.querySelector('[data-part=brandName]').textContent,
+      button: [button.backgroundColor, button.color],
+      providers: [...host.querySelectorAll('[data-provider]:not([hidden])')].map((item) => item.dataset.provider)
+    };
+  });
+  await page.waitForLoadState('networkidle');
+  assert.deepEqual(await look(), { logo: 'shift.png', name: 'Shift Software', button: ['rgb(248, 203, 78)', 'rgb(33, 33, 33)'], providers: [] });
+
+  if (await page.locator('#panel').isHidden()) await page.click('#open');
+  await Promise.all([page.waitForEvent('load'), page.check('#look [name=google]')]);
+  await ready();
+  await page.waitForSelector('[data-provider=google]:not([hidden])');
+  assert.deepEqual((await look()).providers, ['google']);
+
+  const logo = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>";
+  await page.goto(ORIGIN + '/pages?' + new URLSearchParams({ brand: 'own', logo, primaryColor: '#c62828' }));
+  await ready();
+  const own = await look();
+  assert.notEqual(own.logo, 'shift.png');
+  assert.deepEqual([own.name, own.button], ['', ['rgb(198, 40, 40)', 'rgb(255, 255, 255)']]);
+});
+
 test('in an app the tab icon changes while the pages show, and the app gets its own back', async () => {
   await page.goto(ORIGIN + '/');
   const seen = await page.evaluate(async () => {

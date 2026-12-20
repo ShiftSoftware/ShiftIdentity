@@ -14,6 +14,7 @@
     <None Include="$(MSBuildThisFileDirectory)docs\**\*" />
     <None Include="$(MSBuildThisFileDirectory)examples\**\*" Exclude="$(MSBuildThisFileDirectory)examples\**\node_modules\**;$(MSBuildThisFileDirectory)examples\**\.expo\**" />
     <None Include="$(MSBuildThisFileDirectory)fonts\**\*" />
+    <None Include="$(MSBuildThisFileDirectory)images\**\*" />
     <None Include="$(MSBuildThisFileDirectory)playground\**\*" />
     <None Include="$(MSBuildThisFileDirectory)src\**\*" />
     <None Include="$(MSBuildThisFileDirectory)test\**\*" />

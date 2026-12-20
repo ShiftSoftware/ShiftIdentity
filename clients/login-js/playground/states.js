@@ -141,12 +141,12 @@ const refusedPasswords = [
 export const GROUPS = [
   ['Sign in', [
     state('sign-in', 'Sign in', 'signIn', LOGIN),
-    state('sign-in-no-providers', 'Without Microsoft and Google', 'signIn', LOGIN, { providers: [answer('providers', (body) => Object.assign(body, { microsoft: false, google: false }))] }),
+    state('sign-in-providers', 'With Microsoft and Google', 'signIn', LOGIN, {}, [], { offers: true }),
     state('sign-in-missing', 'Empty fields', 'signIn', LOGIN, {}, [at('signIn'), send('signIn', {})]),
     state('sign-in-busy', 'Signing in (loading)', 'signIn', LOGIN, { login: [HANG] }, signIn),
     state('sign-in-wrong', 'Wrong username or password', 'signIn', LOGIN, { login: [refuse('invalidProof'), session] }, [...signIn, settled('signIn')]),
     state('sign-in-locked', 'Too many tries', 'signIn', LOGIN, { login: [refuse('attemptsExhausted')] }, [...signIn, settled('signIn')]),
-    state('sign-in-microsoft-only', 'Account uses Microsoft only', 'signIn', LOGIN, { login: [refuse('passwordSignInDisabled')] }, [...signIn, settled('signIn')]),
+    state('sign-in-microsoft-only', 'Account uses Microsoft only', 'signIn', LOGIN, { login: [refuse('passwordSignInDisabled')] }, [...signIn, settled('signIn')], { offers: true }),
     state('sign-in-unavailable', 'Identity unavailable', 'signIn', LOGIN, { login: [answer('refusedUnavailable'), session] }, [...signIn, settled('signIn')]),
     state('sign-in-offline', 'No connection', 'signIn', LOGIN, { login: [OFFLINE, session] }, [...signIn, settled('signIn')]),
     state('sign-in-refused', 'Any other refusal', 'signIn', LOGIN, { login: [refuse('staleOperation'), session] }, [...signIn, settled('signIn')]),
@@ -156,11 +156,11 @@ export const GROUPS = [
     state('more-steps', 'A step this page cannot take', 'result', LOGIN, { login: [step(6, 1)] }, signIn)
   ]],
   ['Microsoft and Google', [
-    state('provider-return', 'Coming back (loading)', 'working', { ...LOGIN, hash: '#microsoft=demo' }, { 'providers/microsoft/complete': [HANG] }, [], { provider: 'microsoft' }),
-    state('provider-no-account', 'No account for this email', 'signIn', { ...LOGIN, hash: '#google-error=providerAccountNotFound' }),
-    state('provider-unverified', 'Email not confirmed', 'signIn', { ...LOGIN, hash: '#microsoft-error=providerEmailUnverified' }),
-    state('provider-not-allowed', 'Wrong kind of account', 'signIn', { ...LOGIN, hash: '#microsoft-error=providerNotAllowedForAccount' }),
-    state('provider-failed', 'Cancelled or failed', 'signIn', { ...LOGIN, hash: '#microsoft-error=invalidGrant' })
+    state('provider-return', 'Coming back (loading)', 'working', { ...LOGIN, hash: '#microsoft=demo' }, { 'providers/microsoft/complete': [HANG] }, [], { provider: 'microsoft', offers: true }),
+    state('provider-no-account', 'No account for this email', 'signIn', { ...LOGIN, hash: '#google-error=providerAccountNotFound' }, {}, [], { offers: true }),
+    state('provider-unverified', 'Email not confirmed', 'signIn', { ...LOGIN, hash: '#microsoft-error=providerEmailUnverified' }, {}, [], { offers: true }),
+    state('provider-not-allowed', 'Wrong kind of account', 'signIn', { ...LOGIN, hash: '#microsoft-error=providerNotAllowedForAccount' }, {}, [], { offers: true }),
+    state('provider-failed', 'Cancelled or failed', 'signIn', { ...LOGIN, hash: '#microsoft-error=invalidGrant' }, {}, [], { offers: true })
   ]],
   ['Authenticator code (MFA)', [
     state('mfa', 'Enter the code', 'mfa', LOGIN, { login: [mfa] }, signIn),

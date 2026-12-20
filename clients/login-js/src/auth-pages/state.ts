@@ -16,6 +16,7 @@ export interface PageConfig {
   icon?: string;
   primaryColor?: string;
   footnote?: string;
+  providers?: { microsoft?: boolean; google?: boolean };
   helpGuideUrl?: string;
   api?: string;
   cookieDomain?: string | boolean;

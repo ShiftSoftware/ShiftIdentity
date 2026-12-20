@@ -1,6 +1,8 @@
 export const AUTH_PAGES_CSS = `
 .login-js-auth {
-  --primary: #eb0a1e;
+  --primary: #f8cb4e;
+  --on-primary: #fff;
+  --primary-ink: var(--primary);
   --text: #212121;
   --text-2: color-mix(in srgb, var(--text) 68%, #fff);
   --surface: #ffffff;
@@ -26,6 +28,8 @@ export const AUTH_PAGES_CSS = `
   color-scheme: light;
 }
 
+.login-js-auth.light-primary { --on-primary: #212121; --primary-ink: color-mix(in srgb, var(--primary) 50%, #000); }
+
 @media (prefers-color-scheme: dark) {
   .login-js-auth {
     --text: #f2f2f2;
@@ -40,6 +44,8 @@ export const AUTH_PAGES_CSS = `
     --success: #7dd99a;
     color-scheme: dark;
   }
+
+  .login-js-auth.light-primary { --primary-ink: var(--primary); }
 }
 
 .login-js-auth, .login-js-auth *, .login-js-auth *::before, .login-js-auth *::after { box-sizing: border-box; }
@@ -104,7 +110,8 @@ export const AUTH_PAGES_CSS = `
   gap: .375rem;
 }
 
-.login-js-auth .brand-logo { height: 1.75rem; max-width: 12rem; object-fit: contain; }
+.login-js-auth .brand-logo { height: 3rem; max-width: 12rem; object-fit: contain; }
+.login-js-auth .brand-logo.shift { border-radius: .625rem; }
 .login-js-auth .brand-name { font-size: .8125rem; font-weight: 500; letter-spacing: .01em; color: var(--text-2); }
 
 .login-js-auth .icon-button {
@@ -193,7 +200,7 @@ export const AUTH_PAGES_CSS = `
 }
 
 .login-js-auth .menu button:hover, .login-js-auth .menu button:focus-visible { background: color-mix(in srgb, var(--text) 7%, transparent); outline: none; }
-.login-js-auth .menu button[aria-selected="true"]::after { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: var(--primary); }
+.login-js-auth .menu button[aria-selected="true"]::after { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: var(--primary-ink); }
 
 .login-js-auth .viewport {
   position: relative;
@@ -259,7 +266,7 @@ export const AUTH_PAGES_CSS = `
 }
 
 .login-js-auth .field input:hover { border-color: color-mix(in srgb, var(--text) 22%, transparent); }
-.login-js-auth .field input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 14%, transparent); background: var(--surface); }
+.login-js-auth .field input:focus { border-color: var(--primary-ink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 14%, transparent); background: var(--surface); }
 .login-js-auth .field input[aria-invalid="true"] { border-color: var(--danger); }
 .login-js-auth .field input[aria-invalid="true"]:focus { box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 16%, transparent); }
 
@@ -331,7 +338,7 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth button.primary {
   border: 0;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--primary) 35%, transparent);
 }
 
@@ -372,7 +379,7 @@ export const AUTH_PAGES_CSS = `
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--primary);
+  color: var(--primary-ink);
   font: 500 .875rem/1.4 var(--font);
   cursor: pointer;
   transition: background-color var(--tap) var(--ease);
@@ -380,7 +387,7 @@ export const AUTH_PAGES_CSS = `
 
 .login-js-auth button.link:hover { background: color-mix(in srgb, var(--primary) 8%, transparent); }
 
-.login-js-auth :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.login-js-auth :focus-visible { outline: 2px solid var(--primary-ink); outline-offset: 2px; }
 .login-js-auth [tabindex="-1"]:focus-visible { outline: none; }
 
 .login-js-auth .divider { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .75rem; color: var(--text-2); font-size: .8125rem; padding-block: .25rem .75rem; }
@@ -445,8 +452,8 @@ export const AUTH_PAGES_CSS = `
 
 .login-js-auth .choice:hover { background: color-mix(in srgb, var(--text) 4%, var(--surface)); border-color: color-mix(in srgb, var(--primary) 30%, transparent); }
 .login-js-auth .choice:active { scale: .985; }
-.login-js-auth .choice-icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .5rem; background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); transition: background-color var(--tap) var(--ease), color var(--tap) var(--ease); }
-.login-js-auth .choice:hover .choice-icon { background: var(--primary); color: #fff; }
+.login-js-auth .choice-icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .5rem; background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary-ink); transition: background-color var(--tap) var(--ease), color var(--tap) var(--ease); }
+.login-js-auth .choice:hover .choice-icon { background: var(--primary); color: var(--on-primary); }
 .login-js-auth .choice-icon svg { width: 1.375rem; height: 1.375rem; fill: currentColor; }
 .login-js-auth .choice-text { display: grid; gap: .125rem; }
 .login-js-auth .choice-text strong { font-weight: 500; font-size: .9375rem; }
@@ -460,7 +467,7 @@ export const AUTH_PAGES_CSS = `
   height: 3.5rem;
   border-radius: .75rem;
   background: color-mix(in srgb, var(--primary) 10%, transparent);
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 
 .login-js-auth .hero-icon svg { width: 1.75rem; height: 1.75rem; fill: currentColor; }
@@ -503,7 +510,7 @@ export const AUTH_PAGES_CSS = `
   height: 3.25rem;
   border-radius: .75rem;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   font-weight: 700;
   font-size: 1.25rem;
   box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 30%, transparent);
@@ -531,7 +538,7 @@ export const AUTH_PAGES_CSS = `
   height: 2.75rem;
   border-radius: 50%;
   border: 3px solid color-mix(in srgb, var(--primary) 18%, transparent);
-  border-top-color: var(--primary);
+  border-top-color: var(--primary-ink);
   animation: login-js-spin .8s linear infinite;
 }
 

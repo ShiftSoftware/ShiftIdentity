@@ -501,22 +501,24 @@ const token = await auth.getToken();   <span class="c">// signs in by itself whe
 
       <section id="auth-pages">
         <h3>Auth pages in your app</h3>
-        <p class="prose">Login JS can draw the sign-in itself, with every step, in an element of your page.</p>
+        <p class="prose">Login JS can draw the sign-in itself, with every step, in an element of your page. Without a
+          <code>config</code> the pages carry Shift Software's logo and yellow, and offer only the username and password.</p>
 <pre><code>import { mountAuthPages } from '@shift-software/login-js/auth-pages';
 
 const unmount = await mountAuthPages({
   root: document.getElementById('sign-in'),
   client: auth,
-  config: { organization: 'Contoso', logo: '/logo.svg', icon: '/favicon.svg', primaryColor: '#0f766e' },
+  config: { organization: 'Contoso', logo: '/logo.svg', icon: '/favicon.svg', primaryColor: '#0f766e', providers: { microsoft: true } },
   returnUrl: '/orders',
   onSignedIn: (returnUrl) =&gt; { unmount(); router.navigate(returnUrl); }
 });</code></pre>
         <table>
           <tr><th>config</th><th>Meaning</th></tr>
-          <tr><td><code>organization</code></td><td>The name beside the logo. Without it, <code>title</code> is shown there.</td></tr>
+          <tr><td><code>organization</code></td><td>The name beside the logo. Without it, <code>title</code> is shown there, and with only a <code>logo</code> no name is shown.</td></tr>
           <tr><td><code>logo</code>, <code>icon</code></td><td>Addresses of the logo and of the browser tab's icon. Your app's own icon comes back on <code>unmount()</code>.</td></tr>
           <tr><td><code>title</code></td><td>The browser tab's title. Only when Identity shows the pages; in an app your title stays.</td></tr>
-          <tr><td><code>primaryColor</code>, <code>footnote</code></td><td>The main colour as <code>#rrggbb</code>, and a line under the card.</td></tr>
+          <tr><td><code>primaryColor</code>, <code>footnote</code></td><td>The main colour as <code>#rrggbb</code>, and a line under the card. Text on a light colour turns dark by itself.</td></tr>
+          <tr><td><code>providers</code></td><td><code>{ microsoft, google }</code>. Each button is off until it is <code>true</code>, and shows only when the server offers it too.</td></tr>
           <tr><td><code>languages</code>, <code>fonts</code>, <code>helpGuideUrl</code></td><td>The languages to offer (<code>'en-US'</code>, <code>'ar-IQ'</code>, <code>'ku-IQ'</code>, <code>'ru-RU'</code>, or an object with <code>rtl</code>, <code>font</code> and <code>strings</code>), their fonts, and a help link.</td></tr>
         </table>
       </section>

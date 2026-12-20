@@ -1,8 +1,8 @@
 import { mountAuthPages } from '/dist/auth-pages/index.js';
 import { GROUPS, STATES, fakeIdentity, play, storedSession } from '/playground/states.js';
 
-const LOOK = ['lang', 'dir', 'brand', 'organization', 'title', 'logo', 'icon', 'footnote', 'primaryColor'];
-const BRANDING = LOOK.slice(3);
+const BRANDING = ['organization', 'title', 'logo', 'icon', 'footnote', 'primaryColor'];
+const LOOK = ['lang', 'dir', 'microsoft', 'google', 'brand', ...BRANDING];
 const svg = (size) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="${size}" height="${size}"><rect width="32" height="32" rx="9" fill="#0f766e"/><path d="M9 21.5 16 9l7 12.5z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg>`);
 const SAMPLE = {
   organization: 'Northwind',
@@ -83,14 +83,20 @@ function drawBar() {
   showPanel(sessionStorage.getItem('playground-open') === 'true');
 }
 
+const valueOf = (field) => field.type === 'checkbox' && !field.checked ? '' : field.value;
+
 function drawLook() {
   const form = $('look');
-  for (const [name, value] of Object.entries(look)) form.elements[name].value = value;
+  for (const [name, value] of Object.entries(look)) {
+    const field = form.elements[name];
+    if (field.type === 'checkbox') field.checked = true;
+    else field.value = value;
+  }
   $('own').hidden = look.brand !== 'own';
   form.addEventListener('submit', (event) => event.preventDefault());
   form.addEventListener('change', () => {
     const own = form.elements.brand.value === 'own';
-    go(current, Object.fromEntries(LOOK.map((name) => [name, form.elements[name].value]).filter(([name, value]) =>
+    go(current, Object.fromEntries(LOOK.map((name) => [name, valueOf(form.elements[name])]).filter(([name, value]) =>
       value && (own || !BRANDING.includes(name)) && !(name === 'lang' && value === 'en-US'))));
   });
 }
@@ -109,6 +115,7 @@ globalThis.navigation?.addEventListener('navigate', (event) => {
 
 const config = {
   languages: ['en-US', 'ar-IQ', 'ku-IQ', 'ru-RU'].map((culture) => look.dir ? { culture, rtl: look.dir === 'rtl' } : culture),
+  providers: { microsoft: !!(current.offers || look.microsoft), google: !!(current.offers || look.google) },
   ...(look.brand === 'sample' ? SAMPLE : look.brand === 'own' ? Object.fromEntries(BRANDING.map((name) => [name, look[name]])) : {})
 };
 

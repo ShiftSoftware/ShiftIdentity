@@ -52,4 +52,6 @@ body { margin: 0; }
 #look .pair, #look fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 #look fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 #look input[type="color"] { padding: 3px; }
+#look .toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); }
+#look .toggle input { width: 16px; min-height: 16px; margin: 0; accent-color: #f8cb4e; }
 #toast { max-width: 22rem; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--base); overflow-wrap: anywhere; }
