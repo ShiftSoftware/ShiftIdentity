@@ -4,7 +4,7 @@ namespace ShiftSoftware.ShiftIdentity.Blazor.Services;
 
 // Login JS keeps the session in the same places as the Blazor client (the "token" entry, and the shared cookie with a
 // cookie domain), so a session saved before the switch carries on, and IIdentityTokenStorage still reads it.
-internal sealed class LoginJsSession(IJSRuntime js, ShiftIdentityBlazorOptions options) : IAsyncDisposable
+internal sealed class LoginJsSession(IJSRuntime js, ShiftIdentityBlazorOptions options) : IAsyncDisposable, IDisposable
 {
     private const string Module = "./_content/ShiftSoftware.ShiftIdentity.Blazor/login-js-blazor.js";
 
@@ -59,6 +59,9 @@ internal sealed class LoginJsSession(IJSRuntime js, ShiftIdentityBlazorOptions o
         await loaded.InvokeVoidAsync("subscribe", GetHashCode(), listener);
         return loaded;
     }
+
+    // A container disposed synchronously cannot reach the browser: it only lets go of the listener.
+    public void Dispose() => listener?.Dispose();
 
     public async ValueTask DisposeAsync()
     {

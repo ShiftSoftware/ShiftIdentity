@@ -35,7 +35,8 @@ public static class IServiceCollectionExtensions
         services.TryAddScoped(sp => new ShiftIdentityService(sp.GetRequiredService<ShiftIdentityBlazorOptions>(),
             sp.GetRequiredService<NavigationManager>(), sp.GetRequiredService<CodeVerifierService>(),
             sp.GetRequiredService<IdentitySession>(), sp.GetRequiredService<ShiftIdentityHttpClient>(),
-            sp.GetRequiredService<CodeVerifierStorageService>(), sp.GetRequiredService<LoginJsSession>()));
+            sp.GetRequiredService<CodeVerifierStorageService>(),
+            options.UseLoginJs ? sp.GetRequiredService<LoginJsSession>() : null));
         services.TryAddScoped<IShiftIdentityProvider, ShiftIdentityProvider>();
 
         // The client for the code exchange and the session renewal, at the identity API root. It has no bearer
