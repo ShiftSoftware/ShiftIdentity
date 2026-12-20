@@ -7,7 +7,7 @@ const APP_CODE = '/api/identity/v2/app-code';
 
 function signedIn() {
   const storage = memoryStorage();
-  storage.setItem('loginjs.session', JSON.stringify({ accessToken: tokenDto().Token, accessExpiresAt: 9e15, refreshToken: 'r', refreshExpiresAt: null, userData: null }));
+  storage.setItem('token', JSON.stringify(tokenDto()));
   return storage;
 }
 const view = (State, extra = {}) => ({ status: 200, body: { kind: 'deviceAuthorization', UserCode: 'BCDF-GHJK', ClientDisplayName: 'Lobby TV', AccountName: null, State, ExpiresAt: '2999-01-01T00:00:00Z', ...extra } });
@@ -54,7 +54,7 @@ test('createAppCode without a session asks for sign-in; a session that can no lo
     const storage = signedIn();
     const { auth } = client({ [APP_CODE]: [answer] }, { storage });
     assert.deepEqual(await auth.createAppCode({ appId: 'a', codeChallenge: 'c' }), expected);
-    assert.equal(storage.getItem('loginjs.session'), null);
+    assert.equal(storage.getItem('token'), null);
   }
 });
 
@@ -67,6 +67,6 @@ test('createAppCode refused for another reason keeps the session', async () => {
     const storage = signedIn();
     const { auth } = client({ [APP_CODE]: [answer] }, { storage });
     assert.deepEqual(await auth.createAppCode({ appId: 'a', codeChallenge: 'c' }), expected);
-    assert.notEqual(storage.getItem('loginjs.session'), null);
+    assert.notEqual(storage.getItem('token'), null);
   }
 });

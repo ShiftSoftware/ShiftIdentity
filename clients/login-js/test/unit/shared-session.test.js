@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { create, tokenDtoStore } from '../../src/index.ts';
+import { create } from '../../src/index.ts';
 import { IDENTITY, jwt, memoryStorage } from './helpers.js';
 import { rotatingIdentity } from './rotating-identity.js';
 
@@ -33,7 +33,7 @@ function browser(t) {
   const loginJsApp = () => {
     const storage = memoryStorage();
     const auth = create({ identityUrl: IDENTITY, fetch: identity.fetch, refresh: { beforeExpiry: false },
-      sessionStore: tokenDtoStore({ storage, cookieDomain: DOMAIN }), storage });
+      cookieDomain: DOMAIN, storage });
     clients.push(auth);
     return { auth, storage };
   };

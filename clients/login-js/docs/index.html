@@ -282,8 +282,7 @@ import LoginJS from '@shift-software/login-js';</code></pre>
       </div>
 <pre><code>const auth = LoginJS.create({
   identityUrl: 'https://identity.example.com',
-  appId: 'my-app',
-  storageKey: 'my-app.session'
+  appId: 'my-app'
 });
 
 auth.onUserChange(user =&gt; render(user));</code></pre>
@@ -488,11 +487,10 @@ if (returned) await auth.handleRedirect(returned);</code></pre>
 
       <section id="flow-shared">
         <h3>Next to Blazor apps</h3>
-        <p class="prose"><code>tokenDtoStore</code> keeps the session where ShiftIdentity's Blazor apps keep theirs. With
-          <code>cookieDomain</code> the refresh token is in the cookie that all apps under that domain share.</p>
-<pre><code>import { create, tokenDtoStore } from '@shift-software/login-js';
-
-const auth = create({ identityUrl, appId, sessionStore: tokenDtoStore({ cookieDomain: 'example.com' }) });
+        <p class="prose">Login JS keeps the session where ShiftIdentity's Blazor apps keep theirs, so a user who is already signed in
+          stays signed in. With <code>cookieDomain</code> the refresh token is in the cookie that all apps under that domain
+          share; set it whenever the Blazor apps set theirs.</p>
+<pre><code>const auth = LoginJS.create({ identityUrl, appId, cookieDomain: 'example.com' });
 const token = await auth.getToken();   <span class="c">// signs in by itself when another app already has</span></code></pre>
         <p>Call <code>getToken()</code> once at start: <code>getUser()</code> is <code>null</code> until this app has its own
           access token. A sign-out in another app is noticed at the next check, and another user's sign-in there
@@ -536,12 +534,13 @@ const unmount = await mountAuthPages({
           <tr><th>Name</th><th>Type</th><th>Meaning</th></tr>
           <tr><td><code>identityUrl</code></td><td>string</td><td>Address of the ShiftIdentity server.</td></tr>
           <tr><td><code>appId</code></td><td>string</td><td>Your app's id in Identity. Needed only for sign-in through the page.</td></tr>
-          <tr><td><code>storageKey</code></td><td>string, default <code>loginjs.session</code></td><td>The key where the session is kept.</td></tr>
+          <tr><td><code>cookieDomain</code></td><td>string</td><td>The domain whose apps share one session. See <a href="#flow-shared">Next to Blazor apps</a>.</td></tr>
+          <tr><td><code>storageKey</code></td><td>string</td><td>Keeps the session under a key of its own, apart from the Blazor apps.</td></tr>
           <tr><td><code>pageUrl</code></td><td>string, default <code>identityUrl</code></td><td>Where Identity's login page is, when it is not on the API's address.</td></tr>
           <tr><td><code>language</code></td><td>string</td><td>The language of the emails Identity sends, for example <code>ar-IQ</code>.</td></tr>
           <tr><td><code>refresh</code></td><td><code>{ beforeExpiry?, everySeconds? }</code></td><td>When to renew without a call. See <a href="#flow-renewal">Automatic renewal</a>.</td></tr>
           <tr><td><code>storage</code></td><td>object, default <code>localStorage</code></td><td><code>getItem</code>, <code>setItem</code> and <code>removeItem</code>; all three may return promises.</td></tr>
-          <tr><td><code>sessionStore</code></td><td>object</td><td>Keeps the session elsewhere, for example <a href="#flow-shared"><code>tokenDtoStore()</code></a>.</td></tr>
+          <tr><td><code>sessionStore</code></td><td>object</td><td>Keeps the session elsewhere: <code>read</code>, <code>write</code> and <code>clear</code>.</td></tr>
           <tr><td><code>crypto</code></td><td>object, default the browser's</td><td><code>getRandomValues</code>, <code>randomUUID</code> and <code>digest</code>. <code>expo-crypto</code> fits as it is.</td></tr>
           <tr><td><code>visibility</code></td><td>object, default the page's</td><td><code>isVisible()</code> and <code>onChange(listener)</code>, for apps without a page.</td></tr>
           <tr><td><code>navigate</code></td><td>function</td><td>Opens an address; may return a promise. Default: the browser goes there.</td></tr>

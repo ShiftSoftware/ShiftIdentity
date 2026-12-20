@@ -21,9 +21,9 @@ test('the right password signs in and stores the session', async () => {
   assert.ok(Array.isArray(result.user.accessTrees));
   assert.deepEqual(seen, [PLAIN]);
 
-  const stored = JSON.parse(storage.getItem('loginjs.session'));
-  assert.ok(stored.accessToken);
-  assert.ok(stored.accessExpiresAt > Date.now());
+  const stored = JSON.parse(storage.getItem('token'));
+  assert.ok(stored.Token);
+  assert.ok(stored.TokenLifeTimeInSeconds > 0);
 });
 
 test('signOut works on a server without the logout address', async () => {
@@ -44,7 +44,7 @@ test('signOut clears the session', async () => {
   await auth.signIn({ username: PLAIN, password: PASSWORD });
   await auth.signOut();
   assert.equal(auth.getUser(), null);
-  assert.equal(storage.getItem('loginjs.session'), null);
+  assert.equal(storage.getItem('token'), null);
   assert.deepEqual(await auth.getToken(), { kind: 'signInRequired', reason: 'noSession' });
 });
 

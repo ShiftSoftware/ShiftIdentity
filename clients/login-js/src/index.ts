@@ -13,7 +13,7 @@ import { handleRedirect, signInWithPage } from './redirect.ts';
 import { getToken } from './refresh.ts';
 import { createSessionStore } from './session-store.ts';
 import { tokenDtoStore } from './token-dto-store.ts';
-import type { AsyncKeyValueStorage, KeyValueStorage, LoginClient, Options } from './types.ts';
+import type { AsyncKeyValueStorage, BlazorRef, KeyValueStorage, LoginClient, Options, SessionStore, User } from './types.ts';
 import { createUserState } from './user.ts';
 
 export type * from './types.ts';
@@ -21,11 +21,26 @@ export { TokenError, tokenDtoStore };
 
 export const version = '0.3.0';
 
+// The session that ShiftIdentity's Blazor apps on this address keep: their signed-in users stay signed in here.
+function sharedStore(storage: KeyValueStorage, options: Options, earlierKey: string): SessionStore {
+  const store = tokenDtoStore({ storage, cookieDomain: options.cookieDomain, now: options.now });
+  // Until 0.3.0 the session was kept under this key.
+  const earlier = createSessionStore(storage, earlierKey);
+  const session = earlier.read();
+  if (session && !(options.cookieDomain && store.read())) store.write(session);
+  earlier.clear();
+  return store;
+}
+
 export function create(options: Options): LoginClient {
-  const { identityUrl, appId, language, storageKey = 'loginjs.session' } = options ?? ({} as Options);
+  const { identityUrl, appId, language, cookieDomain, storageKey = 'loginjs.session' } = options ?? ({} as Options);
   if (typeof identityUrl !== 'string' || !identityUrl) throw new TypeError('LoginJS: create needs identityUrl.');
   if (appId !== undefined && typeof appId !== 'string') throw new TypeError('LoginJS: appId must be a string.');
   if (language !== undefined && typeof language !== 'string') throw new TypeError('LoginJS: language must be a string.');
+
+  if (cookieDomain !== undefined && (options.storageKey !== undefined || options.sessionStore)) {
+    throw new TypeError('LoginJS: cookieDomain shares the session of the Blazor apps; it does not go with storageKey or sessionStore.');
+  }
 
   const everySeconds = options.refresh?.everySeconds;
   if (everySeconds !== undefined && !(everySeconds >= 10)) throw new TypeError('LoginJS: refresh.everySeconds must be at least 10.');
@@ -34,7 +49,9 @@ export function create(options: Options): LoginClient {
   if (!storage) throw new TypeError('LoginJS: no localStorage here; pass a storage object.');
   const saved = options.sessionStore ? null : storage.getItem(storageKey);
   const asyncStore = saved && typeof saved !== 'string' ? createAsyncSessionStore(storage as AsyncKeyValueStorage, storageKey, saved) : null;
-  const store = options.sessionStore ?? asyncStore ?? createSessionStore(storage as KeyValueStorage, storageKey);
+  const store = options.sessionStore ?? asyncStore ?? (options.storageKey === undefined
+    ? sharedStore(storage as KeyValueStorage, options, storageKey)
+    : createSessionStore(storage as KeyValueStorage, storageKey));
   const user = createUserState(store.read());
   let autoRefresh: ReturnType<typeof startAutoRefresh> | null = null;
   let disposed = false;
@@ -67,6 +84,8 @@ export function create(options: Options): LoginClient {
     lastFailure: { kind: 'temporarilyUnavailable', cause: 'network' },
     generation: 0,
     startSession(session) {
+      // Something else on the page, such as Blazor, may have ended the last session: say so before the new one starts.
+      if (!store.read()) context.adopt(null);
       store.write(session);
       context.adopt(session);
     },
@@ -108,7 +127,10 @@ export function create(options: Options): LoginClient {
   return {
     ready,
     getUser: () => user.get(),
-    onUserChange: (listener) => user.subscribe(listener),
+    onUserChange: (listener: ((user: User | null) => void) | BlazorRef, method?: string) =>
+      user.subscribe(typeof listener === 'object' && method
+        ? (value) => { listener.invokeMethodAsync(method, value).catch(() => {}); }
+        : listener as (user: User | null) => void),
     signIn: (credentials) => run(() => signIn(context, credentials)),
     completeMfa: (code) => run(() => completeMfa(context, code)),
     confirmPassword: (password) => run(() => confirmPassword(context, password)),

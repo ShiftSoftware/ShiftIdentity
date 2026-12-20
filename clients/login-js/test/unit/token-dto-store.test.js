@@ -27,8 +27,6 @@ test('the TokenDTO store reads a session Blazor wrote, and ignores restricted on
   assert.equal(sessionStore.read().refreshToken, 'refresh-1');
   storage.setItem('token', JSON.stringify({ ...tokenDto(), Flow: 2 }));
   assert.equal(sessionStore.read(), null);
-  storage.setItem('token', JSON.stringify(tokenDto({ access: jwt({ shift_schema: '1' }) })));
-  assert.equal(sessionStore.read(), null);
   storage.setItem('token', '{nope');
   assert.equal(sessionStore.read(), null);
 });

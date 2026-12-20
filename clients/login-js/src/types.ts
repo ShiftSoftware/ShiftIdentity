@@ -135,6 +135,7 @@ export interface Options {
   identityUrl: string;
   appId?: string;
   storageKey?: string;
+  cookieDomain?: string;
   pageUrl?: string;
   storage?: KeyValueStorage | AsyncKeyValueStorage;
   sessionStore?: SessionStore;
@@ -147,10 +148,15 @@ export interface Options {
   crypto?: CryptoFunctions;
 }
 
+export interface BlazorRef {
+  invokeMethodAsync(method: string, ...args: unknown[]): Promise<unknown>;
+}
+
 export interface LoginClient {
   readonly ready: Promise<void>;
   getUser(): User | null;
   onUserChange(listener: (user: User | null) => void): () => void;
+  onUserChange(blazor: BlazorRef, method: string): () => void;
   signIn(credentials: { username: string; password: string }): Promise<SignInResult>;
   completeMfa(code: string): Promise<SignInResult>;
   confirmPassword(password: string): Promise<SignInResult>;

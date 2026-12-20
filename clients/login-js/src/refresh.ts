@@ -1,6 +1,6 @@
 import type { Context } from './context.ts';
-import type { AuthOutcome, RenewSessionRequest } from './generated/identity.ts';
-import { IdentityV2Routes } from './generated/identity.ts';
+import type { AuthOutcome, RenewSessionRequest, TokenDTO } from './generated/identity.ts';
+import { IdentityAuthRoutes, IdentityV2Routes } from './generated/identity.ts';
 import type { Response } from './http.ts';
 import { isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { withLock } from './lib/lock.ts';
@@ -8,6 +8,7 @@ import { failureName, sessionFromToken, stepName } from './protocol.ts';
 import type { Session, TokenResult, Unavailable } from './types.ts';
 
 const REFRESH = v2(IdentityV2Routes.refresh);
+const OLD_REFRESH = '/' + IdentityAuthRoutes.refresh;
 
 const TRANSIENT = new Set(['unavailable', 'attemptsExhausted']);
 
@@ -68,8 +69,23 @@ async function refresh(context: Context, started: Session): Promise<TokenResult>
     : temporarilyUnavailable(context.backoffInitialMs, { kind: 'temporarilyUnavailable', cause: 'server' });
 }
 
-// A server that rotates refresh tokens gives a lost answer again for only a few seconds, so the second try is at once.
+// An older Identity server renews an app's session only at its old address, and a session from before v2 renews only
+// there on every server. So a session ends only when both addresses refuse it.
 async function send(context: Context, refreshToken: string): Promise<Response> {
+  const generation = context.generation;
+  const response = await sendV2(context, refreshToken);
+  const answer = read(response);
+  const unknownHere = response.status === 404 || (answer.kind === 'refused' && answer.reason === 'invalidGrant');
+  if (!unknownHere || generation !== context.generation) return response;
+
+  const old = await postJson(context, OLD_REFRESH, { refreshToken });
+  if (isUnavailable(old.status)) return old;
+  const session = (old.body as { entity?: TokenDTO } | null)?.entity;
+  return old.status === 200 && session ? { status: 200, body: { kind: 'session', session } } : response;
+}
+
+// A server that rotates refresh tokens gives a lost answer again for only a few seconds, so the second try is at once.
+async function sendV2(context: Context, refreshToken: string): Promise<Response> {
   const body: RenewSessionRequest = { refreshToken };
   const generation = context.generation;
   const response = await postJson(context, REFRESH, body, undefined, { timeoutMs: context.firstRefreshTimeoutMs });

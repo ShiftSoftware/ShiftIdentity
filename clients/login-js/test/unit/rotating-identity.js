@@ -1,4 +1,4 @@
-import { IDENTITY, jwt } from './helpers.js';
+import { IDENTITY, OLD_REFRESH, jwt } from './helpers.js';
 
 const V2 = '/api/identity/v2/';
 
@@ -36,6 +36,7 @@ export function rotatingIdentity(now, { lifetime = 900, logoutRoute = true } = {
   };
   state.renew = renew;
   state.fetch = async (url, init) => {
+    if (url === IDENTITY + OLD_REFRESH) return { status: 400, text: async () => '{}' };
     const path = url.slice((IDENTITY + V2).length);
     const body = JSON.parse(init.body);
     calls.push(path);

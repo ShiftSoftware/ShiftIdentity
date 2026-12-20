@@ -77,6 +77,7 @@ export function fakeIdentity(answers, real = globalThis.fetch.bind(globalThis)) 
   const fetch = async (input, init) => {
     const { pathname } = new URL(typeof input === 'string' ? input : input.url, location.href);
     if (/^\/(appsettings|identity-auth)/.test(pathname)) return new Response('', { status: 404 });
+    if (pathname === '/api/Auth/Refresh') return new Response('{}', { status: 400 });
     if (!pathname.startsWith('/api/identity/v2/')) return real(input, init);
     const path = pathname.slice('/api/identity/v2/'.length);
     const queue = queues[path] ?? queues[path.split('/')[0]];

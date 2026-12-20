@@ -6,13 +6,13 @@ test('a token near expiry is renewed through v2/refresh', async () => {
   const { auth, storage, skip } = liveClient();
   await auth.signIn({ username: PLAIN, password: PASSWORD });
   const first = await auth.getToken();
-  const before = JSON.parse(storage.getItem('loginjs.session'));
+  const before = JSON.parse(storage.getItem('token'));
 
   skip(15 * 60 * 1000);
   const renewed = await auth.getToken();
   assert.equal(renewed.kind, 'tokenAvailable');
   assert.notEqual(renewed.token, first.token);
-  assert.notEqual(JSON.parse(storage.getItem('loginjs.session')).refreshToken, before.refreshToken);
+  assert.notEqual(JSON.parse(storage.getItem('token')).RefreshToken, before.RefreshToken);
   assert.equal(auth.getUser().username, PLAIN);
 });
 
@@ -25,13 +25,12 @@ test('many callers share one refresh', async () => {
 });
 
 test('a refresh token Identity does not know signs the user out', async () => {
-  const { storage } = liveClient();
-  storage.setItem('loginjs.session', JSON.stringify({
-    accessToken: 'a.e30.s', accessExpiresAt: Date.now() - 1000, refreshToken: 'not-a-real-refresh-token', refreshExpiresAt: null, userData: { Username: 'ghost' }
-  }));
+  const { auth, storage } = liveClient();
+  await auth.signIn({ username: PLAIN, password: PASSWORD });
+  storage.setItem('token', JSON.stringify({ ...JSON.parse(storage.getItem('token')), RefreshToken: 'not-a-real-refresh-token' }));
   const fresh = liveClient({ storage }).auth;
-  assert.equal(fresh.getUser().username, 'ghost');
-  assert.deepEqual(await fresh.getToken(), { kind: 'signInRequired', reason: 'invalidGrant' });
+  assert.equal(fresh.getUser().username, PLAIN);
+  assert.deepEqual(await fresh.getToken({ renew: true }), { kind: 'signInRequired', reason: 'invalidGrant' });
   assert.equal(fresh.getUser(), null);
 });
 

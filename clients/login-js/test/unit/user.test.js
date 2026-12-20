@@ -70,9 +70,9 @@ test('storage edited by hand reads as signed out, never as an error', async () =
 
 test('user details edited into the wrong shape give empty values', () => {
   const storage = memoryStorage();
-  storage.setItem('loginjs.session', JSON.stringify({
-    accessToken: 'a.e30.s', accessExpiresAt: 2e12, refreshToken: 'r', refreshExpiresAt: null,
-    userData: { ID: { x: 1 }, Username: 42, FullName: ['x'], Emails: 123, Phones: 'x', CompanyType: 'big' }
+  storage.setItem('token', JSON.stringify({
+    ...tokenDto(),
+    UserData: { ID: { x: 1 }, Username: 42, FullName: ['x'], Emails: 123, Phones: 'x', CompanyType: 'big' }
   }));
   const auth = create({ identityUrl: 'https://identity.test', storage });
   assert.deepEqual(auth.getUser(), {

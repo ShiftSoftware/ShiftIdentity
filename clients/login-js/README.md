@@ -37,6 +37,27 @@ To try a local build in an app, run `npm run cdn` here. It serves this folder at
 </script>
 ```
 
+## The session, and Blazor apps
+
+Login JS keeps the session in the same place as ShiftIdentity's Blazor apps (the local storage entry `token`), so a user
+who is signed in to a Blazor app stays signed in when a Login JS app takes its address, and the other way round. Apps on
+sibling subdomains share the refresh token in a cookie; name the same domain as they do:
+
+```js
+const auth = LoginJS.create({ identityUrl, appId: 'my-app', cookieDomain: 'example.com' });
+```
+
+Set `cookieDomain` whenever the Blazor apps set theirs. Without it, on a server that rotates refresh tokens, the apps
+replace each other's token and end the session. A session that 0.3.0 kept under `loginjs.session` is moved over.
+`storageKey` keeps the session apart from the Blazor apps instead, and asynchronous storage always does.
+
+At start, call `getToken()` before you decide that nobody is signed in: `getUser()` is `null` until a session that came
+only from the cookie, or from before v2, has been renewed.
+
+From Blazor's JavaScript interop, `onUserChange(dotNetObjectReference, 'MethodName')` calls a `[JSInvokable]` method.
+
+Login JS never replaces the page's `fetch`. `auth.fetch` is a function of its own.
+
 ## Renewal
 
 The access token is renewed when `getToken` finds it expired or about to, a minute before it expires
@@ -45,6 +66,9 @@ The access token is renewed when `getToken` finds it expired or about to, a minu
 user being active. Tabs of one app take turns with a Web Lock; apps on other subdomains that share the refresh cookie
 are handled by reading the cookie again right before and after each refresh. A refresh whose answer is lost is sent again
 at once, inside the ten seconds in which a server that rotates refresh tokens repeats its answer.
+
+A session ends only when Identity refuses it at both `v2/refresh` and the older `api/Auth/Refresh`. Servers from before
+2026.12.8.1 renew an app's session only at the older address, and so does every server for a session from before v2.
 
 `signOut` clears the session here and then ends it on the server, best effort, with a three second limit.
 
