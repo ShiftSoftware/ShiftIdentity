@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import { playground } from '../../playground/server.js';
+import { playground } from '../../site/server.js';
 
 const ORIGIN = 'http://localhost:5301';
 const server = playground();
@@ -76,6 +76,13 @@ test('a field is focused only when its screen is at rest', async () => {
   assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H1');
   await page.waitForFunction(() => document.activeElement.name === 'username');
   assert.equal(await page.locator('.entering, .leaving').count(), 0);
+});
+
+test('a password field shows only the pages\' own reveal button', async () => {
+  await choose('sign-in');
+  const hidden = await page.evaluate(() => !CSS.supports('selector(::-ms-reveal)') || [...document.styleSheets].some((sheet) =>
+    [...sheet.cssRules].some((rule) => rule.selectorText?.includes('.password input::-ms-reveal') && rule.style.display === 'none')));
+  assert.ok(hidden);
 });
 
 test('a notice follows the language and can be closed', async () => {
@@ -171,7 +178,7 @@ test('by default the pages carry Shift\'s brand and offer no providers', async (
 });
 
 test('in an app the tab icon changes while the pages show, and the app gets its own back', async () => {
-  await page.goto(ORIGIN + '/');
+  await page.goto(ORIGIN + '/playground');
   const seen = await page.evaluate(async () => {
     const icons = () => [...document.querySelectorAll('link[rel~="icon"]')].map((link) => link.getAttribute('href'));
     document.head.insertAdjacentHTML('beforeend', '<link rel="shortcut icon" href="data:,app">');
@@ -186,5 +193,5 @@ test('in an app the tab icon changes while the pages show, and the app gets its 
     unmount();
     return { during, after: icons(), brand, sameTitle };
   });
-  assert.deepEqual(seen, { during: ['data:,brand'], after: ['data:,app'], brand: 'Only a title', sameTitle: true });
+  assert.deepEqual(seen, { during: ['data:,brand'], after: ['/assets/mark.svg', 'data:,app'], brand: 'Only a title', sameTitle: true });
 });

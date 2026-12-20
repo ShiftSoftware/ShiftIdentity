@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
-import { playground } from '../../playground/server.js';
+import { playground } from '../../site/server.js';
 import { APP_CALLBACK, APP_ID, IDENTITY_URL, PASSWORD, PLAIN, api } from '../identity/helpers.js';
 
 // The app and Identity share the playground's origin: the app is its first page, and it passes Identity's paths on.
@@ -42,7 +42,7 @@ const apps = {
       status: 302, headers: { location: ORIGIN + '/Auth/Token' + new URL(route.request().url()).search + '&identity=' + encodeURIComponent(ORIGIN) }
     }));
     const page = await context.newPage();
-    await page.goto(ORIGIN + '/?identity=' + encodeURIComponent(ORIGIN));
+    await page.goto(ORIGIN + '/playground?identity=' + encodeURIComponent(ORIGIN));
     await page.click('#page');
     await signInAndAllow(page);
     await page.waitForURL(/\/signed-in/, { timeout: 30000 });

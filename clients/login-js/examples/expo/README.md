@@ -21,4 +21,4 @@ It runs in Expo Go. Without `EXPO_PUBLIC_IDENTITY_URL` it uses `http://10.0.2.2:
 Android emulator sees it.
 
 Signing in through Identity's page, or with Microsoft or Google, comes back on the app's own scheme, which Expo Go does
-not support: that needs a development build. See "React Native and Expo" in `docs/index.html`.
+not support: that needs a development build. See "React Native and Expo" in `site/docs/index.html`.

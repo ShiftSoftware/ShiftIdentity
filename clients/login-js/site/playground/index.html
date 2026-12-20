@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playground · Shift Login JS</title>
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/playground.css">
+</head>
+<body>
+<a class="skip" href="#work">Skip to the playground</a>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="Shift Login JS, home"><img src="/images/shift.png" alt="" width="30" height="30"><b>Login JS</b></a>
+  <span class="version" data-version></span>
+  <nav aria-label="Site">
+    <a href="/">Overview</a>
+    <a href="/docs/">Docs</a>
+    <a href="/playground" aria-current="page">Playground</a>
+    <a href="/pages">Every screen</a>
+    <a href="https://github.com/ShiftSoftware/ShiftIdentity/tree/master/clients/login-js">GitHub</a>
+  </nav>
+</header>
+
+<div class="desk">
+  <aside class="settings" aria-label="Settings">
+    <form id="settings">
+      <fieldset>
+        <legend>Identity</legend>
+        <div class="segmented" role="radiogroup" aria-label="Which Identity">
+          <label><input type="radio" name="server" value="demo"> In this page</label>
+          <label><input type="radio" name="server" value="real"> Your server</label>
+        </div>
+        <p class="hint" data-show="demo">A ShiftIdentity that answers in the page with the server's recorded answers. Nothing leaves your browser.</p>
+        <div data-show="real">
+          <label>Identity address <input name="identity" inputmode="url" placeholder="https://identity.example.com"></label>
+          <label>App id <input name="app" placeholder="my-app"></label>
+          <p class="hint">Your server must allow this origin (CORS), or run <code>npm run dev</code> with <code>LOGINJS_IDENTITY_URL</code> set and use this address.</p>
+          <button class="button small" type="button" id="connect">Connect</button>
+        </div>
+      </fieldset>
+
+      <fieldset data-show="demo">
+        <legend>Demo server</legend>
+        <label>Answers after <output name="latencyOut"></output>
+          <input type="range" name="latency" min="0" max="2000" step="50">
+        </label>
+        <label>Access token lives <output name="tokenOut"></output>
+          <input type="range" name="tokenSeconds" min="70" max="900" step="10">
+        </label>
+        <ul class="accounts" id="accounts"></ul>
+      </fieldset>
+
+      <fieldset>
+        <legend>Renewal</legend>
+        <label class="check"><input type="checkbox" name="beforeExpiry"> A minute before the token ends</label>
+        <label class="check"><input type="checkbox" name="interval"> Also every <input class="inline" name="everySeconds" type="number" min="10" max="900" step="5"> seconds</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Auth pages</legend>
+        <label>Screen
+          <select name="screen">
+            <option value="login">Sign in</option>
+            <option value="requestReset">Forgot password</option>
+            <option value="requestVerification">Verify email</option>
+            <option value="device">Device code</option>
+          </select>
+        </label>
+        <label>Language
+          <select name="language">
+            <option value="en-US">English</option>
+            <option value="ar-IQ">Arabic, right to left</option>
+            <option value="ku-IQ">Kurdish, right to left</option>
+            <option value="ru-RU">Russian</option>
+          </select>
+        </label>
+        <label>Organization <input name="organization" placeholder="Shown beside the logo"></label>
+        <div class="pair">
+          <label>Main colour <input name="primaryColor" type="color"></label>
+          <label>Logo address <input name="logo" inputmode="url" placeholder="/logo.svg"></label>
+        </div>
+        <label>Footnote <input name="footnote" placeholder="A line under the card"></label>
+        <label class="check"><input type="checkbox" name="microsoft"> Microsoft button</label>
+        <label class="check"><input type="checkbox" name="google"> Google button</label>
+      </fieldset>
+      <button class="button small ghost" type="button" id="reset-settings">Reset everything</button>
+    </form>
+  </aside>
+
+  <main class="work" id="work">
+    <div class="tablist" role="tablist" aria-label="Ways to try it">
+      <button role="tab" id="tab-calls" aria-controls="panel-calls" aria-selected="true">Calls</button>
+      <button role="tab" id="tab-pages" aria-controls="panel-pages" aria-selected="false" tabindex="-1">Auth pages</button>
+      <button role="tab" id="tab-code" aria-controls="panel-code" aria-selected="false" tabindex="-1">Your code</button>
+      <span class="who" id="who" aria-live="polite"></span>
+    </div>
+
+    <section role="tabpanel" id="panel-calls" aria-labelledby="tab-calls" class="panel">
+      <div class="call-group">
+        <h2>Sign in with your own form</h2>
+        <form id="sign-in" class="row">
+          <label>Username <input id="username" autocomplete="username"></label>
+          <label>Password <input id="password" type="password" autocomplete="current-password"></label>
+          <button class="button primary small" type="submit">signIn</button>
+        </form>
+        <form id="mfa" class="row">
+          <label>Authenticator code <input id="code" inputmode="numeric" autocomplete="one-time-code"></label>
+          <button class="button small" type="submit">completeMfa</button>
+        </form>
+        <form id="new-password" class="row">
+          <label>New password <input id="new-password-value" type="password" autocomplete="new-password"></label>
+          <button class="button small" type="submit">changePassword</button>
+        </form>
+      </div>
+      <div class="call-group">
+        <h2>Session</h2>
+        <div class="row">
+          <button class="button small" id="token" type="button">getToken</button>
+          <button class="button small" id="renew" type="button">getToken({ renew: true })</button>
+          <button class="button small" id="fetch" type="button">fetch</button>
+          <button class="button small" id="page" type="button">signInWithPage</button>
+          <button class="button small" id="sign-out" type="button">signOut</button>
+        </div>
+      </div>
+      <div class="results">
+        <div>
+          <h2>Last result</h2>
+          <pre id="result" aria-live="polite"></pre>
+        </div>
+        <div>
+          <h2>getUser()</h2>
+          <pre id="user"></pre>
+        </div>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="panel-pages" aria-labelledby="tab-pages" class="panel" hidden>
+      <div class="pages-frame"><div id="pages-root"></div></div>
+    </section>
+
+    <section role="tabpanel" id="panel-code" aria-labelledby="tab-code" class="panel" hidden>
+      <div class="code-head">
+        <p><code>auth</code> is the client the settings make, <code>log()</code> writes below, and <code>LoginJS</code> is the module.</p>
+        <button class="button primary small" type="button" id="run">Run <kbd>Ctrl Enter</kbd></button>
+      </div>
+      <textarea id="script" spellcheck="false" autocapitalize="off" aria-label="Your code"></textarea>
+      <pre id="output" aria-live="polite"></pre>
+    </section>
+  </main>
+
+  <aside class="trace" aria-label="What Login JS did">
+    <div class="trace-head">
+      <h2>Log</h2>
+      <label class="check"><input type="checkbox" id="only-network"> Requests only</label>
+      <button class="button small ghost" type="button" id="clear-log">Clear</button>
+    </div>
+    <ol id="log" aria-live="polite"></ol>
+    <div class="setup">
+      <div class="setup-head"><h2>Your setup</h2><button class="copy" type="button" data-copy="#setup-code" aria-label="Copy the setup code"></button></div>
+      <pre class="code"><code id="setup-code" data-plain></code></pre>
+    </div>
+  </aside>
+</div>
+<script type="module" src="/assets/site.js"></script>
+<script type="module" src="/assets/playground.js"></script>
+</body>
+</html>

@@ -308,6 +308,7 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .field > .field-error.shown { opacity: 1; translate: 0 0; }
 .login-js-auth .field input:disabled { opacity: .6; }
 .login-js-auth .field.password input { padding-inline-end: 3rem; }
+.login-js-auth .field.password input::-ms-reveal, .login-js-auth .field.password input::-ms-clear { display: none; }
 
 .login-js-auth .field.code input {
   height: 3.5rem;

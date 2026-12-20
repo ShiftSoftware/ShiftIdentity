@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import { playground } from '../../playground/server.js';
+import { playground } from '../../site/server.js';
 
 import { IDENTITY_URL, PASSWORD, PLAIN as USERNAME } from '../identity/helpers.js';
 const IDENTITY = encodeURIComponent('http://localhost:5300');
-const PLAYGROUND = 'http://localhost:5300/?identity=' + IDENTITY;
+const PLAYGROUND = 'http://localhost:5300/playground?identity=' + IDENTITY;
 const server = playground(IDENTITY_URL);
 
 let browser;

@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shift Login JS · Sign-in for ShiftIdentity from any JavaScript app</title>
+<meta name="description" content="Sign-in for ShiftIdentity from any JavaScript app: your own form or ready auth pages, every MFA and password step, and tokens that renew themselves.">
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="preload" href="/assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/home.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="Shift Login JS, home"><img src="/images/shift.png" alt="" width="30" height="30"><b>Login JS</b></a>
+  <span class="version" data-version></span>
+  <nav aria-label="Site">
+    <a href="/" aria-current="page">Overview</a>
+    <a href="/docs/">Docs</a>
+    <a href="/playground">Playground</a>
+    <a href="/pages">Every screen</a>
+    <a href="https://github.com/ShiftSoftware/ShiftIdentity/tree/master/clients/login-js">GitHub</a>
+    <a href="https://www.npmjs.com/package/@shift-software/login-js">npm</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="source">
+      <h1 id="hero-title">Sign-in for ShiftIdentity, from any JavaScript&nbsp;app.</h1>
+      <p class="lead">Your own form or ready auth pages, every MFA and password step, and tokens that renew themselves.</p>
+      <div class="install">
+        <span class="prompt" aria-hidden="true">$</span>
+        <code id="install-line">npm install @shift-software/login-js</code>
+        <button class="copy" type="button" data-copy="#install-line" aria-label="Copy the install command"></button>
+      </div>
+
+      <div class="editor" id="editor">
+        <div class="editor-head">
+          <span class="file">app.js</span>
+          <span class="editor-state" id="editor-state" aria-live="polite">Running</span>
+        </div>
+        <div class="editor-body">
+          <span class="current-line" aria-hidden="true"></span>
+          <pre class="lines" aria-hidden="true"></pre>
+          <div class="field">
+            <pre class="paint" aria-hidden="true"><code></code></pre>
+            <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="The code that runs the sign-in on the right. Edit it to change the pages."></textarea>
+          </div>
+        </div>
+        <p class="editor-error" id="editor-error" role="alert" hidden></p>
+      </div>
+      <div class="tries" role="group" aria-label="Change the code">
+        <span>Try</span>
+        <button type="button" data-try="arabic">Arabic, right to left</button>
+        <button type="button" data-try="teal">Your own colour</button>
+        <button type="button" data-try="providers">Microsoft and Google</button>
+        <button type="button" data-try="reset">Start over</button>
+      </div>
+    </div>
+
+    <div class="result" aria-label="The result: Login JS running the code on the left">
+      <div class="window">
+        <div class="window-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="address">app.example.test/sign-in</span></div>
+        <div class="app-stage" id="sign-in"></div>
+      </div>
+      <details class="accounts">
+        <summary>Demo accounts <span><b>jane</b> signs in, <b>mfa</b> asks for 123456, <b>change</b> must pick a new password</span></summary>
+        <ul id="accounts"></ul>
+      </details>
+    </div>
+
+    <div class="outcomes" aria-labelledby="outcomes-title">
+      <p class="outcomes-head"><b id="outcomes-title">Every call answers with a <code>kind</code>.</b> No exceptions for a wrong password or a lost connection; the colour says what your app does next. <span class="last-call" id="last-call" aria-live="polite">Sign in on the right to light one up.</span></p>
+      <ol class="signal" id="signal">
+        <li data-kind="signedIn"><span class="o ok">signedIn</span><span>Continue, the user is in.</span></li>
+        <li data-kind="tokenAvailable"><span class="o ok">tokenAvailable</span><span>Send the request.</span></li>
+        <li data-kind="mfaRequired"><span class="o step">mfaRequired</span><span>Ask for the code.</span></li>
+        <li data-kind="stepRequired"><span class="o step">stepRequired</span><span>Show that step.</span></li>
+        <li data-kind="returnToLogin"><span class="o step">returnToLogin</span><span>Back to the form.</span></li>
+        <li data-kind="refused"><span class="o stop">refused</span><span>Show why; try again.</span></li>
+        <li data-kind="signInRequired"><span class="o stop">signInRequired</span><span>Sign in again.</span></li>
+        <li data-kind="temporarilyUnavailable"><span class="o wait">temporarily<wbr>Unavailable</span><span>Wait; nothing is lost.</span></li>
+      </ol>
+    </div>
+  </section>
+
+
+  <section class="film" aria-labelledby="film-title">
+    <div class="film-text">
+      <h2 id="film-title">Watch a sign&#8209;in, start to finish</h2>
+      <p>The auth pages in a minute: a password, an authenticator code, a password that has to change, your own colour and logo, and Arabic from right to left. Recorded from the pages this site runs.</p>
+    </div>
+    <figure class="film-frame">
+      <video controls preload="metadata" playsinline poster="/media/login-js-demo.jpg" width="1280" height="720">
+        <source src="/media/login-js-demo.mp4" type="video/mp4">
+      </video>
+    </figure>
+  </section>
+
+  <section class="ways" aria-labelledby="ways-title">
+    <h2 id="ways-title">Two ways in, one client</h2>
+    <div class="way">
+      <div class="way-text">
+        <h3>Your own form</h3>
+        <p>Draw the form your app already has. Login JS sends the credentials, asks for the next step when the account needs one, keeps the session and tells every listener.</p>
+        <a href="/docs/#flow-headless">Headless sign-in in the docs</a>
+      </div>
+<pre class="code"><code>const result = await auth.signIn({ username, password });
+
+switch (result.kind) {
+  case 'signedIn':    return go('/orders');
+  case 'mfaRequired': return showCodeField();
+  case 'stepRequired': return showStep(result.step);
+  case 'refused':     return showError(result.reason);
+  default:            return showRetry();
+}</code></pre>
+    </div>
+    <div class="way">
+      <div class="way-text">
+        <h3>Ready auth pages</h3>
+        <p>Every screen a sign-in can reach: MFA, password change, authenticator setup and recovery, email verification, consent, device codes. In your element, with your logo and colour, in four languages.</p>
+        <a href="/pages">Browse every screen and state</a>
+      </div>
+<pre class="code"><code>import { mountAuthPages } from '@shift-software/login-js/auth-pages';
+
+await mountAuthPages({
+  root: document.getElementById('sign-in'),
+  client: auth,
+  config: { logo: '/logo.svg', primaryColor: '#0f766e' },
+  onSignedIn: (returnUrl) =&gt; router.navigate(returnUrl)
+});</code></pre>
+    </div>
+  </section>
+
+  <section class="renewal" aria-labelledby="renewal-title">
+    <div class="renewal-text">
+      <h2 id="renewal-title">Signed in stays signed in</h2>
+      <p>Call <code>getToken()</code> before a request, or let <code>auth.fetch</code> do it. The access token renews before it runs out, one refresh at a time across every tab of your app.</p>
+    </div>
+    <figure class="lifeline" aria-label="An access token's fifteen minutes: renewed a minute before it ends, only while the page is visible">
+      <div class="track">
+        <span class="seg live"><b>Token in use</b><small>getToken() answers at once, no network</small></span>
+        <span class="seg due"></span>
+      </div>
+      <div class="ticks" aria-hidden="true"><span>0:00</span><span>14:00</span><span>15:00</span></div>
+      <p class="due-label"><b>The last minute</b><small>renewed before it ends, by itself</small></p>
+      <ul class="facts">
+        <li><b>Tabs take turns.</b> A Web Lock lets one tab refresh; the others use its token.</li>
+        <li><b>Only while visible.</b> Identity counts a renewal as the user being active.</li>
+        <li><b>A lost answer is sent again at once,</b> inside the window a rotating server repeats it.</li>
+        <li><b>The session ends only when Identity refuses it,</b> never on a network blip.</li>
+      </ul>
+    </figure>
+  </section>
+
+  <section class="stacks" aria-labelledby="stacks-title">
+    <div class="stacks-text">
+      <h2 id="stacks-title">Wherever your app runs</h2>
+      <p>The core needs no page: give it storage, crypto and visibility and it runs in React Native. Next to ShiftIdentity's Blazor apps it shares their session, so a signed-in user stays signed in.</p>
+    </div>
+    <div class="tabs" id="stacks">
+      <div class="tablist" role="tablist" aria-label="Frameworks">
+        <button role="tab" id="tab-js" aria-controls="panel-js" aria-selected="true">Plain JS</button>
+        <button role="tab" id="tab-react" aria-controls="panel-react" aria-selected="false" tabindex="-1">React</button>
+        <button role="tab" id="tab-vue" aria-controls="panel-vue" aria-selected="false" tabindex="-1">Vue</button>
+        <button role="tab" id="tab-blazor" aria-controls="panel-blazor" aria-selected="false" tabindex="-1">Blazor</button>
+        <button role="tab" id="tab-expo" aria-controls="panel-expo" aria-selected="false" tabindex="-1">Expo</button>
+      </div>
+      <div role="tabpanel" id="panel-js" aria-labelledby="tab-js">
+<pre class="code"><code>&lt;script type="module"&gt;
+  import LoginJS from 'https://cdn.jsdelivr.net/npm/@shift-software/login-js@latest/dist/index.js';
+
+  const auth = LoginJS.create({ identityUrl: 'https://identity.example.com', appId: 'my-app' });
+  auth.onUserChange((user) =&gt; render(user));
+&lt;/script&gt;</code></pre>
+      </div>
+      <div role="tabpanel" id="panel-react" aria-labelledby="tab-react" hidden>
+<pre class="code"><code>import { useSyncExternalStore } from 'react';
+import { auth } from './auth';
+
+export function useUser() {
+  return useSyncExternalStore(auth.onUserChange, auth.getUser);
+}</code></pre>
+      </div>
+      <div role="tabpanel" id="panel-vue" aria-labelledby="tab-vue" hidden>
+<pre class="code"><code>import { ref, onUnmounted } from 'vue';
+import { auth } from './auth';
+
+export function useUser() {
+  const user = ref(auth.getUser());
+  onUnmounted(auth.onUserChange((next) =&gt; { user.value = next; }));
+  return user;
+}</code></pre>
+      </div>
+      <div role="tabpanel" id="panel-blazor" aria-labelledby="tab-blazor" hidden>
+<pre class="code"><code>// From JavaScript interop, onUserChange calls a [JSInvokable] method.
+auth.onUserChange(dotNetObjectReference, 'UserChanged');
+
+// The session sits where ShiftIdentity's Blazor apps keep theirs.
+const auth = LoginJS.create({ identityUrl, appId: 'my-app', cookieDomain: 'example.com' });</code></pre>
+      </div>
+      <div role="tabpanel" id="panel-expo" aria-labelledby="tab-expo" hidden>
+<pre class="code"><code>import { create } from '@shift-software/login-js';
+import * as Crypto from 'expo-crypto';
+import { AppState } from 'react-native';
+
+export const auth = create({
+  identityUrl: 'https://identity.example.com',
+  storage: secureStorage,
+  crypto: Crypto,
+  visibility: {
+    isVisible: () =&gt; AppState.currentState === 'active',
+    onChange: (listener) =&gt; {
+      const subscription = AppState.addEventListener('change', listener);
+      return () =&gt; subscription.remove();
+    }
+  }
+});</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="generated" aria-labelledby="generated-title">
+    <div class="generated-text">
+      <h2 id="generated-title">Written from the server's own types</h2>
+      <p>Nothing about ShiftIdentity's wire format is typed by hand. A generator reads the C# answers, enums and routes and writes Login JS's types and a recording of every answer, so the server and the client change together or the build fails.</p>
+    </div>
+<pre class="code"><code>// src/generated/identity.ts, written from ShiftIdentity's C# code
+export type AuthOutcome =
+  | SessionIssued
+  | ChallengeRequired
+  | AuthenticationRefused
+  | PasswordChanged
+  | OperationCancelled
+  | MfaChanged
+  | ReturnToLogin
+  | ...
+
+export const IdentityV2Routes = {
+  base: "api/identity/v2",
+  login: "login",
+  loginMfa: "login/mfa",
+  refresh: "refresh",
+  ...</code></pre>
+  </section>
+
+  <section class="close" aria-labelledby="close-title">
+    <h2 id="close-title">Add sign-in to your app</h2>
+    <div class="install">
+      <span class="prompt" aria-hidden="true">$</span>
+      <code id="install-close">npm install @shift-software/login-js</code>
+      <button class="copy" type="button" data-copy="#install-close" aria-label="Copy the install command"></button>
+    </div>
+    <div class="close-actions">
+      <a class="button primary" href="/docs/">Read the docs</a>
+      <a class="button" href="/playground">Open the playground</a>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <a class="brand" href="/"><img src="/images/shift.png" alt="" width="24" height="24"><b>Login JS <span>by Shift Software</span></b></a>
+  <span>Apache-2.0</span>
+  <nav aria-label="More">
+    <a href="/docs/">Docs</a>
+    <a href="/playground">Playground</a>
+    <a href="/pages">Every screen</a>
+    <a href="https://github.com/ShiftSoftware/ShiftIdentity/tree/master/clients/login-js">GitHub</a>
+    <a href="https://www.npmjs.com/package/@shift-software/login-js">npm</a>
+  </nav>
+</footer>
+<script type="module" src="/assets/site.js"></script>
+<script type="module" src="/assets/home.js"></script>
+</body>
+</html>
