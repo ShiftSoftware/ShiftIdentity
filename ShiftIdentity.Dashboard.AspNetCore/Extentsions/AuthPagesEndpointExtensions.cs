@@ -22,8 +22,8 @@ public static class AuthPagesEndpointExtensions
     ];
 
     /// <summary>
-    /// Serves Login JS's auth pages at Identity's sign-in addresses, for a host that serves its Blazor client itself. Turn
-    /// on <c>UseLoginJsAuthPages</c> in the client too, and call this before <c>MapFallbackToFile("index.html")</c>.
+    /// Serves Login JS's auth pages at Identity's sign-in addresses, for a host that serves its Blazor client itself, so
+    /// they open without loading the app. Call this before <c>MapFallbackToFile("index.html")</c>.
     /// </summary>
     public static IEndpointRouteBuilder MapShiftIdentityAuthPages(this IEndpointRouteBuilder endpoints)
     {

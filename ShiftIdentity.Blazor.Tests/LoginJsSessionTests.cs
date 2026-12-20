@@ -12,8 +12,7 @@ using Xunit;
 namespace ShiftIdentity.Blazor.Tests;
 
 /// <summary>
-/// With <see cref="ShiftIdentityBlazorOptions.UseLoginJs"/> the session is Login JS's: it renews, exchanges the code and
-/// signs out, while <see cref="IdentitySession"/> reads the session from the same storage and keeps its API.
+/// The session is Login JS's: it renews, exchanges the code and signs out, while <see cref="IdentitySession"/> reads the session from the same storage and keeps its API.
 /// </summary>
 public sealed class LoginJsSessionTests
 {
@@ -149,7 +148,7 @@ public sealed class LoginJsSessionTests
         using var host = new LoginJsHost();
         host.Js.Module.Redirect = new { kind = "signedIn", returnUrl = "/orders" };
 
-        await host.Get<ShiftIdentityService>().GetTokenAsync(Guid.NewGuid(), "orders");
+        await host.Get<ShiftIdentityService>().GetTokenAsync();
 
         Assert.Contains(host.Js.Module.Calls, call => call.Name == "handleRedirect");
         Assert.Equal(("/orders", true), Assert.Single(host.Navigation.Visits));
@@ -161,26 +160,9 @@ public sealed class LoginJsSessionTests
         using var host = new LoginJsHost();
         host.Js.Module.Redirect = new { kind = "refused", returnUrl = (string?)null };
 
-        await host.Get<ShiftIdentityService>().GetTokenAsync(Guid.NewGuid(), "orders");
+        await host.Get<ShiftIdentityService>().GetTokenAsync();
 
         Assert.Equal(("/", false), Assert.Single(host.Navigation.Visits));
-    }
-
-    [Fact]
-    public async Task Without_the_option_Login_JS_is_never_loaded()
-    {
-        var js = new FakeLoginJs();
-        var registrations = new ServiceCollection();
-        registrations.AddLogging();
-        registrations.AddSingleton<IJSRuntime>(js);
-        registrations.AddSingleton<IIdentityTokenStorage>(new InMemoryIdentityTokenStorage());
-        registrations.AddShiftIdentity("synthetic-app", "https://identity.invalid/api/", "https://client.invalid/");
-        await using var services = registrations.BuildServiceProvider();
-        await services.GetRequiredService<IIdentityTokenStorage>().WriteAsync(IdentitySessionTests.Token("saved"));
-
-        await services.GetRequiredService<IdentitySession>().GetTokenAsync();
-
-        Assert.Empty(js.Imports);
     }
 
     private sealed class LoginJsHost : IDisposable
@@ -196,7 +178,6 @@ public sealed class LoginJsSessionTests
             registrations.AddSingleton<NavigationManager>(Navigation);
             registrations.AddShiftIdentity("synthetic-app", "https://identity.invalid/api/", "https://client.invalid/", noNeedAuthCode, configure: options =>
             {
-                options.UseLoginJs = true;
                 options.RefreshTokenStorage = cookie ? RefreshTokenStorage.Cookie : RefreshTokenStorage.LocalStorage;
                 options.CookieDomain = ".example.invalid";
             });

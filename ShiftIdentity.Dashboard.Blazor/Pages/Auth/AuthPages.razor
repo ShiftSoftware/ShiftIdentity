@@ -1,0 +1,44 @@
+@attribute [Route($"{Constants.IdentityRoutePreifix}/login")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/Auth/AuthCode")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/device")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/ResetPassword")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/ResetPassword/{{Id}}")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/VerifyEmail")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/SendResetPasswordLink")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/SendEmailVerificationLink")]
+@layout Shared.BareLayout
+@implements IAsyncDisposable
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+@code {
+    [Parameter] public string? Id { get; set; }
+
+    private IJSObjectReference? module;
+
+    // Login JS's auth pages answer at these addresses. A navigation inside the app loads the address again, so a host
+    // that maps them (MapShiftIdentityAuthPages) serves its page. A host that serves the app here gets them in this page.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth-pages.js");
+        var loaded = new Uri(await module.InvokeAsync<string>("loadedAt"));
+        if (!string.Equals(loaded.AbsolutePath.TrimEnd('/'), new Uri(Nav.Uri).AbsolutePath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
+        {
+            Nav.NavigateTo(Nav.Uri, forceLoad: true);
+            return;
+        }
+        await module.InvokeVoidAsync("mount");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is null) return;
+        try
+        {
+            await module.InvokeVoidAsync("unmount");
+            await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+    }
+}

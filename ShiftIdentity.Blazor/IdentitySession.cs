@@ -283,15 +283,6 @@ public sealed class IdentitySession
         }
     }
 
-    /// <summary>
-    /// Tells the app that another tab or window changed the stored session: it renewed it, signed in or signed out.
-    /// This tab's own writes tell the app already.
-    /// </summary>
-    internal void NotifyChangedElsewhere()
-    {
-        Notify();
-    }
-
     private void Notify()
     {
         Changed?.Invoke();

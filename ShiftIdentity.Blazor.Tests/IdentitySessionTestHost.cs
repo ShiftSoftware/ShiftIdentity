@@ -21,8 +21,9 @@ internal sealed class IdentitySessionTestHost : IDisposable
     public AuthenticationStateProvider Auth => services.GetRequiredService<AuthenticationStateProvider>();
     public BrowserStorageRuntime Browser { get; } = new();
 
-    // Both registrations renew through v2. ownClient false: the one every app gets from AddShiftIdentity, through
-    // ShiftIdentityHttpClient. ownClient true: AddIdentityAdmissionSession with an HTTP client of the caller's own.
+    // The session this package renews, as AddIdentityAdmissionSession sets it up next to AddShiftIdentity. ownClient
+    // false: through the ShiftIdentityHttpClient that AddShiftIdentity registers. ownClient true: an HTTP client of the
+    // caller's own.
     public IdentitySessionTestHost(bool ownClient, HttpMessageHandler handler, IIdentityTokenStorage? storage = null,
         bool browser = false, bool cookie = false)
     {
@@ -36,7 +37,9 @@ internal sealed class IdentitySessionTestHost : IDisposable
             options.CookieDomain = ".example.invalid";
         });
         registrations.AddScoped(_ => new ShiftIdentityHttpClient(handler) { BaseAddress = new("https://identity.invalid/") });
-        if (ownClient) registrations.AddIdentityAdmissionSession(_ => new HttpClient(handler) { BaseAddress = new("https://identity.invalid/") });
+        registrations.AddIdentityAdmissionSession(sp => ownClient
+            ? new HttpClient(handler) { BaseAddress = new("https://identity.invalid/") }
+            : sp.GetRequiredService<ShiftIdentityHttpClient>());
         services = registrations.BuildServiceProvider();
     }
 

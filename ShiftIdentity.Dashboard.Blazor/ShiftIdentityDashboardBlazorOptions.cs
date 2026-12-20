@@ -37,20 +37,11 @@ public class ShiftIdentityDashboardBlazorOptions
     }
 
     /// <summary>
-    /// Serves the UI preview pages under <c>Identity/Preview</c>: the screens a user reaches from an email link,
-    /// rendered in each of their states against an in-memory authority, for design iteration. Off by default; a host
+    /// Serves the UI preview pages under <c>Identity/Preview</c>: the security emails the authority sends, for design
+    /// iteration. Off by default; a host
     /// turns it on in Development only.
     /// </summary>
     public bool EnablePreviewPages { get; set; }
-
-    /// <summary>
-    /// Signs in on Login JS's auth pages instead of the Blazor pages: the login, the code page for apps, device
-    /// sign-in, and the reset and verification pages. The host serves the page at those addresses: an ASP.NET host calls
-    /// <c>MapShiftIdentityAuthPages()</c>, and Azure Static Web Apps rewrite them to
-    /// <c>_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html</c>. Where the host serves the app instead,
-    /// the Blazor page shows. Sessions carry over both ways: both keep the session in the same place.
-    /// </summary>
-    public bool UseLoginJsAuthPages { get; set; }
 
     /// <summary>
     /// Link to a help guide for signing in, for example a PDF. The login page shows it only after a sign-in attempt

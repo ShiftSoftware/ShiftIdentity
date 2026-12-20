@@ -7,7 +7,7 @@
 @implements IAsyncDisposable
 
 @* The email the authority sends for each link page, composed by the same SecurityEmailLayout, with sample account
-   fields. Its button opens that page's preview, as the real one opens the page. *@
+   fields. Its button opens that page with a sample link, which the page refuses. *@
 @if (!Options.EnablePreviewPages || Purpose is null)
 {
     <p class="email-preview-off">@(Options.EnablePreviewPages ? "There is no email preview for this page." : "Preview pages are turned off for this host.")</p>
@@ -36,8 +36,8 @@ else
     </div>
     <nav class="identity-preview-bar" aria-label="Email preview">
         <a href="@($"{Constants.IdentityRoutePreifix}/Preview")">Preview</a>
-        <a href="@Link(nameof(ResetPassword))" aria-current="@(Screen == nameof(ResetPassword) ? "page" : null)">Reset email</a>
-        <a href="@Link(nameof(VerifyEmail))" aria-current="@(Screen == nameof(VerifyEmail) ? "page" : null)">Verify email</a>
+        <a href="@Link(ResetPassword)" aria-current="@(Screen == ResetPassword ? "page" : null)">Reset email</a>
+        <a href="@Link(VerifyEmail)" aria-current="@(Screen == VerifyEmail ? "page" : null)">Verify email</a>
         <a href="@Link(MicrosoftOnly)" aria-current="@(Screen == MicrosoftOnly ? "page" : null)">Microsoft-only notice</a>
         <span></span>
         <button type="button" aria-pressed="@Pressed(mobile)" @onclick="() => mobile = !mobile">Mobile</button>
@@ -76,13 +76,15 @@ else
 
     private AuthenticationOperationPurpose? Purpose => Screen switch
     {
-        nameof(ResetPassword) or MicrosoftOnly => AuthenticationOperationPurpose.PasswordResetEmail,
-        nameof(VerifyEmail) => AuthenticationOperationPurpose.EmailVerify,
+        ResetPassword or MicrosoftOnly => AuthenticationOperationPurpose.PasswordResetEmail,
+        VerifyEmail => AuthenticationOperationPurpose.EmailVerify,
         _ => null
     };
 
     // The notice a reset request gets, instead of a link, from an account that signs in only with Microsoft.
     private const string MicrosoftOnly = "MicrosoftOnly";
+    internal const string ResetPassword = nameof(ResetPassword);
+    internal const string VerifyEmail = nameof(VerifyEmail);
 
     private static string Link(string screen) => $"{Constants.IdentityRoutePreifix}/Preview/Email/{screen}";
     private static string Pressed(bool on) => on ? "true" : "false";
@@ -90,7 +92,7 @@ else
     private SecurityEmailBody Body() => SecurityEmailLayout.Compose(new(Purpose!.Value,
         longName ? Sample.LongName : Sample.FullName, Sample.Username,
         Screen == MicrosoftOnly ? Navigation.ToAbsoluteUri($"{Constants.IdentityRoutePreifix}/login").AbsoluteUri
-            : Navigation.ToAbsoluteUri(SecurityLinkPreview.Link(Screen, PreviewState.Ready)).AbsoluteUri,
+            : Navigation.ToAbsoluteUri($"{Constants.IdentityRoutePreifix}/{Screen}#grant=preview&purpose={Purpose}").AbsoluteUri,
         // A sample deadline; off shows the wording for a link without one.
         expiry ? DateTimeOffset.UtcNow.AddHours(1) : null)
     {

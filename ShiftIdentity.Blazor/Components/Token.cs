@@ -9,16 +9,5 @@ public class Token : ComponentBase
     [Inject]
     ShiftIdentityService ShiftIdentityService { get; set; } = default!;
 
-    [Parameter]
-    [SupplyParameterFromQuery]
-    public string? ReturnUrl { get; set; }
-
-    [Parameter]
-    [SupplyParameterFromQuery]
-    public Guid AuthCode { get; set; }
-
-    protected override async Task OnInitializedAsync()
-    {
-        await ShiftIdentityService.GetTokenAsync(AuthCode, ReturnUrl);
-    }
+    protected override Task OnInitializedAsync() => ShiftIdentityService.GetTokenAsync();
 }

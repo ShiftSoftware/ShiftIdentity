@@ -31,16 +31,12 @@ public static class IServiceCollectionExtensions
         services.AddBlazoredLocalStorage();
         services.TryAddSingleton(options);
         services.TryAddScoped<CookieService>();
-        services.TryAddScoped<CodeVerifierService>();
-        services.TryAddScoped(sp => new ShiftIdentityService(sp.GetRequiredService<ShiftIdentityBlazorOptions>(),
-            sp.GetRequiredService<NavigationManager>(), sp.GetRequiredService<CodeVerifierService>(),
-            sp.GetRequiredService<IdentitySession>(), sp.GetRequiredService<ShiftIdentityHttpClient>(),
-            sp.GetRequiredService<CodeVerifierStorageService>(),
-            options.UseLoginJs ? sp.GetRequiredService<LoginJsSession>() : null));
+        services.TryAddScoped(sp => new ShiftIdentityService(sp.GetRequiredService<NavigationManager>(),
+            sp.GetRequiredService<LoginJsSession>()));
         services.TryAddScoped<IShiftIdentityProvider, ShiftIdentityProvider>();
 
-        // The client for the code exchange and the session renewal, at the identity API root. It has no bearer
-        // handler, so a renewal never runs through TokenMessageHandlerWithAutoRefresh, which asks for one.
+        // The client for the account screens' calls, at the identity API root. It has no bearer handler, so these calls
+        // never run through TokenMessageHandlerWithAutoRefresh, which asks for one.
         services.AddScoped<ShiftIdentityHttpClient>(sp =>
         {
             var options = sp.GetRequiredService<ShiftIdentityBlazorOptions>();
@@ -58,16 +54,14 @@ public static class IServiceCollectionExtensions
         else
             services.TryAddScoped<IIdentityTokenStorage, IdentityLocalStorageService>();
 
-        // Every app renews through the Identity host's v2 refresh address.
+        // Login JS, which ships with this package, renews the session, signs in through Identity's page and signs out.
         services.TryAddScoped<IdentityRenewalTransport>(sp =>
             new AdmissionIdentityRenewalTransport(sp.GetRequiredService<ShiftIdentityHttpClient>()));
         services.TryAddScoped<LoginJsSession>();
         services.TryAddScoped(sp => new IdentitySession(sp.GetRequiredService<IIdentityTokenStorage>(),
-            sp.GetRequiredService<IdentityRenewalTransport>(),
-            options.UseLoginJs ? sp.GetRequiredService<LoginJsSession>() : null));
+            sp.GetRequiredService<IdentityRenewalTransport>(), sp.GetRequiredService<LoginJsSession>()));
 
         services.AddScoped<MessageService>();
-        services.AddScoped<CodeVerifierStorageService>();
 
         services.TryAddScoped<AuthenticationStateProvider, ShiftIdentityAuthStateProvider>();
         services.AddTransient<TokenMessageHandler>();
