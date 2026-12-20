@@ -10,7 +10,7 @@ const port = Number(process.env.PORT ?? 7777);
 const prefix = `/npm/${name}`;
 const types = {
   '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '': 'text/plain; charset=utf-8', '.ts': 'text/plain; charset=utf-8', '.map': 'application/json; charset=utf-8', '.woff2': 'font/woff2', '.woff': 'font/woff'
+  '': 'text/plain; charset=utf-8', '.ts': 'text/plain; charset=utf-8', '.map': 'application/json; charset=utf-8', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png'
 };
 
 function published(path) {

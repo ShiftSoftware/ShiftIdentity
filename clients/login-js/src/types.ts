@@ -102,6 +102,12 @@ export interface KeyValueStorage {
   removeItem(key: string): void;
 }
 
+export interface AsyncKeyValueStorage {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  removeItem(key: string): Promise<void>;
+}
+
 export interface SessionStore {
   read(): Session | null;
   write(session: Session): void;
@@ -109,22 +115,48 @@ export interface SessionStore {
   onOtherTabChange?(listener: () => void): () => void;
 }
 
+export interface RefreshOptions {
+  beforeExpiry?: boolean;
+  everySeconds?: number;
+}
+
+export interface Visibility {
+  isVisible(): boolean;
+  onChange(listener: () => void): () => void;
+}
+
+export interface CryptoFunctions {
+  getRandomValues(bytes: Uint8Array<ArrayBuffer>): Uint8Array;
+  randomUUID(): string;
+  digest(algorithm: string, data: Uint8Array<ArrayBuffer>): Promise<ArrayBuffer>;
+}
+
 export interface Options {
   identityUrl: string;
   appId?: string;
   storageKey?: string;
+  cookieDomain?: string;
   pageUrl?: string;
-  storage?: KeyValueStorage;
+  storage?: KeyValueStorage | AsyncKeyValueStorage;
   sessionStore?: SessionStore;
   language?: string;
   fetch?: typeof fetch;
   now?: () => number;
-  navigate?: (url: string) => void;
+  navigate?: (url: string) => void | Promise<void>;
+  refresh?: RefreshOptions;
+  visibility?: Visibility;
+  crypto?: CryptoFunctions;
+}
+
+export interface BlazorRef {
+  invokeMethodAsync(method: string, ...args: unknown[]): Promise<unknown>;
 }
 
 export interface LoginClient {
+  readonly ready: Promise<void>;
   getUser(): User | null;
   onUserChange(listener: (user: User | null) => void): () => void;
+  onUserChange(blazor: BlazorRef, method: string): () => void;
   signIn(credentials: { username: string; password: string }): Promise<SignInResult>;
   completeMfa(code: string): Promise<SignInResult>;
   confirmPassword(password: string): Promise<SignInResult>;
@@ -149,4 +181,5 @@ export interface LoginClient {
   getToken(options?: { renew?: boolean }): Promise<TokenResult>;
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
   signOut(): Promise<void>;
+  dispose(): void;
 }

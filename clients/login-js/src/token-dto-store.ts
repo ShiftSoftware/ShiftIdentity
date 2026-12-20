@@ -1,5 +1,6 @@
 import type { TokenDTO } from './generated/identity.ts';
 import { camelKeys, pascalKeys } from './lib/casing.ts';
+import { onStorageChange } from './lib/browser.ts';
 import { readCookie } from './lib/cookie.ts';
 import { tokenPayload } from './lib/jwt.ts';
 import type { KeyValueStorage, Session, SessionStore } from './types.ts';
@@ -13,36 +14,46 @@ export interface TokenDtoStoreOptions {
   now?: () => number;
 }
 
+// No access token yet, only a refresh token to renew from.
+function renewOnly(refreshToken: string): Session {
+  return { accessToken: '', accessExpiresAt: 0, refreshToken, refreshExpiresAt: null, userData: null };
+}
+
 export function tokenDtoStore(options: TokenDtoStoreOptions = {}): SessionStore {
   const storage = options.storage ?? globalThis.localStorage;
   const key = options.key ?? 'token';
   const cookieDomain = options.cookieDomain;
   const now = options.now ?? Date.now;
+  // The expiry counted from the answer, which a wrong device clock does not move as it does the token's own exp.
+  let written: Session | null = null;
 
   return {
     read(): Session | null {
       let dto: Partial<TokenDTO> | null = null;
       try {
         dto = camelKeys(JSON.parse(storage.getItem(key) ?? 'null'));
-      } catch {
-        return null;
-      }
+      } catch {}
+      const cookie = cookieDomain ? readCookie(REFRESH_COOKIE) : null;
       const accessToken = dto?.token;
-      const refreshToken = cookieDomain ? readCookie(REFRESH_COOKIE) : dto?.refreshToken;
+      const refreshToken = cookieDomain ? cookie : dto?.refreshToken;
       const flow = dto?.flow;
-      if (typeof accessToken !== 'string' || !accessToken || typeof refreshToken !== 'string' || !refreshToken) return null;
+      if (typeof refreshToken !== 'string' || !refreshToken) return null;
       if (flow !== undefined && flow !== null && flow !== 0 && String(flow).toLowerCase() !== 'none') return null;
-      const claims = tokenPayload(accessToken);
-      if (!claims || typeof claims.exp !== 'number' || claims.shift_schema !== '2') return null;
+      const claims = typeof accessToken === 'string' ? tokenPayload(accessToken) : null;
+      if (typeof accessToken !== 'string' || typeof claims?.exp !== 'number' || claims.shift_schema !== '2') return renewOnly(refreshToken);
+      const cookieUser = cookie ? tokenPayload(cookie)?.sub : undefined;
+      if (cookie && cookieUser && claims.sub && cookieUser !== claims.sub) return renewOnly(cookie);
+      const own = written?.accessToken === accessToken ? written : null;
       return {
         accessToken,
-        accessExpiresAt: claims.exp * 1000,
+        accessExpiresAt: own?.accessExpiresAt ?? claims.exp * 1000,
         refreshToken,
-        refreshExpiresAt: null,
+        refreshExpiresAt: own?.refreshToken === refreshToken ? own.refreshExpiresAt : null,
         userData: dto?.userData ?? null
       };
     },
     write(session: Session): void {
+      written = session;
       const refreshLifetime = session.refreshExpiresAt === null ? null : Math.max(0, Math.round((session.refreshExpiresAt - now()) / 1000));
       if (cookieDomain) {
         document.cookie = REFRESH_COOKIE + '=' + session.refreshToken + ';' +
@@ -62,12 +73,7 @@ export function tokenDtoStore(options: TokenDtoStoreOptions = {}): SessionStore 
       storage.removeItem(key);
     },
     onOtherTabChange(listener: () => void): () => void {
-      if (typeof window === 'undefined') return () => {};
-      const handle = (event: StorageEvent) => {
-        if (event.key === key || event.key === null) listener();
-      };
-      window.addEventListener('storage', handle);
-      return () => window.removeEventListener('storage', handle);
+      return onStorageChange(key, listener);
     }
   };
 }

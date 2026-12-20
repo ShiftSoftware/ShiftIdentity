@@ -2,7 +2,8 @@ import type { Context } from './context.ts';
 import type { AuthOutcome, ExchangeAppCodeRequest } from './generated/identity.ts';
 import { IdentityV2Routes } from './generated/identity.ts';
 import { isUnavailable, postJson, unavailable, v2 } from './http.ts';
-import { createGuidVerifier, sha512HexChallenge } from './lib/pkce.ts';
+import { pageAddress } from './lib/browser.ts';
+import { sha512HexChallenge } from './lib/pkce.ts';
 import { refused, sessionFromToken } from './protocol.ts';
 import type { RedirectResult } from './types.ts';
 
@@ -14,28 +15,28 @@ export async function signInWithPage(context: Context, options?: { returnUrl?: s
     throw new TypeError('LoginJS: returnUrl must be a path in your app, such as "/orders".');
   }
   const appId = requireAppId(context);
-  const verifier = createGuidVerifier();
-  context.storage.setItem(context.redirectKey, verifier);
+  const verifier = context.crypto.randomUUID();
+  await context.storage.setItem(context.redirectKey, verifier);
   const query = new URLSearchParams({
     AppId: appId,
-    CodeChallenge: await sha512HexChallenge(verifier),
+    CodeChallenge: await sha512HexChallenge(context.crypto, verifier),
     ReturnUrl: returnUrl.slice(1)
   });
-  context.navigate(context.pageUrl + AUTH_CODE_PAGE + '?' + query);
+  await context.navigate(context.pageUrl + AUTH_CODE_PAGE + '?' + query);
 }
 
 export async function handleRedirect(context: Context, url?: string): Promise<RedirectResult> {
   const appId = requireAppId(context);
-  const address = new URL(url ?? globalThis.location.href);
+  const address = new URL(url ?? pageAddress());
   const code = address.searchParams.get('AuthCode');
-  const verifier = context.storage.getItem(context.redirectKey);
+  const verifier = await context.storage.getItem(context.redirectKey);
   if (!code) return { kind: 'refused', reason: 'noCode' };
   if (!verifier) return { kind: 'refused', reason: 'noPendingSignIn' };
 
   const body: ExchangeAppCodeRequest = { appId, code, codeVerifier: verifier };
   const response = await postJson(context, v2(IdentityV2Routes.appCodeToken), body);
   if (isUnavailable(response.status)) return unavailable(response);
-  context.storage.removeItem(context.redirectKey);
+  await context.storage.removeItem(context.redirectKey);
   // Any other answer leaves the app without a session. That includes a step that the account now owes (kind
   // "challenge"): signing in through the page again asks for the step.
   const answer = response.body as AuthOutcome | null;
@@ -43,7 +44,7 @@ export async function handleRedirect(context: Context, url?: string): Promise<Re
   if (!session) return refused('invalidCode', response.body);
 
   context.startSession(session);
-  const returnUrl = '/' + (address.searchParams.get('ReturnUrl') ?? '').replace(/^\/+/, '');
+  const returnUrl = '/' + (address.searchParams.get('ReturnUrl') ?? '').replace(/^[\s/\\]+/, '');
   return { kind: 'signedIn', user: context.user.get()!, returnUrl };
 }
 

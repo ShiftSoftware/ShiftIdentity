@@ -64,6 +64,39 @@ test('signing out in one tab signs out the other', async () => {
   await context.close();
 });
 
+test('two tabs renew at the same moment and both stay signed in', async () => {
+  const context = await browser.newContext();
+  const first = await context.newPage();
+  await headlessSignIn(first);
+  const second = await context.newPage();
+  await second.goto(PLAYGROUND);
+  let refreshes = 0;
+  context.on('request', (request) => { if (request.url().endsWith('/v2/refresh')) refreshes += 1; });
+  await first.evaluate(() => {
+    const key = 'loginjs-playground.session';
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), accessExpiresAt: Date.now() - 1000 }));
+  });
+  const tokens = await Promise.all([first, second].map((page) => page.evaluate(() => window.auth.getToken())));
+  assert.equal(tokens[0].kind, 'tokenAvailable');
+  assert.equal(tokens[0].token, tokens[1].token);
+  assert.equal(refreshes, 1);
+  await context.close();
+});
+
+test('a token near its end is renewed without a call from the app', async () => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await headlessSignIn(page);
+  await page.evaluate(() => {
+    const key = 'loginjs-playground.session';
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), accessExpiresAt: Date.now() + 30000 }));
+  });
+  const renewed = page.waitForResponse((response) => response.url().endsWith('/v2/refresh'));
+  await page.reload();
+  assert.equal((await renewed).status(), 200);
+  await context.close();
+});
+
 test('sign-in through Identity\'s page comes back signed in', async () => {
   const context = await browser.newContext();
   // The DevHost's test-client app returns to https://client.invalid/callback; the playground stands in for that app.

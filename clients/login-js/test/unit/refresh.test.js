@@ -55,7 +55,7 @@ test('an owed step keeps the session, like the Blazor client', async () => {
   time.advance(60_000);
   assert.deepEqual(await auth.getToken(), { kind: 'signInRequired', reason: 'challenge', step: 'passwordChange' });
   assert.notEqual(auth.getUser(), null);
-  assert.notEqual(storage.getItem('loginjs.session'), null);
+  assert.notEqual(storage.getItem('token'), null);
   assert.deepEqual(seen, []);
 
   assert.equal((await auth.getToken()).kind, 'tokenAvailable');
@@ -63,14 +63,14 @@ test('an owed step keeps the session, like the Blazor client', async () => {
 });
 
 test('an unreachable server keeps the session and backs off', async () => {
-  const { auth, identity, time } = await signedIn({ [REFRESH]: ['network', 'network', session()] });
+  const { auth, identity, time } = await signedIn({ [REFRESH]: ['network', 'network', 'network', 'network', session()] });
   time.advance(870_000);
   assert.equal((await auth.getToken()).kind, 'tokenAvailable');
 
   time.advance(40_000);
   assert.deepEqual(await auth.getToken(), { kind: 'temporarilyUnavailable', cause: 'network', retryAfter: 4 });
   assert.deepEqual(await auth.getToken(), { kind: 'temporarilyUnavailable', cause: 'network', retryAfter: 4 });
-  assert.equal(identity.calls.filter((c) => c.path === REFRESH).length, 2);
+  assert.equal(identity.calls.filter((c) => c.path === REFRESH).length, 4);
 
   time.advance(4_000);
   assert.equal((await auth.getToken()).kind, 'tokenAvailable');
@@ -111,7 +111,7 @@ test('a refused renewal of a fresh token ends the session', async () => {
 
   assert.deepEqual(await auth.getToken({ renew: true }), { kind: 'signInRequired', reason: 'invalidGrant' });
   assert.equal(auth.getUser(), null);
-  assert.equal(storage.getItem('loginjs.session'), null);
+  assert.equal(storage.getItem('token'), null);
 });
 
 test('an expired refresh token signs out without a request', async () => {
@@ -123,7 +123,7 @@ test('an expired refresh token signs out without a request', async () => {
   assert.deepEqual(await auth.getToken(), { kind: 'signInRequired', reason: 'refreshTokenExpired' });
   assert.equal(auth.getUser(), null);
   assert.deepEqual(seen, [null]);
-  assert.equal(storage.getItem('loginjs.session'), null);
+  assert.equal(storage.getItem('token'), null);
   assert.equal(identity.calls.length, 1);
 });
 
@@ -144,11 +144,11 @@ test('a refresh that finishes after another tab signed out does not sign back in
   time.advance(900_000);
   const pending = auth.getToken();
   await new Promise((resolve) => setImmediate(resolve));
-  storage.removeItem('loginjs.session');
+  storage.removeItem('token');
   release(session());
 
   assert.deepEqual(await pending, { kind: 'signInRequired', reason: 'signedOut' });
-  assert.equal(storage.getItem('loginjs.session'), null);
+  assert.equal(storage.getItem('token'), null);
   assert.equal(auth.getUser(), null);
 });
 
@@ -158,11 +158,11 @@ test('a refusal that arrives after another tab signed in again keeps the new ses
   time.advance(900_000);
   const pending = auth.getToken();
   await new Promise((resolve) => setImmediate(resolve));
-  const other = { accessToken: jwt({ jti: 'other-tab' }), accessExpiresAt: time.now() + 900_000, refreshToken: 'other-tab', refreshExpiresAt: null, userData: { Username: 'kim' } };
-  storage.setItem('loginjs.session', JSON.stringify(other));
+  const other = tokenDto({ access: jwt({ jti: 'other-tab' }), refresh: 'other-tab', username: 'kim' });
+  storage.setItem('token', JSON.stringify(other));
   release(refused(2));
 
-  assert.equal((await pending).token, other.accessToken);
-  assert.equal(JSON.parse(storage.getItem('loginjs.session')).refreshToken, 'other-tab');
+  assert.equal((await pending).token, other.Token);
+  assert.equal(JSON.parse(storage.getItem('token')).RefreshToken, 'other-tab');
   assert.equal(auth.getUser().username, 'kim');
 });

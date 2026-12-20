@@ -2,7 +2,7 @@ import { create } from '../index.ts';
 import { tokenDtoStore } from '../token-dto-store.ts';
 import type { LoginClient, Provider } from '../types.ts';
 import { AUTH_PAGES_MARKUP } from './markup.ts';
-import { applyLanguage, chooseLanguage, findSite, languages, loadConfig } from './settings.ts';
+import { applyLanguage, chooseLanguage, findSite, isLightColor, languages, loadConfig } from './settings.ts';
 import type { Site } from './settings.ts';
 import { resetState, state } from './state.ts';
 import type { PageConfig, ResultScreen } from './state.ts';
@@ -45,6 +45,7 @@ const TOO_MANY = 'Too many attempts. Wait a few minutes and try again.';
 const NOT_COMPLETED = 'The request could not be completed. Please try again.';
 
 let site: Site = { api: '' };
+let restoreIcon: (() => void) | null = null;
 
 const APP_ROUTES = ['login', 'device', 'requestReset', 'requestVerification'];
 
@@ -63,6 +64,9 @@ export async function mountAuthPages(options: AuthPagesOptions = {}): Promise<()
   const unmount = () => {
     controller.abort();
     drawn?.remove();
+    restoreIcon?.();
+    restoreIcon = null;
+    if (!options.client) state.client?.dispose();
     resetState();
   };
   try {
@@ -104,6 +108,7 @@ async function boot(options: AuthPagesOptions) {
     pageUrl: location.origin,
     language: state.language?.culture,
     sessionStore: tokenDtoStore({ cookieDomain: site.cookieDomain }),
+    refresh: { beforeExpiry: false },
     navigate: (url) => location.assign(url)
   });
 
@@ -132,22 +137,26 @@ function translate() {
   for (const option of $$('[data-part="languageMenu"] [data-culture]')) {
     option.setAttribute('aria-selected', String(option.dataset.culture === state.language?.culture));
   }
-  if (!state.app) document.title = t(state.config.title || 'Login');
+  if (!state.app) document.title = t(state.config.title || state.config.organization || 'Login');
   refreshText();
 }
 
 function applyBranding() {
-  const { title, logo, primaryColor, footnote } = state.config;
+  const { title, logo, icon, primaryColor, footnote } = state.config;
+  const organization = [state.config.organization, title].find((name) => typeof name === 'string' && name) ?? '';
   if (typeof primaryColor === 'string' && /^#[0-9a-f]{3,8}$/i.test(primaryColor)) {
     state.host.style.setProperty('--primary', primaryColor);
   }
+  state.host.classList.toggle('light-primary', isLightColor(getComputedStyle(state.host).getPropertyValue('--primary')));
   const image = part<HTMLImageElement>('logo');
   if (image && typeof logo === 'string' && logo) {
     image.src = logo;
-    image.alt = title ?? '';
+    image.classList.remove('shift');
+    image.alt = organization;
     image.hidden = false;
   }
-  setText('brandName', typeof title === 'string' ? title : '');
+  if (organization || logo) setText('brandName', organization);
+  if (typeof icon === 'string' && icon) restoreIcon = setIcon(icon);
   if (typeof footnote === 'string') setText('footnote', footnote);
 
   const list = languages();
@@ -169,6 +178,19 @@ function applyBranding() {
     item.append(button);
     return item;
   }));
+}
+
+function setIcon(address: string): () => void {
+  const before = [...document.querySelectorAll('link[rel~="icon"]')];
+  const link = document.createElement('link');
+  link.rel = 'icon';
+  link.href = address;
+  for (const other of before) other.remove();
+  document.head.append(link);
+  return () => {
+    link.remove();
+    document.head.append(...before);
+  };
 }
 
 const listening = () => ({ signal: state.signal });
@@ -407,7 +429,9 @@ async function startLogin() {
 async function showSignIn() {
   const providers = state.client.getProviders();
   show('signIn');
-  state.providers = await providers;
+  const offered = await providers;
+  const { microsoft, google } = state.config.providers ?? {};
+  state.providers = { ...offered, microsoft: offered.microsoft && microsoft === true, google: offered.google && google === true };
   for (const button of $$('[data-provider]')) button.hidden = !state.providers[button.dataset.provider as Provider];
   part('providers')?.classList.toggle('open', state.providers.microsoft || state.providers.google);
 }
@@ -755,7 +779,7 @@ async function allowApp(event: Event) {
 }
 
 async function switchAccount() {
-  await state.client.signOut();
+  void state.client.signOut();
   state.appCode = null;
   formOf('signIn')?.reset();
   await showSignIn();

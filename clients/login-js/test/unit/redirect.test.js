@@ -35,7 +35,7 @@ test('handleRedirect exchanges the code once and returns the return address', as
   assert.equal(result.kind, 'signedIn');
   assert.equal(result.returnUrl, '/orders');
   assert.deepEqual(identity.calls[0].body, { appId: 'demo-app', code: 'abc', codeVerifier: verifier });
-  assert.ok(JSON.parse(storage.getItem('loginjs.session')).accessToken);
+  assert.ok(JSON.parse(storage.getItem('token')).Token);
   assert.equal(storage.getItem('loginjs.session.redirect'), null);
 });
 
@@ -63,7 +63,7 @@ test('a step that the account now owes, or an answer of the old shape, gives no 
   for (let i = 0; i < 2; i++) {
     await auth.signInWithPage({});
     assert.deepEqual(await auth.handleRedirect('http://app.test/Auth/Token?AuthCode=abc'), { kind: 'refused', reason: 'invalidCode' });
-    assert.equal(storage.getItem('loginjs.session'), null);
+    assert.equal(storage.getItem('token'), null);
   }
 });
 

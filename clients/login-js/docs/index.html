@@ -168,7 +168,7 @@
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor"/></svg>
       Login JS
     </div>
-    <p class="ver">v0.3.0</p>
+    <p class="ver">v0.4.0</p>
     <div class="groups">
       <div>
         <h2>Guide</h2>
@@ -181,7 +181,12 @@
         <a href="#flow-headless">Headless sign-in</a>
         <a href="#flow-redirect">Sign-in through the page</a>
         <a href="#flow-token">Getting a token</a>
+        <a href="#flow-renewal">Automatic renewal</a>
         <a href="#flow-states">User states</a>
+        <a href="#flow-own-ui">Every step in your own UI</a>
+        <a href="#flow-native">React Native and Expo</a>
+        <a href="#flow-shared">Next to Blazor apps</a>
+        <a href="#auth-pages">Auth pages in your app</a>
       </div>
       <div>
         <h2>Functions</h2>
@@ -192,8 +197,13 @@
         <a class="fnl" href="#completeMfa">completeMfa</a>
         <a class="fnl" href="#signInWithPage">signInWithPage</a>
         <a class="fnl" href="#handleRedirect">handleRedirect</a>
+        <a class="fnl" href="#steps">Other sign-in steps</a>
+        <a class="fnl" href="#accounts">Password and email</a>
+        <a class="fnl" href="#devices">Devices and app codes</a>
         <a class="fnl" href="#getToken">getToken</a>
+        <a class="fnl" href="#fetch">fetch</a>
         <a class="fnl" href="#signOut">signOut</a>
+        <a class="fnl" href="#dispose">dispose</a>
       </div>
       <div>
         <h2>Reference</h2>
@@ -213,12 +223,12 @@
       <div class="arch" role="img" aria-label="Your app calls Login JS; Login JS talks to ShiftIdentity">
         <div class="node">
           <strong>Your app</strong>
-          <p>Plain JS, React, Vue, Blazor, a PWA</p>
+          <p>Plain JS, React, Vue, React Native, a PWA</p>
         </div>
         <div class="link">getUser<br>onUserChange<br>signIn<br>getToken</div>
         <div class="node core">
           <strong>Login JS</strong>
-          <ul><li>The signed-in user</li><li>Session in <code>localStorage</code></li><li>Token refresh</li></ul>
+          <ul><li>The signed-in user</li><li>The stored session</li><li>Token renewal</li></ul>
         </div>
         <div class="link">v2/login<br>refresh<br>code exchange</div>
         <div class="node">
@@ -232,7 +242,7 @@
 
     <section id="glance" class="part">
       <h2>API at a glance</h2>
-      <p class="intro">Ten functions: <code>create</code> makes a client, and the client has the other nine.</p>
+      <p class="intro"><code>create</code> makes a client. These are the calls most apps need; the steps of a sign-in and the account calls follow under <a href="#functions">Functions</a>.</p>
       <table class="glance">
         <tr class="grp"><td colspan="3">Setup</td></tr>
         <tr><td><a class="mono" href="#create">LoginJS.create(options)</a></td><td>Makes one client for your app.</td><td class="kind">returns client</td></tr>
@@ -247,7 +257,8 @@
         <tr class="grp"><td colspan="3">Session</td></tr>
         <tr><td><a class="mono" href="#getToken">getToken()</a></td><td>A fresh access token for your API calls.</td><td class="kind">async</td></tr>
         <tr><td><a class="mono" href="#fetch">fetch(input, init?)</a></td><td>Calls your API with a fresh access token.</td><td class="kind">async</td></tr>
-        <tr><td><a class="mono" href="#signOut">signOut()</a></td><td>Signs out on this device.</td><td class="kind">async</td></tr>
+        <tr><td><a class="mono" href="#signOut">signOut()</a></td><td>Ends the session, here and on the server.</td><td class="kind">async</td></tr>
+        <tr><td><a class="mono" href="#dispose">dispose()</a></td><td>Stops the timers and listeners of this client.</td><td class="kind">sync</td></tr>
       </table>
     </section>
 
@@ -271,8 +282,7 @@ import LoginJS from '@shift-software/login-js';</code></pre>
       </div>
 <pre><code>const auth = LoginJS.create({
   identityUrl: 'https://identity.example.com',
-  appId: 'my-app',
-  storageKey: 'my-app.session'
+  appId: 'my-app'
 });
 
 auth.onUserChange(user =&gt; render(user));</code></pre>
@@ -304,8 +314,8 @@ auth.onUserChange(user =&gt; render(user));</code></pre>
             <div class="seq-row"><div class="msg back" style="grid-column:1/3;--span:2"><span class="o ok">signedIn</span></div></div>
           </div>
         </div></div>
-        <p class="caption">If the account must change its password or enrol in MFA, <code>signIn</code> answers
-          <span class="o step">stepRequired</span> and the app sends the user to the page instead.</p>
+        <p class="caption">If the account must change its password or set up MFA, <code>signIn</code> answers
+          <span class="o step">stepRequired</span>. Your app can <a href="#flow-own-ui">draw that step too</a>, or send the user to Identity's page.</p>
       </section>
 
       <section id="flow-redirect">
@@ -364,7 +374,25 @@ auth.onUserChange(user =&gt; render(user));</code></pre>
           </ol>
         </div></div>
         <p class="caption">After a failed refresh it waits before trying again, longer each time, so a down server is
-          not flooded. The session is kept until Identity actually refuses it.</p>
+          not flooded. The session is kept until Identity actually refuses it. A refresh whose answer is lost is sent
+          again at once, because a server that replaces refresh tokens gives a lost answer again for only a few seconds.</p>
+      </section>
+
+      <section id="flow-renewal">
+        <h3>Automatic renewal</h3>
+        <p class="prose">The token is renewed in three ways, all through the same single refresh:</p>
+        <table>
+          <tr><th>When</th><th>Setting</th><th>Default</th></tr>
+          <tr><td><code>getToken()</code> or <code>fetch()</code> finds it expired, or with less than a minute left</td><td>none</td><td>always on</td></tr>
+          <tr><td>A minute before it expires</td><td><code>refresh.beforeExpiry</code></td><td>on</td></tr>
+          <tr><td>At start, and then on an interval</td><td><code>refresh.everySeconds</code>, at least 10</td><td>off</td></tr>
+        </table>
+<pre><code>const auth = LoginJS.create({ identityUrl, refresh: { everySeconds: 50 } });</code></pre>
+        <p>The timers run only while the page is visible, because Identity counts each renewal as the user being active.
+          A page that is shown again renews at once when it is due. Tabs of one app take turns, so they send one refresh
+          between them, and a token that another tab or app renewed is used as it is.</p>
+        <p>Use the interval only when a change Identity makes to the user, such as new permissions or a disabled account,
+          must reach an open page sooner than the token's lifetime.</p>
       </section>
 
       <section id="flow-states">
@@ -396,6 +424,102 @@ auth.onUserChange(user =&gt; render(user));</code></pre>
           stays in Signed in; it calls the listeners only if the user's details changed. Sign-in and sign-out in another
           tab move this tab too.</p>
       </section>
+
+      <section id="flow-own-ui">
+        <h3>Every step in your own UI</h3>
+        <p class="prose">Every step answers with the same outcomes as <code>signIn</code>, so one function can move
+          between your screens. The auth pages are built on these same calls.</p>
+        <table>
+          <tr><th>Answer</th><th>Show</th><th>Then call</th></tr>
+          <tr><td><code>mfaRequired</code></td><td>A code field</td><td class="mono">completeMfa(code)</td></tr>
+          <tr><td><code>stepRequired</code>, step <code>password</code></td><td>The current password</td><td class="mono">confirmPassword(password)</td></tr>
+          <tr><td><code>stepRequired</code>, step <code>passwordChange</code></td><td>A new password</td><td class="mono">changePassword(newPassword)</td></tr>
+          <tr><td><code>stepRequired</code>, step <code>mfaEnrollment</code></td><td><code>authenticator.svg</code> (a QR code) or <code>authenticator.secret</code>, and a code field</td><td class="mono">confirmAuthenticator(code)</td></tr>
+          <tr><td><code>stepRequired</code>, step <code>mfaRecovery</code></td><td>Username, password and the administrator's recovery code</td><td class="mono">recoverAuthenticator(details)</td></tr>
+          <tr><td><code>stepRequired</code>, step <code>emailVerification</code></td><td>A button that sends the email</td><td class="mono">requestEmailVerification(identifier)</td></tr>
+          <tr><td><code>returnToLogin</code></td><td>The sign-in form again</td><td class="mono">signIn(credentials)</td></tr>
+        </table>
+        <p>When <code>canContinue</code> is false the step cannot go on from here: start the sign-in again, or use
+          Identity's page. <code>cancelStep()</code> drops a step the user leaves.</p>
+      </section>
+
+      <section id="flow-native">
+        <h3>React Native and Expo</h3>
+        <p class="prose">The core needs no page. Give it storage, crypto and the app's state; storage may be
+          asynchronous. <code>examples/expo</code> in the repository is a small app with its own sign-in, MFA, password
+          change, authenticator setup and forgot-password screens.</p>
+<pre><code>import { create } from '@shift-software/login-js';
+import * as Crypto from 'expo-crypto';
+import { AppState } from 'react-native';
+
+export const auth = create({
+  identityUrl: 'https://identity.example.com',
+  storage: secureStorage,   <span class="c">// getItem, setItem and removeItem that return promises</span>
+  crypto: Crypto,
+  visibility: {
+    isVisible: () =&gt; AppState.currentState === 'active',
+    onChange(listener) {
+      const subscription = AppState.addEventListener('change', listener);
+      return () =&gt; subscription.remove();
+    }
+  }
+});
+
+await auth.ready;           <span class="c">// the stored session is read; getUser() is right from here on</span></code></pre>
+        <p>Every other call waits for the stored session by itself, and a sign-in or a renewal answers only after the new
+          session is saved. Keep the session in <code>expo-secure-store</code>, in parts: a session can be longer than the
+          2048 bytes some iOS versions accept. The example's <code>secure-storage.js</code> does that.</p>
+        <p>Identity's page, and Microsoft and Google, which go through it, come back on a deep link. Register your app's
+          scheme as its RedirectUri, for example <code>myapp://auth</code>, and pass the address back in:</p>
+<pre><code>let returned;
+const auth = create({
+  <span class="c">// as above, and:</span>
+  appId: 'my-app',
+  navigate: async (url) =&gt; {
+    const result = await WebBrowser.openAuthSessionAsync(url, 'myapp://auth');
+    returned = result.type === 'success' ? result.url : undefined;
+  }
+});
+
+await auth.signInWithPage();
+if (returned) await auth.handleRedirect(returned);</code></pre>
+      </section>
+
+      <section id="flow-shared">
+        <h3>Next to Blazor apps</h3>
+        <p class="prose">Login JS keeps the session where ShiftIdentity's Blazor apps keep theirs, so a user who is already signed in
+          stays signed in. With <code>cookieDomain</code> the refresh token is in the cookie that all apps under that domain
+          share; set it whenever the Blazor apps set theirs.</p>
+<pre><code>const auth = LoginJS.create({ identityUrl, appId, cookieDomain: 'example.com' });
+const token = await auth.getToken();   <span class="c">// signs in by itself when another app already has</span></code></pre>
+        <p>Call <code>getToken()</code> once at start: <code>getUser()</code> is <code>null</code> until this app has its own
+          access token. A sign-out in another app is noticed at the next check, and another user's sign-in there
+          changes the user here.</p>
+      </section>
+
+      <section id="auth-pages">
+        <h3>Auth pages in your app</h3>
+        <p class="prose">Login JS can draw the sign-in itself, with every step, in an element of your page. Without a
+          <code>config</code> the pages carry Shift Software's logo and yellow, and offer only the username and password.</p>
+<pre><code>import { mountAuthPages } from '@shift-software/login-js/auth-pages';
+
+const unmount = await mountAuthPages({
+  root: document.getElementById('sign-in'),
+  client: auth,
+  config: { organization: 'Contoso', logo: '/logo.svg', icon: '/favicon.svg', primaryColor: '#0f766e', providers: { microsoft: true } },
+  returnUrl: '/orders',
+  onSignedIn: (returnUrl) =&gt; { unmount(); router.navigate(returnUrl); }
+});</code></pre>
+        <table>
+          <tr><th>config</th><th>Meaning</th></tr>
+          <tr><td><code>organization</code></td><td>The name beside the logo. Without it, <code>title</code> is shown there, and with only a <code>logo</code> no name is shown.</td></tr>
+          <tr><td><code>logo</code>, <code>icon</code></td><td>Addresses of the logo and of the browser tab's icon. Your app's own icon comes back on <code>unmount()</code>.</td></tr>
+          <tr><td><code>title</code></td><td>The browser tab's title. Only when Identity shows the pages; in an app your title stays.</td></tr>
+          <tr><td><code>primaryColor</code>, <code>footnote</code></td><td>The main colour as <code>#rrggbb</code>, and a line under the card. Text on a light colour turns dark by itself.</td></tr>
+          <tr><td><code>providers</code></td><td><code>{ microsoft, google }</code>. Each button is off until it is <code>true</code>, and shows only when the server offers it too.</td></tr>
+          <tr><td><code>languages</code>, <code>fonts</code>, <code>helpGuideUrl</code></td><td>The languages to offer (<code>'en-US'</code>, <code>'ar-IQ'</code>, <code>'ku-IQ'</code>, <code>'ru-RU'</code>, or an object with <code>rtl</code>, <code>font</code> and <code>strings</code>), their fonts, and a help link.</td></tr>
+        </table>
+      </section>
     </section>
 
     <section class="part" id="functions">
@@ -410,9 +534,17 @@ auth.onUserChange(user =&gt; render(user));</code></pre>
           <tr><th>Name</th><th>Type</th><th>Meaning</th></tr>
           <tr><td><code>identityUrl</code></td><td>string</td><td>Address of the ShiftIdentity server.</td></tr>
           <tr><td><code>appId</code></td><td>string</td><td>Your app's id in Identity. Needed only for sign-in through the page.</td></tr>
-          <tr><td><code>storageKey</code></td><td>string, default <code>loginjs.session</code></td><td>The <code>localStorage</code> key where the session is kept.</td></tr>
+          <tr><td><code>cookieDomain</code></td><td>string</td><td>The domain whose apps share one session. See <a href="#flow-shared">Next to Blazor apps</a>.</td></tr>
+          <tr><td><code>storageKey</code></td><td>string</td><td>Keeps the session under a key of its own, apart from the Blazor apps.</td></tr>
           <tr><td><code>pageUrl</code></td><td>string, default <code>identityUrl</code></td><td>Where Identity's login page is, when it is not on the API's address.</td></tr>
-          <tr><td><code>storage</code>, <code>fetch</code>, <code>now</code>, <code>navigate</code></td><td>functions</td><td>Replace the browser's own, for tests and other runtimes.</td></tr>
+          <tr><td><code>language</code></td><td>string</td><td>The language of the emails Identity sends, for example <code>ar-IQ</code>.</td></tr>
+          <tr><td><code>refresh</code></td><td><code>{ beforeExpiry?, everySeconds? }</code></td><td>When to renew without a call. See <a href="#flow-renewal">Automatic renewal</a>.</td></tr>
+          <tr><td><code>storage</code></td><td>object, default <code>localStorage</code></td><td><code>getItem</code>, <code>setItem</code> and <code>removeItem</code>; all three may return promises.</td></tr>
+          <tr><td><code>sessionStore</code></td><td>object</td><td>Keeps the session elsewhere: <code>read</code>, <code>write</code> and <code>clear</code>.</td></tr>
+          <tr><td><code>crypto</code></td><td>object, default the browser's</td><td><code>getRandomValues</code>, <code>randomUUID</code> and <code>digest</code>. <code>expo-crypto</code> fits as it is.</td></tr>
+          <tr><td><code>visibility</code></td><td>object, default the page's</td><td><code>isVisible()</code> and <code>onChange(listener)</code>, for apps without a page.</td></tr>
+          <tr><td><code>navigate</code></td><td>function</td><td>Opens an address; may return a promise. Default: the browser goes there.</td></tr>
+          <tr><td><code>fetch</code>, <code>now</code></td><td>functions</td><td>Replace the browser's own, for tests.</td></tr>
         </table>
       </article>
 
@@ -441,7 +573,7 @@ unsubscribe();</code></pre>
         <div class="outs">
           <span class="o ok">signedIn</span><span>Done. <code>user</code> holds the signed-in user.</span>
           <span class="o step">mfaRequired</span><span>Ask for the code and call <a href="#completeMfa">completeMfa</a>.</span>
-          <span class="o step">stepRequired</span><span>The account needs a step only the page does. <code>step</code> is <code>passwordChange</code>, <code>mfaEnrollment</code>, <code>mfaRecovery</code> or <code>emailVerification</code>; use <a href="#signInWithPage">signInWithPage</a>.</span>
+          <span class="o step">stepRequired</span><span>The account needs another step first. <code>step</code> is <code>password</code>, <code>passwordChange</code>, <code>mfaEnrollment</code>, <code>mfaRecovery</code> or <code>emailVerification</code>; see <a href="#flow-own-ui">Every step in your own UI</a>, or use <a href="#signInWithPage">signInWithPage</a>.</span>
           <span class="o stop">refused</span><span><code>reason</code> is the server's: <code>invalidProof</code> (wrong password or user, or a wrong MFA code, which can be retried), <code>attemptsExhausted</code> (too many wrong attempts; the server sets the limit, 10 in 15 minutes by default), <code>accountUnavailable</code>, <code>passwordSignInDisabled</code>, <code>noPendingSignIn</code>. When the server says more, <code>serverMessage</code> and <code>passwordFailure</code> carry it.</span>
           <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. Try again later. <code>cause</code> says why: <code>network</code> (no answer; browsers hide whether it was the network or CORS), <code>timeout</code> (no answer in 30 seconds) or <code>server</code> (an error answer, with its HTTP <code>status</code>).</span>
         </div>
@@ -452,7 +584,45 @@ if (result.kind === 'mfaRequired') showCodeField();</code></pre>
       <article class="fn" id="completeMfa">
         <div class="fn-head"><h3><b>completeMfa</b>(code)</h3><span class="kind">async</span></div>
         <p>Finishes a sign-in that answered <span class="o step">mfaRequired</span>, with the code from the user's
-          authenticator app or a recovery code. Resolves with the same outcomes as <a href="#signIn">signIn</a>.</p>
+          authenticator app. Resolves with the same outcomes as <a href="#signIn">signIn</a>.</p>
+      </article>
+
+      <article class="fn" id="steps">
+        <div class="fn-head"><h3>Other sign-in steps</h3><span class="kind">async</span></div>
+        <p>All resolve with <a href="#signIn">signIn</a>'s outcomes, and with <code>returnToLogin</code> when the user
+          must sign in again. <code>passwordChanged</code> and <code>authenticatorChanged</code> on an outcome say what was done.</p>
+        <table>
+          <tr><th>Function</th><th>Does</th></tr>
+          <tr><td><code>confirmPassword(password)</code></td><td>Proves the current password.</td></tr>
+          <tr><td><code>changePassword(newPassword)</code></td><td>Sets the new password. A refusal carries <code>passwordFailure</code>: <code>tooShort</code>, <code>tooLong</code>, <code>invalidText</code>, <code>blocked</code> or <code>sameAsCurrent</code>.</td></tr>
+          <tr><td><code>confirmAuthenticator(code)</code></td><td>Finishes the setup of an authenticator app.</td></tr>
+          <tr><td><code>recoverAuthenticator({ username, password, recoveryCode })</code></td><td>Starts over with an administrator's recovery code and sets up a new app.</td></tr>
+          <tr><td><code>cancelStep()</code></td><td>Drops the step that is waiting.</td></tr>
+          <tr><td><code>getProviders()</code></td><td>Whether Identity offers <code>microsoft</code> and <code>google</code>. Apps reach both through <a href="#signInWithPage">signInWithPage</a>.</td></tr>
+        </table>
+      </article>
+
+      <article class="fn" id="accounts">
+        <div class="fn-head"><h3>Password and email</h3><span class="kind">async</span></div>
+        <table>
+          <tr><th>Function</th><th>Does</th></tr>
+          <tr><td><code>requestPasswordReset(identifier)</code></td><td>Emails a link to choose a new password. Answers <code>emailRequested</code> whether or not the account exists.</td></tr>
+          <tr><td><code>requestEmailVerification(identifier)</code></td><td>Emails a link that verifies the address.</td></tr>
+          <tr><td><code>openSecurityLink({ grant, purpose })</code></td><td>Opens such a link, with the <code>grant</code> and <code>purpose</code> from its address. <code>linkOpened</code> has a <code>handle</code> and the <code>maskedTarget</code> to show.</td></tr>
+          <tr><td><code>completePasswordReset(handle, newPassword)</code></td><td>Sets the password. Answers <code>passwordReset</code>.</td></tr>
+          <tr><td><code>completeEmailVerification(handle)</code></td><td>Verifies the address. Answers <code>emailVerified</code>.</td></tr>
+        </table>
+      </article>
+
+      <article class="fn" id="devices">
+        <div class="fn-head"><h3>Devices and app codes</h3><span class="kind">async</span></div>
+        <table>
+          <tr><th>Function</th><th>Does</th></tr>
+          <tr><td><code>readDevice(userCode)</code></td><td>What a screen that shows this code asks for.</td></tr>
+          <tr><td><code>approveDevice(userCode, { username, password })</code></td><td>Signs the screen in with this account.</td></tr>
+          <tr><td><code>denyDevice(userCode)</code></td><td>Refuses it.</td></tr>
+          <tr><td><code>createAppCode({ appId, codeChallenge, returnUrl })</code></td><td>The code that Identity's own page hands back to an app. Only Identity's session can create one.</td></tr>
+        </table>
       </article>
 
       <article class="fn" id="signInWithPage">
@@ -468,7 +638,7 @@ if (result.kind === 'mfaRequired') showCodeField();</code></pre>
 
       <article class="fn" id="handleRedirect">
         <div class="fn-head"><h3><b>handleRedirect</b>(url?)</h3><span class="kind">async</span></div>
-        <p>Call it on your callback page, which Identity opens at <code>&lt;your app's RedirectUri&gt;/Auth/Token</code>. It reads the one-time code from the address (or from <code>url</code>), exchanges it for a session,
+        <p>Call it on your callback page, which Identity opens at <code>&lt;your app's RedirectUri&gt;/Auth/Token</code>. It reads the one-time code from the address (or from <code>url</code>, which an app without a page passes), exchanges it for a session,
           stores it, and tells you where to go next.</p>
         <h4>Resolves with</h4>
         <div class="outs">
@@ -514,8 +684,17 @@ if (t.kind === 'tokenAvailable') {
 
       <article class="fn" id="signOut">
         <div class="fn-head"><h3><b>signOut</b>()</h3><span class="kind">async</span></div>
-        <p>Clears the stored session and calls the <a href="#onUserChange">onUserChange</a> listeners with
-          <code>null</code>. ShiftIdentity has no sign-out route yet, so the refresh token stays valid on the server until it expires.</p>
+        <p>Clears the stored session, calls the <a href="#onUserChange">onUserChange</a> listeners with
+          <code>null</code>, and then ends the session on the server. The user is signed out here at once; the promise
+          waits for the server three seconds at most, and no answer is an error.</p>
+        <p>The server ends the session only when it replaces refresh tokens (<code>RotateRefreshTokens</code>). Without it
+          there is no session to end, and the refresh token works until it expires.</p>
+      </article>
+
+      <article class="fn" id="dispose">
+        <div class="fn-head"><h3><b>dispose</b>()</h3><span class="kind">sync</span></div>
+        <p>Stops this client's timers and its listeners for other tabs. The session stays stored. Most apps keep one
+          client for as long as they run and never need it.</p>
       </article>
     </section>
 
@@ -544,8 +723,9 @@ if (t.kind === 'tokenAvailable') {
         <tr><td><span class="o ok">signedIn</span></td><td>Continue; the user is signed in.</td><td class="mono">signIn · completeMfa · handleRedirect</td></tr>
         <tr><td><span class="o ok">tokenAvailable</span></td><td>Send the request.</td><td class="mono">getToken</td></tr>
         <tr><td><span class="o step">mfaRequired</span></td><td>Ask for the MFA code.</td><td class="mono">signIn</td></tr>
-        <tr><td><span class="o step">stepRequired</span></td><td>Send the user to the login page.</td><td class="mono">signIn · completeMfa</td></tr>
-        <tr><td><span class="o stop">refused</span></td><td>Show the reason; let the user try again.</td><td class="mono">signIn · completeMfa · handleRedirect</td></tr>
+        <tr><td><span class="o step">stepRequired</span></td><td>Show that step, or send the user to the login page.</td><td class="mono">signIn and every step</td></tr>
+        <tr><td><span class="o step">returnToLogin</span></td><td>Show the sign-in form again.</td><td class="mono">the steps after signIn</td></tr>
+        <tr><td><span class="o stop">refused</span></td><td>Show the reason; let the user try again.</td><td class="mono">everything but getToken</td></tr>
         <tr><td><span class="o stop">signInRequired</span></td><td>Sign the user in again.</td><td class="mono">getToken</td></tr>
         <tr><td><span class="o wait">temporarilyUnavailable</span></td><td>Wait and retry; nothing is lost.</td><td class="mono">signIn · completeMfa · getToken</td></tr>
       </table>

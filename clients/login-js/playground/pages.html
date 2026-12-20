@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login JS auth pages</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/playground/pages.css">
+</head>
+<body class="getting-ready">
+<aside id="playground" dir="ltr" lang="en">
+  <p id="toast" role="status" hidden></p>
+  <div id="panel" hidden>
+    <header>
+      <h2>Auth pages</h2>
+      <button type="button" id="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </header>
+    <input id="search" type="search" placeholder="Find a page or state" aria-label="Find a page or state" autocomplete="off">
+    <nav id="states" aria-label="Pages and states"></nav>
+    <form id="look">
+      <div class="pair">
+        <label>Language
+          <select name="lang">
+            <option value="en-US">English</option>
+            <option value="ar-IQ">Arabic</option>
+            <option value="ku-IQ">Kurdish</option>
+            <option value="ru-RU">Russian</option>
+          </select>
+        </label>
+        <label>Direction
+          <select name="dir">
+            <option value="">Automatic</option>
+            <option value="ltr">Left to right</option>
+            <option value="rtl">Right to left</option>
+          </select>
+        </label>
+      </div>
+      <fieldset class="pair" aria-label="Sign-in options">
+        <label class="toggle"><input type="checkbox" name="microsoft"> Microsoft</label>
+        <label class="toggle"><input type="checkbox" name="google"> Google</label>
+      </fieldset>
+      <label>Branding
+        <select name="brand">
+          <option value="">Shift Software (default)</option>
+          <option value="sample">Sample organization</option>
+          <option value="own">Your own</option>
+        </select>
+      </label>
+      <fieldset id="own" aria-label="Your own branding" hidden>
+        <label>Organization <input name="organization"></label>
+        <label>Tab title <input name="title"></label>
+        <label>Logo address <input name="logo" inputmode="url"></label>
+        <label>Tab icon address <input name="icon" inputmode="url"></label>
+        <label>Footnote <input name="footnote"></label>
+        <label>Main colour <input name="primaryColor" type="color" value="#f8cb4e"></label>
+      </fieldset>
+    </form>
+  </div>
+  <div id="bar">
+    <button type="button" id="previous" aria-label="Previous state"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
+    <button type="button" id="open" aria-expanded="false" aria-controls="panel"><span id="current"></span></button>
+    <button type="button" id="next" aria-label="Next state"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+  </div>
+</aside>
+<script type="module" src="/playground/pages.js"></script>
+</body>
+</html>

@@ -13,23 +13,29 @@ export function v2(route: string, values: Record<string, string> = {}): string {
   return '/' + IdentityV2Routes.base + '/' + route.replace(/\{(\w+)[^}]*\}/g, (_, name: string) => encodeURIComponent(values[name] ?? ''));
 }
 
-export function postJson(context: Context, path: string, body: unknown, headers?: Record<string, string>): Promise<Response> {
-  return send(context, 'POST', path, body, headers);
+export interface SendOptions {
+  timeoutMs?: number;
+  keepalive?: boolean;
+}
+
+export function postJson(context: Context, path: string, body: unknown, headers?: Record<string, string>, options?: SendOptions): Promise<Response> {
+  return send(context, 'POST', path, body, headers, options);
 }
 
 export function getJson(context: Context, path: string, headers?: Record<string, string>): Promise<Response> {
   return send(context, 'GET', path, undefined, headers);
 }
 
-async function send(context: Context, method: string, path: string, body: unknown, headers?: Record<string, string>): Promise<Response> {
+async function send(context: Context, method: string, path: string, body: unknown, headers?: Record<string, string>, options?: SendOptions): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), context.timeoutMs);
+  const timer = setTimeout(() => controller.abort(), options?.timeoutMs ?? context.timeoutMs);
   try {
     const response = await context.fetch(context.identityUrl + path, {
       method,
       headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), Accept: 'application/json', ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: controller.signal
+      signal: controller.signal,
+      ...(options?.keepalive ? { keepalive: true } : {})
     });
     return { status: response.status, body: parseObject(await response.text()) };
   } catch {

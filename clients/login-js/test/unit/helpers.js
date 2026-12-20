@@ -1,6 +1,7 @@
 import { create } from '../../src/index.ts';
 
 export const IDENTITY = 'https://identity.test';
+export const OLD_REFRESH = '/api/Auth/Refresh';
 
 export function memoryStorage() {
   const items = new Map();
@@ -35,7 +36,7 @@ export function fakeIdentity(routes) {
     const path = url.slice(IDENTITY.length);
     const request = { path, method: init.method, headers: init.headers, body: init.body === undefined ? undefined : JSON.parse(init.body) };
     calls.push(request);
-    const queue = routes[path];
+    const queue = routes[path] ?? (path === OLD_REFRESH ? [{ status: 400, body: { Entity: null } }] : undefined);
     if (!queue || queue.length === 0) throw new Error('No answer queued for ' + path);
     let answer = queue.length > 1 ? queue.shift() : queue[0];
     if (typeof answer === 'function') answer = await answer(request);

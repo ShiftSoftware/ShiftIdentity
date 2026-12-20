@@ -10,10 +10,13 @@ export interface PageLanguage {
 }
 
 export interface PageConfig {
+  organization?: string;
   title?: string;
   logo?: string;
+  icon?: string;
   primaryColor?: string;
   footnote?: string;
+  providers?: { microsoft?: boolean; google?: boolean };
   helpGuideUrl?: string;
   api?: string;
   cookieDomain?: string | boolean;

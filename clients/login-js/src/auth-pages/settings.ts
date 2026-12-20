@@ -36,6 +36,17 @@ export async function loadConfig(url: string): Promise<PageConfig> {
   return (await loadJson(url)) ?? {};
 }
 
+export function isLightColor(color: string): boolean {
+  const digits = /^#([0-9a-f]{3,8})$/i.exec(color.trim())?.[1];
+  if (!digits) return false;
+  const pairs = digits.length < 6 ? [...digits].map((digit) => digit + digit) : digits.match(/../g)!;
+  const [red, green, blue] = pairs.map((pair) => {
+    const value = parseInt(pair, 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 1.05 / (0.2126 * red + 0.7152 * green + 0.0722 * blue + 0.05) < 3;
+}
+
 const originOf = (value: unknown) => {
   try {
     return typeof value === 'string' ? new URL(value).origin : null;
