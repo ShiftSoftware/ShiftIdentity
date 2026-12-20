@@ -7,7 +7,7 @@ import type { Site } from './settings.ts';
 import { resetState, state } from './state.ts';
 import type { PageConfig, ResultScreen } from './state.ts';
 import { AUTH_PAGES_CSS } from './styles.ts';
-import { $, $$, bold, clearInvalid, clearNotices, closeLanguageMenu, formOf, invalid, notice, part, setText, show, t, translateStatic, working } from './ui.ts';
+import { $, $$, bold, clearInvalid, clearNotices, closeLanguageMenu, closeNotice, drawCode, easeHeight, formOf, invalid, notice, part, setText, show, t, translateStatic, working } from './ui.ts';
 
 export type { PageConfig };
 
@@ -122,7 +122,6 @@ async function boot(options: AuthPagesOptions) {
     requestVerification: () => startEmailRequest('verify', false)
   };
   await start[state.route]();
-  state.booting = false;
 }
 
 function readRoute() {
@@ -133,7 +132,7 @@ function readRoute() {
 
 function translate() {
   translateStatic();
-  setText('languageLabel', (state.language?.culture ?? 'en').split('-')[0]);
+  setText('languageLabel', state.language?.label ?? '');
   for (const option of $$('[data-part="languageMenu"] [data-culture]')) {
     option.setAttribute('aria-selected', String(option.dataset.culture === state.language?.culture));
   }
@@ -165,15 +164,17 @@ function applyBranding() {
   part('language').hidden = false;
   menu.replaceChildren(...list.map((language) => {
     const item = document.createElement('li');
+    item.setAttribute('role', 'presentation');
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('role', 'option');
     button.dataset.culture = language.culture;
+    button.lang = language.culture;
     button.textContent = language.label;
     button.addEventListener('click', async () => {
       closeLanguageMenu();
       await applyLanguage(language, true);
-      translate();
+      easeHeight(translate);
     }, listening());
     item.append(button);
     return item;
@@ -222,6 +223,20 @@ function wire() {
     if (event.key === 'Escape') closeLanguageMenu();
   }, listening());
 
+  part('languageMenu')?.addEventListener('keydown', (event) => {
+    const options = $$('[role="option"]', part('languageMenu'));
+    const at = options.indexOf(document.activeElement as HTMLElement);
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    options.at(next % options.length)?.focus();
+  }, listening());
+
+  state.root.addEventListener('click', (event) => {
+    const close = (event.target as Element).closest('[data-part="noticeClose"]');
+    if (close) closeNotice(close.closest<HTMLElement>('[data-part="noticeRegion"]')!, true);
+  }, listening());
+
   for (const button of $$('[data-reveal]')) {
     button.setAttribute('aria-pressed', 'false');
     button.addEventListener('click', () => {
@@ -237,10 +252,20 @@ function wire() {
   if (!state.app) addEventListener('popstate', () => goBack(true), listening());
 
   for (const input of $$<HTMLInputElement>('input[data-code="digits"]')) {
+    drawCode(input);
+    const caretToEnd = () => {
+      if (input.selectionStart === input.selectionEnd) input.setSelectionRange(input.value.length, input.value.length);
+    };
+    for (const event of ['focus', 'click', 'keyup']) input.addEventListener(event, caretToEnd, listening());
     input.addEventListener('input', () => {
       input.value = input.value.replace(/\D/g, '').slice(0, 8);
+      drawCode(input);
       if (input.value.length === 6 && input.form && !input.form.classList.contains('working')) input.form.requestSubmit();
     }, listening());
+  }
+  for (const button of $$('[data-paste]')) {
+    button.hidden = !navigator.clipboard?.readText;
+    button.addEventListener('click', () => pasteCode($<HTMLInputElement>('input', button.parentElement!)), listening());
   }
   for (const input of $$<HTMLInputElement>('input[data-code="device"]')) {
     input.addEventListener('input', () => {
@@ -287,6 +312,21 @@ function wire() {
     state.result = null;
     result?.onAction();
   });
+}
+
+async function pasteCode(input: HTMLInputElement) {
+  const text = await navigator.clipboard.readText().catch(() => '');
+  const code = /(?<!\d)\d{3,4}[\s-]?\d{3,4}(?!\d)/.exec(text)?.[0].replace(/\D/g, '');
+  if (!code) return invalid(input, "We couldn't paste a 6-digit code. Enter it by hand.");
+  input.value = code;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  if (code.length > 6) input.form?.requestSubmit();
+}
+
+function resetCode(name: string) {
+  const form = formOf(name);
+  form?.reset();
+  if (form) drawCode(form.code);
 }
 
 function go(name: string) {
@@ -409,31 +449,38 @@ async function startLogin() {
     if (token.kind === 'tokenAvailable') return finishSignIn(true);
   }
 
+  if (providerReturn) return catchProviderReturn();
+
   await showSignIn();
   if (link === 'reset') notice('signIn', { text: 'Password reset. Sign in with your new password.', tone: 'success', slot: 'info' });
   if (link === 'verification') notice('signIn', { text: 'Your email is verified. You can now sign in.', tone: 'success', slot: 'info' });
   if (view === 'access' || view === 'recovery') show(view);
   if (view === 'reset') go('reset');
   if (view === 'verification') startEmailRequest('verify', true);
-
-  if (providerReturn) {
-    showWorking('Signing in…');
-    const result = await state.client.handleProviderReturn();
-    history.replaceState(history.state, '', location.pathname + location.search);
-    if (!result) return show('signIn', { back: true });
-    state.providerReturnUrl = result.returnUrl;
-    await afterSignInAttempt(result, result.provider);
-  }
 }
 
-async function showSignIn() {
-  const providers = state.client.getProviders();
-  show('signIn');
-  const offered = await providers;
+async function catchProviderReturn() {
+  const refused = /-error=/.test(location.hash);
+  if (!refused) showWorking('Signing in…');
+  const [result] = await Promise.all([state.client.handleProviderReturn(), refused ? showSignIn() : loadProviders()]);
+  history.replaceState(history.state, '', location.pathname + location.search);
+  if (!result) return show('signIn', { back: true });
+  state.providerReturnUrl = result.returnUrl;
+  await afterSignInAttempt(result, result.provider);
+}
+
+async function loadProviders() {
+  const offered = await state.client.getProviders();
   const { microsoft, google } = state.config.providers ?? {};
   state.providers = { ...offered, microsoft: offered.microsoft && microsoft === true, google: offered.google && google === true };
   for (const button of $$('[data-provider]')) button.hidden = !state.providers[button.dataset.provider as Provider];
   part('providers')?.classList.toggle('open', state.providers.microsoft || state.providers.google);
+}
+
+async function showSignIn() {
+  const providers = loadProviders();
+  show('signIn');
+  await providers;
 }
 
 async function submitSignIn(form: HTMLFormElement) {
@@ -459,7 +506,7 @@ async function afterSignInAttempt(result: any, provider: string | null = null): 
     case 'signedIn':
       return signedIn();
     case 'mfaRequired':
-      formOf('mfa')?.reset();
+      resetCode('mfa');
       return show('mfa');
     case 'stepRequired':
       return stepRequired(result);
@@ -534,7 +581,7 @@ function stepRequired(result: any) {
     const setupKey = part('setupKey');
     setupKey.dataset.key = key;
     setupKey.textContent = key.replace(/(.{4})/g, '$1 ').trim();
-    formOf('enroll')?.reset();
+    resetCode('enroll');
     show('enroll');
     if (result.purpose === 'mfaRecovery' || result.purpose === 'login') {
       notice('enroll', { text: 'You must set up two-factor authentication to continue', tone: 'info' });
@@ -575,12 +622,14 @@ async function signedIn() {
 }
 
 async function submitCode(form: HTMLFormElement, screen: string, send: (code: string) => Promise<unknown>) {
+  drawCode(form.code);
   const code = form.code.value.trim();
   if (!/^\d{6,8}$/.test(code)) return invalid(form.code, 'Enter the code the app shows, using digits only.');
   clearNotices(screen);
   const result = await working(primaryOf(form), () => send(code));
   stepFailureOr(screen, result, () => {
     form.code.value = '';
+    drawCode(form.code);
     notice(screen, { title: 'That password or code was not accepted. Try again.' });
     form.code.focus();
   });
@@ -708,23 +757,20 @@ async function catchPageReturn() {
 
 async function startProvider(button: HTMLElement) {
   clearNotices('signIn');
-  if (state.app) {
-    button.classList.add('busy');
-    (button as HTMLButtonElement).disabled = true;
-    return state.client.signInWithPage({ returnUrl: localReturnPath(state.returnUrl) });
-  }
   const provider = button.dataset.provider as Provider;
-  const returnUrl = state.route === 'authCode' ? location.pathname.replace(/^\/+/, '') + location.search
-    : state.app ? state.returnUrl : state.query.get('ReturnUrl') ?? '';
-  const result = await working(button, () => state.client.signInWithProvider(provider, { returnUrl }));
-  if (result.kind === 'redirecting') {
-    button.classList.add('busy');
-    (button as HTMLButtonElement).disabled = true;
-    return;
-  }
-  state.provider = provider;
-  signInFailure(result);
+  const returnUrl = state.route === 'authCode' ? location.pathname.replace(/^\/+/, '') + location.search : state.query.get('ReturnUrl') ?? '';
+  await working(button, async () => {
+    const result = state.app
+      ? await state.client.signInWithPage({ returnUrl: localReturnPath(state.returnUrl) })
+      : await state.client.signInWithProvider(provider, { returnUrl });
+    if (!result || result.kind === 'redirecting') return cameBack();
+    state.provider = provider;
+    signInFailure(result);
+  });
 }
+
+// The browser can bring back a page that has left as it was, with its buttons still disabled.
+const cameBack = () => new Promise<void>((resolve) => addEventListener('pageshow', () => resolve(), { once: true, ...listening() }));
 
 function appRequest() {
   return {
@@ -774,7 +820,7 @@ async function issueAppCode() {
 async function allowApp(event: Event) {
   await working(event.currentTarget as HTMLElement, async () => {
     location.assign(state.appCode!.callbackUrl);
-    await new Promise(() => {});
+    await cameBack();
   });
 }
 

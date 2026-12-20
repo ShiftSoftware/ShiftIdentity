@@ -17,11 +17,11 @@ export const AUTH_PAGES_CSS = `
   --font: var(--language-font,) "Login Arabic", Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Arabic", Tahoma, Helvetica, Arial, sans-serif;
   --tap: 300ms;
   --fade: 125ms;
-  --settle: 400ms;
+  --settle: 500ms;
   --ease: cubic-bezier(.2, 0, 0, 1);
   --ease-out: cubic-bezier(.2, 0, 0, 1);
   --ease-in: cubic-bezier(.2, 0, 0, 1);
-  --slide: 400ms;
+  --slide: 500ms;
   --slide-ease: cubic-bezier(.2, 0, 0, 1);
   --pad-x: 2.5rem;
   --dir: 1;
@@ -49,6 +49,8 @@ export const AUTH_PAGES_CSS = `
 }
 
 .login-js-auth, .login-js-auth *, .login-js-auth *::before, .login-js-auth *::after { box-sizing: border-box; }
+
+.login-js-auth [hidden] { display: none !important; }
 
 .login-js-auth:lang(ar), .login-js-auth:lang(ku), .login-js-auth:lang(ckb) { line-height: 1.75; }
 .login-js-auth[dir="rtl"] { --dir: -1; }
@@ -90,7 +92,7 @@ export const AUTH_PAGES_CSS = `
   visibility: hidden;
 }
 
-.login-js-auth .card.ready { visibility: visible; }
+.login-js-auth .card.ready { visibility: visible; animation: login-js-fade-in var(--slide) var(--ease-out); }
 .login-js-auth .card.failed { animation: login-js-nudge 420ms var(--ease-out); }
 
 @keyframes login-js-nudge { 20% { translate: -6px 0; } 45% { translate: 5px 0; } 70% { translate: -3px 0; } 100% { translate: 0 0; } }
@@ -132,63 +134,71 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .icon-button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .login-js-auth .icon-button:active { scale: .92; }
 
-.login-js-auth .back { grid-column: 1; grid-row: 1; opacity: 0; visibility: hidden; transition-delay: 0s, 0s, 0s, var(--fade); }
-.login-js-auth .back.shown { opacity: 1; visibility: visible; transition-delay: 0s; }
-.login-js-auth[dir="rtl"] .back svg { scale: -1 1; }
-
-.login-js-auth .language { grid-column: 3; grid-row: 1; justify-self: end; position: relative; }
-
-.login-js-auth .pill-button {
-  display: inline-flex;
-  align-items: center;
-  gap: .25rem;
-  height: 2.25rem;
-  padding: 0 .625rem;
-  border: 0;
-  border-radius: 999px;
-  background: var(--tint);
-  color: var(--text-2);
-  font: 500 .75rem/1 var(--font);
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: background-color var(--tap) var(--ease), scale var(--tap) var(--ease);
+.login-js-auth .back {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  margin-inline-start: -.5rem;
+  opacity: 0;
+  visibility: hidden;
+  translate: calc(var(--dir) * 2rem) 0;
+  transition: background-color var(--tap) var(--ease), scale var(--tap) var(--ease), opacity var(--slide) var(--slide-ease), translate var(--slide) var(--slide-ease), visibility 0s var(--slide);
 }
 
-.login-js-auth .pill-button svg { width: 1rem; height: 1rem; fill: currentColor; }
-.login-js-auth .pill-button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
-.login-js-auth .pill-button:active { scale: .97; }
+.login-js-auth .back.shown { opacity: 1; visibility: visible; translate: 0 0; transition-delay: 0s; }
+.login-js-auth[dir="rtl"] .back svg { scale: -1 1; }
+
+.login-js-auth .foot { display: grid; justify-items: center; gap: .5rem; }
+.login-js-auth .language { position: relative; }
+
+.login-js-auth .language-button {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 2.5rem;
+  padding: 0 .875rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: 500 .875rem/1.2 var(--font);
+  cursor: pointer;
+  transition: background-color var(--tap) var(--ease), color var(--tap) var(--ease);
+}
+
+.login-js-auth .language-button svg { width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.login-js-auth .language-button .chevron { width: .875rem; height: .875rem; stroke-width: 2.25; margin-inline-start: -.125rem; transition: rotate var(--tap) var(--ease); }
+.login-js-auth .language.open .chevron { rotate: 180deg; }
+.login-js-auth .language-button:hover, .login-js-auth .language.open .language-button { background: var(--tint); color: var(--text); }
 
 .login-js-auth .menu {
   position: absolute;
-  inset-inline-end: 0;
-  top: calc(100% + .5rem);
+  inset-inline-start: 50%;
+  bottom: calc(100% + .375rem);
   z-index: 5;
-  min-width: 11rem;
+  width: 13rem;
   margin: 0;
+  margin-inline-start: -6.5rem;
   padding: .375rem;
   list-style: none;
-  border-radius: .75rem;
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4);
-  backdrop-filter: blur(20px) saturate(1.4);
-  border: 1px solid var(--line);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, .18);
+  border-radius: .875rem;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgba(0, 0, 0, .16);
   opacity: 0;
   visibility: hidden;
-  transform: translateY(-.375rem) scale(.97);
-  transform-origin: top right;
-  transition: opacity var(--fade) var(--ease), transform var(--settle) var(--ease-out), visibility 0s var(--settle);
+  translate: 0 .5rem;
+  transition: opacity var(--fade) var(--ease), translate var(--tap) var(--ease-out), visibility 0s var(--tap);
 }
 
-.login-js-auth .language.open .menu { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.login-js-auth .language.open .menu { opacity: 1; visibility: visible; translate: 0 0; transition-delay: 0s; }
 
 .login-js-auth .menu button {
   width: 100%;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: .625rem .75rem;
+  min-height: 2.5rem;
+  padding: 0 .75rem;
   border: 0;
   border-radius: .5rem;
   background: transparent;
@@ -200,7 +210,8 @@ export const AUTH_PAGES_CSS = `
 }
 
 .login-js-auth .menu button:hover, .login-js-auth .menu button:focus-visible { background: color-mix(in srgb, var(--text) 7%, transparent); outline: none; }
-.login-js-auth .menu button[aria-selected="true"]::after { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: var(--primary-ink); }
+.login-js-auth .menu button[aria-selected="true"] { font-weight: 600; }
+.login-js-auth .menu button[aria-selected="true"]::after { content: ""; width: .375rem; height: .6875rem; margin-inline-end: .25rem; border: solid var(--primary-ink); border-width: 0 2px 2px 0; transform: translateY(-.125rem) rotate(45deg); }
 
 .login-js-auth .viewport {
   position: relative;
@@ -210,25 +221,32 @@ export const AUTH_PAGES_CSS = `
 }
 
 .login-js-auth .view {
-  display: grid;
-  gap: 1rem;
-  opacity: 0;
-  visibility: hidden;
+  --gap: 1rem;
+  display: none;
+  flex-direction: column;
+  gap: var(--gap);
   position: absolute;
   inset: 0 var(--pad-x) auto;
   pointer-events: none;
 }
 
-.login-js-auth .view.current { position: relative; inset: auto; opacity: 1; visibility: visible; pointer-events: auto; }
+.login-js-auth .view.current, .login-js-auth .view.leaving { display: flex; }
+.login-js-auth .view.current { position: relative; inset: auto; pointer-events: auto; }
 .login-js-auth .view.backward { --dir: -1; }
 .login-js-auth[dir="rtl"] .view.backward { --dir: 1; }
 .login-js-auth .view.entering { animation: login-js-slide-in var(--slide) var(--slide-ease) both; }
-.login-js-auth .view.leaving { opacity: 1; visibility: visible; animation: login-js-slide-out var(--slide) var(--slide-ease) both; }
+.login-js-auth .view.leaving { animation: login-js-slide-out var(--slide) var(--slide-ease) both; }
 
+.login-js-auth .view.entering.fading { animation-name: login-js-fade-in; }
+.login-js-auth .view.leaving.fading { animation-name: login-js-fade-out; }
+
+@keyframes login-js-fade-in { from { opacity: 0; } }
+@keyframes login-js-fade-out { to { opacity: 0; } }
 @keyframes login-js-slide-in { from { translate: calc(var(--dir) * (100% + var(--pad-x))) 0; } to { translate: 0 0; } }
 @keyframes login-js-slide-out { from { translate: 0 0; } to { translate: calc(var(--dir) * -1 * (100% + var(--pad-x))) 0; } }
 
 .login-js-auth .view > * { margin: 0; }
+.login-js-auth .view > :is(button.primary, button.secondary, .actions) { margin-top: .5rem; }
 
 .login-js-auth a { transition: color var(--tap) var(--ease), background-color var(--tap) var(--ease), opacity var(--tap) var(--ease); }
 
@@ -247,7 +265,7 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .caution { font-size: .8125rem; padding: .75rem 1rem; border-radius: .75rem; background: var(--tint); text-align: start; }
 .login-js-auth .lead strong { color: var(--text); font-weight: 500; }
 
-.login-js-auth form { display: grid; gap: 1.75rem; }
+.login-js-auth form { --gap: 1.75rem; display: flex; flex-direction: column; gap: var(--gap); }
 
 .login-js-auth .field { position: relative; display: grid; gap: .375rem; }
 .login-js-auth .field > span { font-size: .8125rem; font-weight: 500; color: var(--text-2); padding-inline: .25rem; }
@@ -262,8 +280,10 @@ export const AUTH_PAGES_CSS = `
   color: var(--text);
   font: 400 1rem/1 var(--font);
   outline: none;
-  transition: border-color var(--tap) var(--ease), box-shadow var(--fade) var(--ease), background-color var(--tap) var(--ease);
+  transition: border-color var(--tap) var(--ease), box-shadow var(--fade) var(--ease), background-color var(--tap) var(--ease), opacity var(--tap) var(--ease);
 }
+
+.login-js-auth .field input[type="password"] { font-family: system-ui, sans-serif; }
 
 .login-js-auth .field input:hover { border-color: color-mix(in srgb, var(--text) 22%, transparent); }
 .login-js-auth .field input:focus { border-color: var(--primary-ink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 14%, transparent); background: var(--surface); }
@@ -300,6 +320,56 @@ export const AUTH_PAGES_CSS = `
 
 .login-js-auth .field.device-code input { letter-spacing: .2em; text-transform: uppercase; }
 
+.login-js-auth .field.otp input, .login-js-auth .field.otp .cells { grid-area: 2 / 1; height: 3.5rem; }
+.login-js-auth .field.otp input, .login-js-auth .field.otp input:is(:hover, :focus) { border-color: transparent; background: transparent; box-shadow: none; color: transparent; caret-color: transparent; }
+.login-js-auth .field.otp input::selection { background: transparent; color: transparent; }
+.login-js-auth .cells { display: flex; gap: .5rem; direction: ltr; font-style: normal; pointer-events: none; transition: opacity var(--tap) var(--ease); }
+
+.login-js-auth .cells i {
+  position: relative;
+  flex: 1 1 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: .625rem;
+  background: var(--surface);
+  color: var(--text);
+  font: 600 1.375rem/1 var(--font);
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--tap) var(--ease), box-shadow var(--fade) var(--ease);
+}
+
+.login-js-auth .cells b { font-weight: inherit; animation: login-js-digit var(--tap) var(--ease-out) both; }
+.login-js-auth .field.otp input:hover + .cells i { border-color: color-mix(in srgb, var(--text) 22%, transparent); }
+.login-js-auth .field.otp input:focus + .cells .next { border-color: var(--primary-ink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 14%, transparent); }
+.login-js-auth .field.otp input:focus + .cells .next:empty::after { content: ""; width: 2px; height: 1.5rem; border-radius: 1px; background: var(--text); animation: login-js-caret 1.1s step-end infinite; }
+.login-js-auth .field.otp input[aria-invalid="true"] + .cells i { border-color: var(--danger); }
+.login-js-auth .field.otp input:disabled + .cells { opacity: .6; }
+
+@keyframes login-js-digit { from { opacity: 0; translate: 0 .625rem; scale: .7; } }
+@keyframes login-js-caret { 50% { opacity: 0; } }
+
+.login-js-auth .paste {
+  position: absolute;
+  top: -.3125rem;
+  inset-inline-end: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  height: 1.75rem;
+  padding: 0 .5rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--primary-ink);
+  font: 500 .8125rem/1 var(--font);
+  cursor: pointer;
+  transition: background-color var(--tap) var(--ease), opacity var(--tap) var(--ease);
+}
+
+.login-js-auth .paste svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.login-js-auth .paste:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+
 .login-js-auth .reveal {
   position: absolute;
   inset-inline-end: .375rem;
@@ -332,7 +402,7 @@ export const AUTH_PAGES_CSS = `
   border-radius: 999px;
   font: 500 .9375rem/1.2 var(--font);
   cursor: pointer;
-  transition: background-color var(--tap) var(--ease), box-shadow var(--fade) var(--ease), scale var(--tap) var(--ease), opacity var(--fade) var(--ease);
+  transition: background-color var(--tap) var(--ease), border-color var(--tap) var(--ease), color var(--tap) var(--ease), box-shadow var(--tap) var(--ease), scale var(--tap) var(--ease), opacity var(--tap) var(--ease);
 }
 
 .login-js-auth button.primary {
@@ -342,39 +412,36 @@ export const AUTH_PAGES_CSS = `
   box-shadow: 0 2px 8px color-mix(in srgb, var(--primary) 35%, transparent);
 }
 
-.login-js-auth button.primary:hover { background: color-mix(in srgb, var(--primary) 88%, #000); box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 35%, transparent); }
+.login-js-auth button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 88%, #000); box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 35%, transparent); }
 .login-js-auth button.secondary, .login-js-auth .provider { border: 1px solid var(--line); background: var(--surface); color: var(--text); }
-.login-js-auth button.secondary:hover, .login-js-auth .provider:hover { background: color-mix(in srgb, var(--text) 5%, var(--surface)); }
-.login-js-auth button.primary:active, .login-js-auth button.secondary:active, .login-js-auth .provider:active { scale: .97; }
+.login-js-auth button.secondary:hover:not(:disabled), .login-js-auth .provider:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 5%, var(--surface)); }
+.login-js-auth :is(button.primary, button.secondary, .provider):active:not(:disabled) { scale: .97; }
 .login-js-auth button:disabled { cursor: default; }
-.login-js-auth button.primary:disabled:not(.busy) { opacity: .55; box-shadow: none; }
+.login-js-auth :is(button.primary, button.secondary, .provider):disabled { background: color-mix(in srgb, var(--text) 8%, var(--surface)); color: var(--text-2); box-shadow: none; }
+.login-js-auth button:disabled:not(.busy) { opacity: .5; }
 .login-js-auth .provider svg { width: 1.125rem; height: 1.125rem; }
 
-.login-js-auth button.busy::before {
+.login-js-auth :is(button.primary, button.secondary, .provider)::before {
   content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, .28) 50%, transparent 80%);
-  transform: translateX(-100%);
-  animation: login-js-sheen 1.1s var(--ease) infinite;
-}
-
-.login-js-auth button.busy::after {
-  content: "";
+  flex: none;
   width: 1rem;
   height: 1rem;
+  margin-inline-end: -1.625rem;
   border-radius: 50%;
   border: 2px solid currentColor;
   border-inline-end-color: transparent;
-  animation: login-js-spin .7s linear infinite;
-  order: -1;
+  opacity: 0;
+  scale: .4;
+  animation: login-js-spin .7s linear infinite paused;
+  transition: margin var(--tap) var(--ease), opacity var(--tap) var(--ease), scale var(--tap) var(--ease);
 }
 
-@keyframes login-js-sheen { to { transform: translateX(100%); } }
+.login-js-auth button.busy::before { margin-inline-end: 0; opacity: 1; scale: 1; animation-play-state: running; }
+
 @keyframes login-js-spin { to { transform: rotate(1turn); } }
 
 .login-js-auth button.link {
-  justify-self: center;
+  align-self: center;
   padding: .375rem .75rem;
   border: 0;
   border-radius: 999px;
@@ -382,10 +449,10 @@ export const AUTH_PAGES_CSS = `
   color: var(--primary-ink);
   font: 500 .875rem/1.4 var(--font);
   cursor: pointer;
-  transition: background-color var(--tap) var(--ease);
+  transition: background-color var(--tap) var(--ease), opacity var(--tap) var(--ease);
 }
 
-.login-js-auth button.link:hover { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.login-js-auth button.link:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 8%, transparent); }
 
 .login-js-auth :focus-visible { outline: 2px solid var(--primary-ink); outline-offset: 2px; }
 .login-js-auth [tabindex="-1"]:focus-visible { outline: none; }
@@ -393,7 +460,6 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .divider { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .75rem; color: var(--text-2); font-size: .8125rem; padding-block: .25rem .75rem; }
 .login-js-auth .divider::before, .login-js-auth .divider::after { content: ""; height: 1px; background: var(--line); }
 .login-js-auth .providers { display: grid; gap: .625rem; }
-.login-js-auth .provider[hidden] { display: none; }
 
 .login-js-auth .collapsible {
   display: grid;
@@ -406,14 +472,13 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .collapsible > div { min-height: 0; overflow: hidden; }
 .login-js-auth .collapsible.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
 
-.login-js-auth .notice-slot:empty { display: none; }
-.login-js-auth .view > .notice-slot, .login-js-auth form > .notice-slot { margin-block: -.5rem; }
-.login-js-auth .notice-region.open > div { padding-block: .5rem; }
+.login-js-auth .notice-slot { margin-top: calc(var(--gap) * -1); }
 
 .login-js-auth .notice {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto 1fr auto;
   gap: .75rem;
+  margin-top: var(--gap);
   padding: .875rem 1rem;
   border-radius: .75rem;
   background: var(--danger-surface);
@@ -431,6 +496,25 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .notice-reference { font: 500 .75rem/1.4 ui-monospace, Consolas, monospace; opacity: .8; }
 .login-js-auth .notice-title:empty, .login-js-auth .notice-text:empty, .login-js-auth .notice-reference:empty, .login-js-auth .notice-link:empty { display: none; }
 .login-js-auth .notice-link { color: inherit; font-weight: 500; }
+
+.login-js-auth .notice-close {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: -.25rem;
+  margin-inline-end: -.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color var(--tap) var(--ease);
+}
+
+.login-js-auth .notice-close svg { width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.login-js-auth .notice-close:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 
 .login-js-auth .choices { display: grid; gap: .625rem; }
 
@@ -460,7 +544,7 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .choice-text small { color: var(--text-2); font-size: .8125rem; line-height: 1.45; }
 
 .login-js-auth .hero-icon {
-  justify-self: center;
+  align-self: center;
   display: grid;
   place-items: center;
   width: 3.5rem;
@@ -477,7 +561,7 @@ export const AUTH_PAGES_CSS = `
 @keyframes login-js-pop { from { scale: .6; opacity: 0; } 60% { scale: 1.06; } }
 
 .login-js-auth .qr {
-  justify-self: center;
+  align-self: center;
   width: 11rem;
   height: 11rem;
   padding: .625rem;
@@ -523,7 +607,7 @@ export const AUTH_PAGES_CSS = `
 @keyframes login-js-dots { 40% { opacity: 1; transform: scale(1.25); } }
 
 .login-js-auth .device-code-display {
-  justify-self: center;
+  align-self: center;
   padding: .75rem 1.25rem;
   border-radius: .75rem;
   background: var(--tint);
@@ -533,7 +617,7 @@ export const AUTH_PAGES_CSS = `
 }
 
 .login-js-auth .spinner {
-  justify-self: center;
+  align-self: center;
   width: 2.75rem;
   height: 2.75rem;
   border-radius: 50%;
@@ -553,7 +637,8 @@ export const AUTH_PAGES_CSS = `
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .login-js-auth { --slide: 0ms; --settle: 0ms; }
   .login-js-auth, .login-js-auth *, .login-js-auth *::before, .login-js-auth *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; transition-delay: 0s !important; }
-  .login-js-auth button.busy::before, .login-js-auth .consent-line i { animation: none !important; }
+  .login-js-auth .consent-line i { animation: none !important; }
 }
 `;

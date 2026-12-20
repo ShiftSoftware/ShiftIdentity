@@ -52,7 +52,6 @@ const initial = () => ({
   provider: null as string | null,
   providerReturnUrl: '',
   view: null as string | null,
-  booting: true,
   trail: [] as string[],
   emailMode: 'reset' as 'reset' | 'verify',
   passwordMode: 'change' as 'change' | 'enroll',

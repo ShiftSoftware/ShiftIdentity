@@ -57,6 +57,66 @@ test('the rest of a flow works by hand from a state', async () => {
   await page.waitForFunction(() => document.getElementById('toast').textContent.includes('/orders'), null, { timeout: 5000 });
 });
 
+const shown = (screen) => page.waitForFunction((name) => document.querySelector('[data-screen].current:not(.entering)')?.dataset.screen === name, screen);
+
+test('a result shows one icon, and the other screens take no place on the page', async () => {
+  for (const id of ['more-steps', 'mfa-locked', 'mfa-expired', 'link-verified', 'device-denied']) {
+    await choose(id);
+    await shown('result');
+    assert.equal(await page.locator('[data-part=resultIcon] svg:visible').count(), 1, id);
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('[data-screen] input')].filter((input) => input.getClientRects().length).length), 0, id);
+  }
+});
+
+test('a field is focused only when its screen is at rest', async () => {
+  await choose('sign-in');
+  await page.click('[data-go=access]');
+  await shown('access');
+  await page.click('[data-part=back]');
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H1');
+  await page.waitForFunction(() => document.activeElement.name === 'username');
+  assert.equal(await page.locator('.entering, .leaving').count(), 0);
+});
+
+test('a notice follows the language and can be closed', async () => {
+  await choose('sign-in-after-reset');
+  const notice = page.locator('[data-screen=signIn] .notice.success');
+  const before = await notice.locator('.notice-text').textContent();
+  await page.click('[data-part=languageButton]');
+  await page.click('[data-culture=ar-IQ]');
+  await page.waitForFunction(() => document.querySelector('.login-js-auth').dir === 'rtl');
+  assert.notEqual(await notice.locator('.notice-text').textContent(), before);
+  await notice.locator('.notice-close').click();
+  await notice.waitFor({ state: 'detached' });
+});
+
+test('while a request runs, the whole screen is disabled', async () => {
+  const enabled = () => page.locator('[data-screen=signIn] :is(input, button):not([hidden]):enabled').count();
+  await choose('sign-in-busy');
+  assert.equal(await enabled(), 0);
+  await choose('sign-in-providers');
+  await page.click('[data-provider=microsoft]');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('microsoft'));
+  assert.equal(await enabled(), 0);
+  assert.equal(await page.locator('.busy').count(), 1);
+});
+
+test('a code fills its cells, and a pasted one is sent at once', async () => {
+  const clipboard = (text) => page.evaluate((value) => { navigator.clipboard.readText = async () => value; }, text);
+  const cells = () => page.locator('[data-screen].current .cells').innerText().then((text) => text.replace(/\s/g, ''));
+  await choose('mfa');
+  await shown('mfa');
+  await page.locator('form[data-form=mfa] input').pressSequentially('12a3');
+  assert.equal(await cells(), '123');
+  await clipboard('no code here 12');
+  await page.click('form[data-form=mfa] [data-paste]');
+  await page.waitForSelector('form[data-form=mfa] .field-error.shown');
+  await clipboard('Your code is 654 321.');
+  await page.click('form[data-form=mfa] [data-paste]');
+  assert.equal(await cells(), '654321');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('/orders'), null, { timeout: 5000 });
+});
+
 test('language, direction and branding change from the panel', async () => {
   await choose('sign-in');
   const change = async (name, value) => {
