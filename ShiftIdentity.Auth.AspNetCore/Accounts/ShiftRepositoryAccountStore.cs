@@ -15,7 +15,7 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Accounts;
 /// apply. The context's global query filters still apply. A soft-deleted account is found, as ShiftRepository finds one;
 /// the account's own <see cref="IAuthAccount.CanSignIn"/> is what keeps it from signing in.
 /// </remarks>
-public class ShiftRepositoryAccountStore<TAccount, TListDTO, TViewDTO> : IAuthAccountStore<TAccount>
+public class ShiftRepositoryAccountStore<TAccount, TListDTO, TViewDTO> : IAuthAccountStore<TAccount>, IAccountUpsert<TAccount, TViewDTO>
     where TAccount : ShiftEntity<TAccount>, IAuthAccount, new()
     where TListDTO : ShiftEntityDTOBase
 {
@@ -70,4 +70,32 @@ public class ShiftRepositoryAccountStore<TAccount, TListDTO, TViewDTO> : IAuthAc
 
         await Repository.SaveChangesAsync();
     }
+
+    ValueTask<TViewDTO> IAccountUpsert<TAccount, TViewDTO>.ViewAsync(TAccount account)
+    {
+        return Repository.ViewAsync(account);
+    }
+
+    // The account changes itself, so it is the acting user, and the data-level access of staff does not apply to it.
+    async Task IAccountUpsert<TAccount, TViewDTO>.UpsertAsync(TAccount account, TViewDTO view)
+    {
+        await Repository.UpsertAsync(
+            account,
+            view,
+            ActionTypes.Update,
+            account.ID,
+            idempotencyKey: null,
+            disableDefaultDataLevelAccess: true,
+            disableGlobalFilters: false);
+    }
+}
+
+/// <summary>A store over a repository, for the endpoint that writes the account through the repository's view DTO.</summary>
+internal interface IAccountUpsert<TAccount, TViewDTO>
+    where TAccount : class, IAuthAccount
+{
+    ValueTask<TViewDTO> ViewAsync(TAccount account);
+
+    /// <summary>Writes the view onto the account. The caller saves.</summary>
+    Task UpsertAsync(TAccount account, TViewDTO view);
 }

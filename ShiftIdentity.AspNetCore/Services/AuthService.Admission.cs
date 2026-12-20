@@ -284,9 +284,10 @@ public partial class AuthService
         });
 
     /// <summary>
-    /// With rotation on, refreshes the session a signed refresh token names. Its token ID (<c>jti</c>) finds the row, which
-    /// must be the session the token names; the row names the user and the client it was issued to, and the admission
-    /// checks run on what the row recorded, under the user's lock.
+    /// With rotation on, refreshes the session a signed refresh token names (<c>sid</c>). The row names the client it was
+    /// issued to, and the admission checks run on what the row recorded, under the user's lock. The token ID (<c>jti</c>) is
+    /// checked there too: the current one refreshes, the one before it does until the new one is used (once, after the reuse
+    /// window, and not on two refreshes in a row), and an older one ends the session.
     /// </summary>
     internal static async Task<AuthOutcome> RefreshSessionAsync(
         IdentityAdmissionServices services,
@@ -312,7 +313,7 @@ public partial class AuthService
             session.AccountID,
             null,
             client,
-            unit => new AdmissionSessions(target, unit, services.Clock.GetUtcNow()).RefreshAsync(credential.TokenID!, ct),
+            unit => new AdmissionSessions(target, unit, services.Clock.GetUtcNow()).RefreshAsync(session.ID, credential.TokenID!, ct),
             ct);
     }
 
@@ -348,22 +349,14 @@ public partial class AuthService
         }, ct);
     }
 
-    // The session a refresh token names, found by its token ID: null when there is none, or the row found is not the
-    // session and user the token names.
+    // The session a signed refresh token names, of the user it names; null when there is none.
     private static async Task<UserSession?> FindSessionAsync(
         IdentityAdmissionServices services,
         SignedInContext credential,
-        CancellationToken ct)
-    {
-        if (credential.SessionID is null || credential.TokenID is null)
-            return null;
-
-        var session = await services.Sessions.FindByRefreshTokenAsync(credential.TokenID, ct);
-
-        return session is not null && session.ID == credential.SessionID && session.AccountID == credential.Proof.UserID
-            ? session
+        CancellationToken ct) =>
+        credential is { SessionID: { } sessionID, TokenID: not null }
+            ? await services.Sessions.FindAsync(credential.Proof.UserID, sessionID, ct)
             : null;
-    }
 
     /// <summary>
     /// With rotation on, a signed refresh token issued without a session (before rotation was turned on, or while it was
@@ -414,10 +407,26 @@ public partial class AuthService
         var digest = UsedTokenDigest(services, refreshToken);
         var used = await services.Store.FindUsedRefreshTokenAsync(digest, ct);
 
-        // A token used before is refused, except the same token again inside the reuse window while the session it started
-        // still exists: two tabs that held it, which get the same answer.
-        if (used is not null && !await RepeatedAsync(services, unit, used, now, ct))
+        // A token used before gets the same answer again while the session it started has not been used: inside the reuse
+        // window (two tabs that held it), and once after it (the answer was lost). Otherwise it is refused, and the session
+        // it started ends.
+        var repeat = used is null
+            ? (TokenRepeat?)null
+            : await RepeatOfAsync(services, unit, used, now, ct);
+
+        if (repeat == TokenRepeat.Refused)
             return Refuse(AuthenticationFailure.InvalidGrant);
+
+        if (repeat == TokenRepeat.Reused)
+        {
+            await services.Sessions.RevokeAsync(
+                unit.User.ID,
+                used!.SessionID!.Value,
+                ShiftSoftware.ShiftIdentity.Auth.Sessions.SessionRevokeReason.RefreshTokenReused,
+                ct);
+
+            return Refuse(AuthenticationFailure.InvalidGrant);
+        }
 
         var sessions = new AdmissionSessions(services, unit, now);
 
@@ -436,11 +445,17 @@ public partial class AuthService
 
             services.Store.AddUsedRefreshToken(used);
         }
+        else if (repeat == TokenRepeat.Retry)
+        {
+            // Later than the session's sign-in from now on: the retry is used up. A new window starts, for two tabs that
+            // retry at once.
+            used.UsedAt = now;
+        }
 
         return await sessions.AdoptAsync(proof, System.Buffers.Text.Base64Url.EncodeToString(digest), used, ct);
     }
 
-    private static async Task<bool> RepeatedAsync(
+    private static async Task<TokenRepeat> RepeatOfAsync(
         IdentityAdmissionServices services,
         IdentitySecurityTransaction unit,
         UsedRefreshToken used,
@@ -448,13 +463,31 @@ public partial class AuthService
         CancellationToken ct)
     {
         if (used.UserID != unit.User.ID || used.SessionID is not { } sessionID)
-            return false;
+            return TokenRepeat.Refused;
 
-        if (now > used.UsedAt.AddSeconds(services.Options.RefreshReuseGraceSeconds))
-            return false;
+        if (await services.Sessions.FindAsync(unit.User.ID, sessionID, ct) is not { } session || !services.Sessions.IsLive(session))
+            return TokenRepeat.Refused;
 
-        return await services.Sessions.FindAsync(unit.User.ID, sessionID, ct) is { } session &&
-            services.Sessions.IsLive(session);
+        // The token the session started with has been used, or replaced: this one's answer arrived.
+        if (session.RotatedAt is not null)
+            return TokenRepeat.Reused;
+
+        if (now <= used.UsedAt.AddSeconds(services.Options.RefreshReuseGraceSeconds))
+            return TokenRepeat.InWindow;
+
+        // The first use is recorded just before the session signs in, a retry after it.
+        return used.UsedAt > session.SignedInAt
+            ? TokenRepeat.Reused
+            : TokenRepeat.Retry;
+    }
+
+    // What a refresh token without a session is when it comes again.
+    private enum TokenRepeat
+    {
+        Refused,
+        InWindow,
+        Retry,
+        Reused,
     }
 
     /// <summary>The digest a used refresh token without a session is recorded by: HMAC-SHA256 with the operation key.</summary>

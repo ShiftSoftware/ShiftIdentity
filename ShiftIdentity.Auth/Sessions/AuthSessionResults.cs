@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json.Serialization;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Sessions;
@@ -6,13 +7,23 @@ namespace ShiftSoftware.ShiftIdentity.Auth.Sessions;
 /// <summary>The tokens a sign-in or a refresh returns.</summary>
 /// <param name="AccessToken">The signed access token.</param>
 /// <param name="AccessTokenExpiresAt">When the access token expires: never after the session's own end.</param>
-/// <param name="RefreshToken">The refresh token to send next time: a new one with rotation, the same one without.</param>
+/// <param name="RefreshToken">
+/// The refresh token to send next time, a signed JWT that names the account (<c>sub</c> by default), the session (<c>sid</c>) and its
+/// own ID (<c>jti</c>). The ID is a new one with rotation and the same one without.
+/// </param>
 /// <param name="RefreshTokenExpiresAt">
 /// The last moment the refresh token can work if it is not used before then (the earliest of the session's end, its idle
 /// limit and the token's lifetime); null when none applies.
 /// </param>
 public sealed record AuthTokens(string AccessToken, DateTimeOffset AccessTokenExpiresAt, string RefreshToken,
-    DateTimeOffset? RefreshTokenExpiresAt = null);
+    DateTimeOffset? RefreshTokenExpiresAt = null)
+{
+    /// <summary>
+    /// The refresh token's own ID (<c>jti</c>), whose hash the session holds. Null for a token of the host's old format, returned as it came. Not written to JSON.
+    /// </summary>
+    [JsonIgnore]
+    public string? RefreshTokenID { get; init; }
+}
 
 /// <summary>
 /// The access token a host shapes for a session: its subject, audience and claims. The package adds <c>sid</c>,
@@ -68,6 +79,12 @@ public sealed class AuthSessionHooks<TSession, TAccount>
 
     /// <summary>The access token for the session; null: the account ID as subject, the options' audience and claims.</summary>
     public Func<TSession, TAccount, AuthAccessToken>? AccessToken { get; init; }
+
+    /// <summary>
+    /// The host's own values for the refresh token, read back with <see cref="AuthRefreshTokens"/>; null: none. A name the
+    /// package writes itself is refused. The package never decides on them.
+    /// </summary>
+    public Func<TSession, TAccount, IEnumerable<Claim>>? RefreshTokenClaims { get; init; }
 }
 
 /// <summary>What a sign-in did.</summary>
@@ -114,11 +131,14 @@ public enum AuthSignOutOthersStatus
     /// <summary>The other sessions ended and this one got new tokens.</summary>
     SignedOutOthers = 1,
 
-    /// <summary>The account has no session of that ID.</summary>
-    UnknownSession = 2,
+    /// <summary>The refresh token names no session, or is past its own lifetime.</summary>
+    UnknownToken = 2,
 
     /// <summary>This session has ended, before or by this call, for the result's reason; nothing else changed.</summary>
     Ended = 3,
+
+    /// <summary>The host's check held this session (see <see cref="AuthRefreshCheck"/>): nothing changed.</summary>
+    Held = 4,
 }
 
 /// <summary>The result of signing out the other devices.</summary>

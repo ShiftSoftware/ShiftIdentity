@@ -222,8 +222,8 @@ internal static class AdmissionEndpoints
             Result(await AccountSecurityService.ReadDevicesAsync(services, context.Request.Headers.Authorization, userKey, ct)));
         group.MapPost(IdentityV2Routes.SessionsSignOut, async (SignOutDeviceRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.SignOutDeviceAsync(services, context.Request.Headers.Authorization, request, ct)));
-        group.MapPost(IdentityV2Routes.SessionsSignOutOthers, async (HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.SignOutOtherDevicesAsync(services, context.Request.Headers.Authorization, ct)));
+        group.MapPost(IdentityV2Routes.SessionsSignOutOthers, async (SignOutOtherDevicesRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
+            Result(await AccountSecurityService.SignOutOtherDevicesAsync(services, context.Request.Headers.Authorization, request, ct)));
         group.MapPost(IdentityV2Routes.AdminSessionsSignOut, async (AdminSignOutDeviceRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.AdminSignOutDeviceAsync(services, context.Request.Headers.Authorization,
                 request with { UserID = LinkTarget(services, request.UserID, request.UserKey), UserKey = null }, ct)));

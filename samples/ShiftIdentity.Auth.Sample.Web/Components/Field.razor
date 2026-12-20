@@ -1,0 +1,49 @@
+@* A text field that shows what the API's answer says is wrong with it. *@
+<MudTextField T="string"
+              Value="Value"
+              ValueChanged="ValueChanged"
+              Label="@Label"
+              HelperText="@HelperText"
+              InputType="Type"
+              InputId="@Name"
+              name="@Name"
+              autocomplete="@AutoComplete"
+              Error="Error is not null"
+              ErrorText="@Error"
+              Variant="Variant.Outlined"
+              Margin="Margin.Dense"
+              Class="mb-3" />
+
+@code {
+    /// <summary>The field's name in the request, which an answer names it by.</summary>
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "";
+
+    /// <summary>The names, when the field stands for more than one of the request's.</summary>
+    [Parameter]
+    public string[]? Names { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter]
+    public string Value { get; set; } = "";
+
+    [Parameter]
+    public EventCallback<string> ValueChanged { get; set; }
+
+    [Parameter]
+    public Answer? Answer { get; set; }
+
+    [Parameter]
+    public InputType Type { get; set; } = InputType.Text;
+
+    /// <summary>What the browser or a password manager may fill in.</summary>
+    [Parameter]
+    public string? AutoComplete { get; set; }
+
+    [Parameter]
+    public string? HelperText { get; set; }
+
+    private string? Error => Answer?.ErrorOf(Names ?? [Name]);
+}

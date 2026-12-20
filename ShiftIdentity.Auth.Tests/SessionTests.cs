@@ -118,8 +118,16 @@ public sealed partial class SessionTests : IAsyncLifetime
         var tokens = result.Tokens!;
         var row = await Row(result.Session!.ID);
 
-        Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(tokens.RefreshToken)), row.RefreshTokenHash);
-        Assert.Equal(43, tokens.RefreshToken.Length);
+        var refresh = new JwtSecurityTokenHandler().ReadJwtToken(tokens.RefreshToken);
+
+        Assert.Equal(["exp", "iat", "jti", "sid", "sub"], refresh.Claims.Select(x => x.Type).Order());
+        Assert.Equal(row.ID.ToString(), refresh.Claims.Single(x => x.Type == "sid").Value);
+        Assert.Equal("1", refresh.Subject);
+        Assert.Equal(43, refresh.Id.Length);
+        Assert.Equal(refresh.Id, tokens.RefreshTokenID);
+        Assert.Equal(Now.AddDays(14), tokens.RefreshTokenExpiresAt);
+        Assert.Equal(Now.AddDays(14).UtcDateTime, refresh.ValidTo);
+        Assert.Equal(Hash(refresh.Id), row.RefreshTokenHash);
         Assert.Equal(1, row.AccountID);
         Assert.Equal(Phone, row.DeviceID);
         Assert.Equal("android", row.Platform);
@@ -158,8 +166,8 @@ public sealed partial class SessionTests : IAsyncLifetime
         var second = refreshed.Tokens!.RefreshToken;
         var row = await Row(refreshed.Session!.ID);
 
-        Assert.NotEqual(first, second);
-        Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(first)), row.PreviousRefreshTokenHash);
+        Assert.NotEqual(IDOf(first), IDOf(second));
+        Assert.Equal(Hash(IDOf(first)), row.PreviousRefreshTokenHash);
         Assert.Equal(Now.AddMinutes(10), row.RotatedAt);
         Assert.Equal(Now.AddMinutes(10), row.LastSeenAt);
         Assert.Equal("2.0", row.AppVersion);
@@ -175,10 +183,11 @@ public sealed partial class SessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_replaced_token_used_after_the_grace_window_ends_the_session()
+    public async Task A_token_older_than_the_replaced_one_ends_the_session_at_any_time()
     {
         var first = (await SignIn()).Tokens!.RefreshToken;
         var second = (await Refresh(first)).Tokens!.RefreshToken;
+        var third = (await Refresh(second)).Tokens!.RefreshToken;
 
         clock.Advance(TimeSpan.FromSeconds(11));
 
@@ -193,7 +202,7 @@ public sealed partial class SessionTests : IAsyncLifetime
         Assert.Equal(Now.AddSeconds(11), row.RevokedAt);
 
         // The thief and the owner are both out: the current token no longer refreshes.
-        var current = await Refresh(second);
+        var current = await Refresh(third);
 
         Assert.Equal(AuthRefreshStatus.Ended, current.Status);
         Assert.Equal(SessionRevokeReason.RefreshTokenReused, current.Reason);
@@ -212,7 +221,7 @@ public sealed partial class SessionTests : IAsyncLifetime
             var result = await Refresh(token, options);
 
             Assert.Equal(AuthRefreshStatus.Refreshed, result.Status);
-            Assert.Equal(token, result.Tokens!.RefreshToken);
+            Assert.Equal(IDOf(token), IDOf(result.Tokens!.RefreshToken));
             Assert.Null((await Row(result.Session!.ID)).PreviousRefreshTokenHash);
         }
     }
@@ -561,7 +570,12 @@ public sealed partial class SessionTests : IAsyncLifetime
         Assert.NotNull((await Row(session.ID)).RefreshTokenHash);
 
         // Sent twice at once: the second is inside the grace window.
-        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh("old-token", options)).Status);
+        Assert.Equal(IDOf(first.Tokens.RefreshToken), IDOf((await Refresh("old-token", options)).Tokens!.RefreshToken));
+
+        // The answer was lost: one retry.
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.Equal(IDOf(first.Tokens.RefreshToken), IDOf((await Refresh("old-token", options)).Tokens!.RefreshToken));
 
         clock.Advance(TimeSpan.FromMinutes(1));
 
@@ -647,18 +661,18 @@ public sealed partial class SessionTests : IAsyncLifetime
 
         clock.Advance(TimeSpan.FromMinutes(5));
 
-        var result = await SignOutOthers(1, phone.Session!.ID);
+        var result = await SignOutOthers(phone.Tokens!.RefreshToken);
 
         Assert.Equal(AuthSignOutOthersStatus.SignedOutOthers, result.Status);
         Assert.Equal(1, result.SignedOut);
-        Assert.NotEqual(phone.Tokens!.RefreshToken, result.Tokens!.RefreshToken);
+        Assert.NotEqual(IDOf(phone.Tokens!.RefreshToken), IDOf(result.Tokens!.RefreshToken));
         Assert.Equal(Now.AddMinutes(20), result.Tokens.AccessTokenExpiresAt);
 
         var row = await Row(phone.Session!.ID);
 
-        Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(result.Tokens.RefreshToken)), row.RefreshTokenHash);
+        Assert.Equal(Hash(IDOf(result.Tokens.RefreshToken)), row.RefreshTokenHash);
         Assert.Equal(Now.AddMinutes(5), row.RotatedAt);
-        Assert.Equal(Now.AddMinutes(7), row.PreviousRefreshTokenValidUntil);
+        Assert.Null(row.PreviousRefreshTokenValidUntil);
         Assert.Equal(Now.AddMinutes(5), row.LastSeenAt);
         Assert.Null(row.RevokedAt);
         Assert.Equal(SessionRevokeReason.SignedOutOthers, (await Row(tablet.ID)).RevokeReason);
@@ -673,55 +687,65 @@ public sealed partial class SessionTests : IAsyncLifetime
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task After_a_re_key_the_old_token_refreshes_inside_the_window_and_a_copy_holding_it_later_is_refused(bool rotate)
+    public async Task A_lost_answer_to_signing_out_the_others_gives_the_same_token_again(bool rotate)
     {
         var options = Options(o => o.RotateRefreshTokens = rotate);
         var old = (await SignIn(options: options)).Tokens!.RefreshToken;
-        var session = (await ListLive(1)).Single();
-
-        // The device lost the response: it still holds the old token, inside the window.
-        var rekeyed = await SignOutOthers(1, session.ID, options);
+        var lost = await SignOutOthers(old, options);
 
         clock.Advance(TimeSpan.FromMinutes(1));
 
+        // Asked for again by a refresh, or by the same call.
         var recovered = await Refresh(old, options);
+        var again = await SignOutOthers(old, options);
 
         Assert.Equal(AuthRefreshStatus.Refreshed, recovered.Status);
-        Assert.NotEqual(old, recovered.Tokens!.RefreshToken);
-        Assert.NotEqual(rekeyed.Tokens!.RefreshToken, recovered.Tokens.RefreshToken);
+        Assert.Equal(AuthSignOutOthersStatus.SignedOutOthers, again.Status);
+        Assert.Equal(IDOf(lost.Tokens!.RefreshToken), IDOf(recovered.Tokens!.RefreshToken));
+        Assert.Equal(IDOf(lost.Tokens.RefreshToken), IDOf(again.Tokens!.RefreshToken));
 
-        // Without rotation the recovered token keeps working, the same one coming back.
-        var next = await Refresh(recovered.Tokens.RefreshToken, options);
-
-        Assert.Equal(AuthRefreshStatus.Refreshed, next.Status);
-        Assert.Equal(rotate, next.Tokens!.RefreshToken != recovered.Tokens.RefreshToken);
-
-        // A copy restored from a backup sends the old token later: two replacements old, it is no token of the session's.
+        // A copy restored from a backup sends the old token later.
         clock.Advance(TimeSpan.FromMinutes(5));
 
-        Assert.Equal(AuthRefreshStatus.UnknownToken, (await Refresh(old, options)).Status);
+        Assert.Equal(SessionRevokeReason.RefreshTokenReused, (await Refresh(old, options)).Reason);
     }
 
     [Fact]
-    public async Task Without_rotation_a_copy_of_the_device_holding_the_signed_in_token_is_signed_out_by_the_re_key()
+    public async Task Without_rotation_a_copy_of_the_device_is_signed_out_by_signing_out_the_others()
     {
         var options = Options(o => o.RotateRefreshTokens = false);
-        var signedIn = await SignIn(options: options);
+        var old = (await SignIn(options: options)).Tokens!.RefreshToken;
+        var kept = (await SignOutOthers(old, options)).Tokens!.RefreshToken;
+        var session = (await ListLive(1)).Single();
 
-        var rekeyed = await SignOutOthers(1, signedIn.Session!.ID, options);
+        Assert.Equal(Now.AddMinutes(2), (await Row(session.ID)).PreviousRefreshTokenValidUntil);
 
-        clock.Advance(TimeSpan.FromMinutes(3));
+        clock.Advance(TimeSpan.FromMinutes(2).Add(TimeSpan.FromSeconds(1)));
 
-        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(rekeyed.Tokens!.RefreshToken, options)).Status);
+        // The new token stays the device's, as without rotation.
+        Assert.Equal(IDOf(kept), IDOf((await Refresh(kept, options)).Tokens!.RefreshToken));
 
-        var copy = await Refresh(signedIn.Tokens!.RefreshToken, options);
+        // No late retry, also when the new token was never used.
+        var copy = await Refresh(old, options);
 
-        Assert.Equal(AuthRefreshStatus.Ended, copy.Status);
-        Assert.Equal(SessionRevokeReason.RefreshTokenReused, copy.Reason);
+        Assert.Equal((AuthRefreshStatus.Ended, SessionRevokeReason.RefreshTokenReused), (copy.Status, copy.Reason));
     }
 
     [Fact]
-    public async Task A_re_key_replaces_an_old_format_token_without_rotation_too()
+    public async Task Without_rotation_the_old_token_gets_no_late_retry_when_the_new_one_was_never_used()
+    {
+        var options = Options(o => o.RotateRefreshTokens = false);
+        var old = (await SignIn(options: options)).Tokens!.RefreshToken;
+
+        await SignOutOthers(old, options);
+
+        clock.Advance(TimeSpan.FromMinutes(2).Add(TimeSpan.FromSeconds(1)));
+
+        Assert.Equal(SessionRevokeReason.RefreshTokenReused, (await Refresh(old, options)).Reason);
+    }
+
+    [Fact]
+    public async Task Signing_out_the_others_replaces_an_old_format_token_without_rotation_too()
     {
         var options = Options(o =>
         {
@@ -733,10 +757,10 @@ public sealed partial class SessionTests : IAsyncLifetime
 
         legacy.Tokens["old-token"] = session.ID;
 
-        var rekeyed = await SignOutOthers(1, session.ID, options);
+        var signedOut = await SignOutOthers("old-token", options);
 
-        Assert.Equal(AuthSignOutOthersStatus.SignedOutOthers, rekeyed.Status);
-        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh("old-token", options)).Status);
+        Assert.Equal(AuthSignOutOthersStatus.SignedOutOthers, signedOut.Status);
+        Assert.Equal(IDOf(signedOut.Tokens!.RefreshToken), IDOf((await Refresh("old-token", options)).Tokens!.RefreshToken));
 
         clock.Advance(TimeSpan.FromMinutes(3));
 
@@ -746,31 +770,175 @@ public sealed partial class SessionTests : IAsyncLifetime
         Assert.Equal(SessionRevokeReason.RefreshTokenReused, copy.Reason);
     }
 
-    [Fact]
-    public async Task Signing_out_the_others_from_a_session_that_is_unknown_ended_or_ending_changes_nothing_else()
+    // Whoever calls first each time, the other is one token behind at every refresh, which needs the late retry twice in a row.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_stolen_token_kept_alive_by_signing_out_the_others_ends_the_session(bool thiefFirst)
     {
-        var phone = (await SignIn()).Session!;
+        var token = (await SignIn()).Tokens!.RefreshToken;
+        var (thief, device) = (token, token);
+        var rounds = 0;
+
+        async Task<bool> ThiefCalls()
+        {
+            var result = await SignOutOthers(thief);
+
+            thief = result.Tokens?.RefreshToken ?? thief;
+
+            return result.Status == AuthSignOutOthersStatus.SignedOutOthers;
+        }
+
+        async Task<bool> DeviceRefreshes()
+        {
+            var result = await Refresh(device);
+
+            device = result.Tokens?.RefreshToken ?? device;
+
+            return result.Status == AuthRefreshStatus.Refreshed;
+        }
+
+        for (; rounds < 50; rounds++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+
+            if (!await (thiefFirst ? ThiefCalls() : DeviceRefreshes()))
+                break;
+
+            clock.Advance(TimeSpan.FromMinutes(1));
+
+            if (!await (thiefFirst ? DeviceRefreshes() : ThiefCalls()))
+                break;
+        }
+
+        Assert.Equal(1, rounds);
+        Assert.Empty(await ListLive(1));
+        Assert.NotEqual(AuthRefreshStatus.Refreshed, (await Refresh(thief)).Status);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Signing_out_the_others_with_an_older_token_ends_only_this_session(bool rotate)
+    {
+        var options = Options(o => o.RotateRefreshTokens = rotate);
         var tablet = (await SignIn(device: Tablet)).Session!;
+        var phone = await SignIn();
+        var first = phone.Tokens!.RefreshToken;
+        var second = (await Refresh(first)).Tokens!.RefreshToken;
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        await Refresh(second);
+
+        var reused = await SignOutOthers(first, options);
+
+        Assert.Equal((AuthSignOutOthersStatus.Ended, SessionRevokeReason.RefreshTokenReused), (reused.Status, reused.Reason));
+        Assert.Null(reused.Tokens);
+        Assert.Equal(SessionRevokeReason.RefreshTokenReused, (await Row(phone.Session!.ID)).RevokeReason);
+        Assert.Null((await Row(tablet.ID)).RevokedAt);
+    }
+
+    [Fact]
+    public async Task Signing_out_the_others_with_a_token_that_is_unknown_changed_or_ended_changes_nothing_else()
+    {
+        var phone = await SignIn();
+        var tablet = await SignIn(device: Tablet);
         var otherAccount = (await SignIn(accountID: 2)).Session!;
 
-        Assert.Equal(AuthSignOutOthersStatus.UnknownSession, (await SignOutOthers(1, otherAccount.ID)).Status);
-        Assert.Equal(AuthSignOutOthersStatus.UnknownSession, (await SignOutOthers(1, 999)).Status);
+        // An access token is not a refresh token.
+        Assert.Equal(AuthSignOutOthersStatus.UnknownToken, (await SignOutOthers(phone.Tokens!.AccessToken)).Status);
+        Assert.Equal(AuthSignOutOthersStatus.UnknownToken, (await SignOutOthers("random-text")).Status);
+
+        // For a host that signs its own token: the session of another account, and one that does not exist.
+        Assert.Equal(AuthSignOutOthersStatus.UnknownToken, (await SignOutOthers(1, otherAccount.ID, "id")).Status);
+        Assert.Equal(AuthSignOutOthersStatus.UnknownToken, (await SignOutOthers(1, 999, "id")).Status);
+
+        Assert.Equal(2, (await ListLive(1)).Count);
 
         await using (var db = NewDb())
-            await Sessions(db).RevokeAsync(1, tablet.ID, SessionRevokeReason.SignedOut, Ct);
+            await Sessions(db).RevokeAsync(1, tablet.Session!.ID, SessionRevokeReason.SignedOut, Ct);
 
-        var ended = await SignOutOthers(1, tablet.ID);
+        var ended = await SignOutOthers(tablet.Tokens!.RefreshToken);
 
         Assert.Equal((AuthSignOutOthersStatus.Ended, SessionRevokeReason.SignedOut), (ended.Status, ended.Reason));
 
         await Change(db => db.Accounts.Single(x => x.ID == 1).Blocked = true);
 
-        var blocked = await SignOutOthers(1, phone.ID);
+        var blocked = await SignOutOthers(phone.Tokens.RefreshToken);
 
         Assert.Equal((AuthSignOutOthersStatus.Ended, SessionRevokeReason.AccountUnavailable), (blocked.Status, blocked.Reason));
         Assert.Null(blocked.Tokens);
-        Assert.Equal(SessionRevokeReason.AccountUnavailable, (await Row(phone.ID)).RevokeReason);
+        Assert.Equal(SessionRevokeReason.AccountUnavailable, (await Row(phone.Session!.ID)).RevokeReason);
         Assert.Null((await Row(otherAccount.ID)).RevokedAt);
+    }
+
+    [Fact]
+    public async Task A_check_that_holds_or_ends_this_session_leaves_the_other_devices_signed_in()
+    {
+        var phone = await SignIn();
+        var tablet = (await SignIn(device: Tablet)).Session!;
+        var before = await Row(phone.Session!.ID);
+        var tokenID = phone.Tokens!.RefreshTokenID!;
+
+        var held = await SignOutOthers(1, phone.Session.ID, tokenID, AuthRefreshCheck.Hold);
+
+        Assert.Equal(AuthSignOutOthersStatus.Held, held.Status);
+        Assert.Null(held.Tokens);
+        Assert.Equal(before.RefreshTokenHash, (await Row(phone.Session.ID)).RefreshTokenHash);
+        Assert.Equal(2, (await ListLive(1)).Count);
+
+        var ended = await SignOutOthers(1, phone.Session.ID, tokenID, AuthRefreshCheck.End(SessionRevokeReason.Administrator));
+
+        Assert.Equal((AuthSignOutOthersStatus.Ended, SessionRevokeReason.Administrator), (ended.Status, ended.Reason));
+        Assert.Equal(tablet.ID, (await ListLive(1)).Single().ID);
+    }
+
+    [Fact]
+    public async Task A_host_that_signs_its_own_token_gets_the_ID_of_the_next_one()
+    {
+        var phone = await SignIn();
+
+        await SignIn(device: Tablet);
+
+        var result = await SignOutOthers(1, phone.Session!.ID, phone.Tokens!.RefreshTokenID!);
+
+        Assert.Equal((AuthSignOutOthersStatus.SignedOutOthers, 1), (result.Status, result.SignedOut));
+        Assert.Equal(Hash(result.Tokens!.RefreshTokenID!), (await Row(phone.Session.ID)).RefreshTokenHash);
+        Assert.NotEqual(phone.Tokens.RefreshTokenID, result.Tokens.RefreshTokenID);
+    }
+
+    // Signing out the others once gave a random token, which a session of that time still holds.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_session_holding_the_random_token_of_before_goes_on(bool rotate)
+    {
+        var options = Options(o => o.RotateRefreshTokens = rotate);
+        var old = (await SignIn(options: options)).Tokens!;
+        var session = (await ListLive(1)).Single();
+
+        await Change(db =>
+        {
+            var row = db.Devices.Single(x => x.ID == session.ID);
+
+            row.PreviousRefreshTokenHash = row.RefreshTokenHash;
+            row.RefreshTokenHash = Hash("random");
+            row.RotatedAt = Now;
+            row.PreviousRefreshTokenValidUntil = Now.AddMinutes(2);
+        });
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        // The device lost that answer: it gets a token made from the one it holds.
+        var recovered = await Refresh(old.RefreshToken, options);
+
+        Assert.Equal(AuthRefreshStatus.Refreshed, recovered.Status);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(recovered.Tokens!.RefreshToken, options)).Status);
+        Assert.Equal(SessionRevokeReason.RefreshTokenReused, (await Refresh(old.RefreshToken, options)).Reason);
     }
 
     [Fact]
@@ -864,11 +1032,21 @@ public sealed partial class SessionTests : IAsyncLifetime
         Assert.Contains("more than one way", refused.Message);
     }
 
-    private async Task<AuthSignOutOthersResult<Device>> SignOutOthers(long accountID, long sessionID, AuthSessionOptions<Account>? options = null)
+    private async Task<AuthSignOutOthersResult<Device>> SignOutOthers(string refreshToken, AuthSessionOptions<Account>? options = null)
     {
         await using var db = NewDb();
 
-        return await Sessions(db, options).SignOutOthersAsync(accountID, sessionID, Ct);
+        return await Sessions(db, options).SignOutOthersAsync(refreshToken, Ct);
+    }
+
+    private async Task<AuthSignOutOthersResult<Device>> SignOutOthers(long accountID, long sessionID, string refreshTokenID,
+        AuthRefreshCheck? check = null)
+    {
+        await using var db = NewDb();
+
+        var hooks = new AuthSessionHooks<Device, Account> { Check = (_, _) => ValueTask.FromResult(check ?? AuthRefreshCheck.Continue) };
+
+        return await Sessions(db).SignOutOthersAsync(accountID, sessionID, refreshTokenID, hooks, Ct);
     }
 
     private async Task<IReadOnlyList<Device>> ListLive(long accountID)

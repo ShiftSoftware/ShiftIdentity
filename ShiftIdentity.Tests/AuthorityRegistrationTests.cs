@@ -69,7 +69,6 @@ public sealed class AuthorityRegistrationTests
         Assert.Equal(1, options.PolicyRevision);
         Assert.False(options.RotateRefreshTokens);
         Assert.Equal(10, options.RefreshReuseGraceSeconds);
-        Assert.Equal(120, options.RefreshReissueGraceSeconds);
         Assert.Equal(new AuthenticationClient("identity-host", "configured-api"), registration.Client);
         Assert.True(registration.MfaEnabled); Assert.False(registration.MfaMandatory); Assert.True(registration.RequireVerifiedEmail);
         Assert.Equal("identity-host", registration.ClientDisplayName);
@@ -100,7 +99,6 @@ public sealed class AuthorityRegistrationTests
         var configuration = Valid();
         configuration.Authority.RotateRefreshTokens = true;
         configuration.Authority.RefreshReuseGraceSeconds = 30;
-        configuration.Authority.RefreshReissueGraceSeconds = 600;
 
         var options = IdentityAuthorityRegistration.Create(configuration).Options;
         var sessions = IdentityAdmissionServices.SessionOptions(options);
@@ -111,7 +109,6 @@ public sealed class AuthorityRegistrationTests
         Assert.True(sessions.HostTransactions);
         Assert.True(sessions.DeleteEndedSessions);
         Assert.Equal(TimeSpan.FromSeconds(30), sessions.ReuseGraceWindow);
-        Assert.Equal(TimeSpan.FromMinutes(10), sessions.ReissueGraceWindow);
         // The refresh lifetime slides with every refresh, as the signed refresh token's did; no other limit.
         Assert.Equal(TimeSpan.FromSeconds(options.RefreshLifetimeSeconds), sessions.IdleTimeout);
         Assert.Null(sessions.RefreshTokenLifetime);
@@ -120,6 +117,40 @@ public sealed class AuthorityRegistrationTests
         Assert.Equal(32, sessions.RefreshTokenKey!.Length);
         Assert.NotEqual(options.RefreshKey.Take(32), sessions.RefreshTokenKey);
         Assert.Equal(sessions.RefreshTokenKey, IdentityAdmissionServices.SessionOptions(options).RefreshTokenKey);
+    }
+
+    // The expected limits are written by hand: attempts and minutes.
+    [Theory]
+    [InlineData(8, 2, 8, 2)]
+    [InlineData(5, 30, 5, 30)]
+    [InlineData(10, 15, 10, 15)]
+    [InlineData(1_000_000, 0, 1_000_000, 15)]
+    [InlineData(0, 30, 10, 30)]
+    [InlineData(0, 0, 10, 15)]
+    [InlineData(int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue)]
+    public void The_lockout_settings_apply_as_written_and_zero_takes_the_default(
+        int attempts, int minutes, int expectedAttempts, int expectedMinutes)
+    {
+        var configuration = Valid();
+        configuration.Security.LoginAttemptsForLockDown = attempts;
+        configuration.Security.LockDownInMinutes = minutes;
+
+        var registration = IdentityAuthorityRegistration.Create(configuration);
+
+        Assert.Equal(expectedAttempts, registration.ProofLimit.MaximumFailures);
+        Assert.Equal(expectedMinutes, registration.ProofLimit.Window.TotalMinutes);
+    }
+
+    [Fact]
+    public void A_host_without_security_settings_gets_the_default_lockout()
+    {
+        var configuration = Valid();
+        configuration.Security = null!;
+
+        var registration = IdentityAuthorityRegistration.Create(configuration);
+
+        Assert.Equal(10, registration.ProofLimit.MaximumFailures);
+        Assert.Equal(TimeSpan.FromMinutes(15), registration.ProofLimit.Window);
     }
 
     [Fact]
@@ -149,8 +180,8 @@ public sealed class AuthorityRegistrationTests
         { "Authority.AdministratorAuthenticationGraceSeconds", c => c.Authority.AdministratorAuthenticationGraceSeconds = -1 },
         { "Authority.RefreshReuseGraceSeconds", c => c.Authority.RefreshReuseGraceSeconds = -1 },
         { "Authority.RefreshReuseGraceSeconds", c => c.Authority.RefreshReuseGraceSeconds = 301 },
-        { "Authority.RefreshReissueGraceSeconds", c => c.Authority.RefreshReissueGraceSeconds = -1 },
-        { "Authority.RefreshReissueGraceSeconds", c => c.Authority.RefreshReissueGraceSeconds = 3601 },
+        { "Security.LoginAttemptsForLockDown", c => c.Security.LoginAttemptsForLockDown = -1 },
+        { "Security.LockDownInMinutes", c => c.Security.LockDownInMinutes = -1 },
         { "Token.RSAPrivateKeyBase64", c => c.Token.RSAPrivateKeyBase64 = PublicKey },
         { "Token.Issuer", c => c.Token.Issuer = "" },
         { "FactorProtection", c => c.FactorProtection = new() },

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -57,7 +58,11 @@ public sealed class ConsumerTokenRulesTests
     }
 
     // Signed the way ShiftIdentity signed before key IDs: no kid, no nbf, no audience.
-    private static string TokenWithoutKeyId(DateTime expires)
+    private static string TokenWithoutKeyId(DateTime expires) => SignedWithoutKeyId(Issuer, expires);
+
+    private static string TokenWithoutIssuer(DateTime expires) => SignedWithoutKeyId(null, expires);
+
+    private static string SignedWithoutKeyId(string? issuer, DateTime expires)
     {
         using var rsa = RSA.Create();
         rsa.ImportRSAPrivateKey(PrivateKey, out _);
@@ -68,7 +73,7 @@ public sealed class ConsumerTokenRulesTests
         };
 
         var token = new JwtSecurityToken(
-            Issuer,
+            issuer,
             null,
             Claims(),
             null,
@@ -78,10 +83,10 @@ public sealed class ConsumerTokenRulesTests
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    private static ServiceProvider MvcHost(string issuer, string publicKey)
+    private static ServiceProvider MvcHost(string? issuer, string publicKey)
     {
         var services = new ServiceCollection().AddLogging();
-        services.AddControllers().AddShiftIdentity(issuer, o => o.PublicKeysBase64.Add(publicKey));
+        services.AddControllers().AddShiftIdentity(issuer!, o => o.PublicKeysBase64.Add(publicKey));
 
         return services.BuildServiceProvider();
     }
@@ -107,13 +112,19 @@ public sealed class ConsumerTokenRulesTests
         }
     }
 
-    private static TokenValidationParameters FunctionsHost(string issuer, IEnumerable<string> publicKeys, bool validateLifetime = true)
+    private static void AddFunctions(IServiceCollection services, string? issuer, IEnumerable<string> publicKeys, bool validateLifetime = true)
     {
-        var services = new ServiceCollection();
         var builder = Substitute.For<IFunctionsWorkerApplicationBuilder>();
         builder.Services.Returns(services);
 
-        builder.AddShiftIdentity(issuer, publicKeys, validateLifetime);
+        builder.AddShiftIdentity(issuer!, publicKeys, validateLifetime);
+    }
+
+    private static TokenValidationParameters FunctionsHost(string? issuer, IEnumerable<string> publicKeys, bool validateLifetime = true)
+    {
+        var services = new ServiceCollection();
+
+        AddFunctions(services, issuer, publicKeys, validateLifetime);
 
         // The authorization package registers its options type as internal, so it is found by name.
         var optionsType = services
@@ -178,12 +189,89 @@ public sealed class ConsumerTokenRulesTests
     }
 
     [Fact]
-    public void An_ASP_NET_Core_host_without_an_issuer_or_with_a_malformed_key_stops_at_registration()
+    public void An_ASP_NET_Core_host_with_a_malformed_key_stops_at_registration()
     {
-        Assert.Throws<InvalidOperationException>(() => MvcHost(" ", PublicKey));
-
         var malformed = Assert.Throws<InvalidOperationException>(() => MvcHost(Issuer, "bm90IGEga2V5"));
         Assert.Contains("Public key 1 of 1", malformed.Message);
+
+        // The keys are checked at registration without an issuer too.
+        Assert.Throws<InvalidOperationException>(() => MvcHost(null, "bm90IGEga2V5"));
+    }
+
+    /// <summary>
+    /// <c>dotnet ef</c> builds the host to find the DbContext and never starts it, so a settings file without an issuer
+    /// must not stop the registration. The app itself still stops, when it starts.
+    /// </summary>
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(false, "")]
+    [InlineData(false, " ")]
+    [InlineData(true, null)]
+    [InlineData(true, "")]
+    [InlineData(true, " ")]
+    public async Task A_host_without_an_issuer_is_built_but_does_not_start(bool functions, string? issuer)
+    {
+        using var host = Build(functions, issuer);
+
+        var refused = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal("Token validation needs the issuer the tokens name.", refused.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_host_with_an_issuer_starts(bool functions)
+    {
+        using var host = Build(functions, Issuer);
+
+        await host.StartAsync(TestContext.Current.CancellationToken);
+        await host.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>A host that was never started, so never checked, accepts no token either: not even one without an issuer.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task Without_an_issuer_no_token_is_accepted(string? issuer)
+    {
+        using var mvc = MvcHost(issuer, PublicKey);
+        var onMvc = Bearer(mvc).TokenValidationParameters;
+        var onFunctions = FunctionsHost(issuer, [PublicKey], validateLifetime: false);
+        var expires = DateTime.UtcNow.AddMinutes(10);
+
+        foreach (var token in new[] { Token(null, expires), TokenWithoutKeyId(expires), TokenWithoutIssuer(expires) })
+        {
+            Assert.IsType<SecurityTokenInvalidIssuerException>(await RefusalOnMvc(onMvc, token));
+            Assert.IsType<SecurityTokenInvalidIssuerException>(RefusalOnFunctions(onFunctions, token));
+        }
+
+        // Nor when the host changes the issuer settings afterwards.
+        foreach (var parameters in new[] { onMvc, onFunctions })
+        {
+            parameters.ValidIssuer = Issuer;
+            Assert.IsType<SecurityTokenInvalidIssuerException>(await RefusalOnMvc(parameters, Token(null, expires)));
+            Assert.IsType<SecurityTokenInvalidIssuerException>(RefusalOnFunctions(parameters, Token(null, expires)));
+
+            parameters.ValidateIssuer = false;
+            Assert.IsType<SecurityTokenInvalidIssuerException>(await RefusalOnMvc(parameters, Token(null, expires)));
+            Assert.IsType<SecurityTokenInvalidIssuerException>(RefusalOnFunctions(parameters, Token(null, expires)));
+        }
+    }
+
+    private static IHost Build(bool functions, string? issuer)
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(null);
+
+        builder.Services.AddLogging();
+
+        if (functions)
+            AddFunctions(builder.Services, issuer, [PublicKey]);
+        else
+            builder.Services.AddControllers().AddShiftIdentity(issuer!, o => o.PublicKeysBase64.Add(PublicKey));
+
+        return builder.Build();
     }
 
     [Fact]
@@ -212,11 +300,9 @@ public sealed class ConsumerTokenRulesTests
     }
 
     [Fact]
-    public void A_Functions_host_without_a_key_or_an_issuer_stops_at_registration()
+    public void A_Functions_host_without_a_key_stops_at_registration()
     {
         var noKey = Assert.Throws<InvalidOperationException>(() => FunctionsHost(Issuer, []));
         Assert.Contains("at least one public key", noKey.Message);
-
-        Assert.Throws<InvalidOperationException>(() => FunctionsHost("", [PublicKey]));
     }
 }

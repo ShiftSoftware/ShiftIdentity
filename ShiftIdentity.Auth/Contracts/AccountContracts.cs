@@ -21,17 +21,24 @@ public record RegisterRequest : IShiftEntityValidatable
     [EmailAddress]
     public string? Email { get; init; }
 
-    /// <summary>The new account's password. Read by the package only: it is never mapped onto the account.</summary>
-    [Required]
+    /// <summary>
+    /// The new account's password: required when the host signs in with passwords, and refused when it does not. Read by the
+    /// package only: it is never mapped onto the account.
+    /// </summary>
     [MaxLength(1024)]
-    public string Password { get; init; } = "";
+    public string? Password { get; init; }
 
     /// <summary>
-    /// The code sent to the phone or the email to prove it, when the host asks for one before an account is made.
-    /// Read by the package only.
+    /// The code sent to the phone or the email to prove it (<see cref="CodePurpose.Register"/>): required when the host takes
+    /// no passwords, and otherwise the account's to give. With both a phone and an email, it is the code sent to the phone, or
+    /// the one sent to the email when none was sent to the phone. Read by the package only.
     /// </summary>
     [MaxLength(16)]
     public string? Code { get; init; }
+
+    /// <summary>The device's own ID, when the app has one, kept on the session. Read by the package only.</summary>
+    [MaxLength(128)]
+    public string? DeviceID { get; init; }
 }
 
 /// <summary>Signs in with an identifier (a username, an email or a phone, as the host accepts) and a password.</summary>
@@ -66,6 +73,13 @@ public record LogOutRequest : IShiftEntityValidatable
     public string RefreshToken { get; init; } = "";
 }
 
+/// <summary>
+/// Changes the signed-in account. It has no member of its own: a host derives from it and adds the fields a person may
+/// change on their own account, and only those are ever written. The phone, the email and the password have endpoints of
+/// their own.
+/// </summary>
+public record UpdateAccountRequest : IShiftEntityValidatable;
+
 /// <summary>An account, as the endpoints answer it. A host derives from it to add its own fields.</summary>
 public record AccountResponse
 {
@@ -75,6 +89,19 @@ public record AccountResponse
     public string? Phone { get; set; }
 
     public string? Email { get; set; }
+}
+
+/// <summary>The answer of a registration: the new account, and its first session when it may sign in already.</summary>
+/// <typeparam name="TAccount">The answer for the account.</typeparam>
+public record RegisterResponse<TAccount>
+    where TAccount : AccountResponse
+{
+    public TAccount Account { get; set; } = default!;
+
+    /// <summary>
+    /// The tokens; null when the account cannot sign in yet, for example until it has proven its phone or email.
+    /// </summary>
+    public SessionResponse? Session { get; set; }
 }
 
 /// <summary>A session's tokens.</summary>
@@ -89,7 +116,7 @@ public record SessionResponse
     /// <summary>When the refresh token stops working at the latest; null when the host sets no limit.</summary>
     public DateTimeOffset? RefreshTokenExpiresAt { get; set; }
 
-    /// <summary>The tokens a sign-in, a refresh or a re-key issued.</summary>
+    /// <summary>The tokens a sign-in, a refresh or signing out the other devices issued.</summary>
     public static SessionResponse From(AuthTokens tokens)
     {
         ArgumentNullException.ThrowIfNull(tokens);
@@ -110,10 +137,10 @@ public enum SignInStep
     /// <summary>Signed in: the answer has the session's tokens.</summary>
     SignedIn = 1,
 
-    /// <summary>The password is right and the account needs an authenticator code: send it with the pending value.</summary>
+    /// <summary>The account also needs a code of its authenticator: send it with the pending value.</summary>
     Mfa = 2,
 
-    /// <summary>The password is right and must be changed before the account signs in.</summary>
+    /// <summary>The account must set a new password before it signs in: send one with the pending value.</summary>
     ChangePassword = 3,
 }
 

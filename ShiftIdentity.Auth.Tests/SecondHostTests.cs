@@ -68,6 +68,7 @@ public sealed class SecondHostTests : IAsyncLifetime
     {
         Issuer = "https://members.example.com",
         RotateRefreshTokens = false,
+        RefreshTokenKey = Encoding.UTF8.GetBytes("a-test-secret-of-at-least-32-bytes!!"),
         RefreshTokenLifetime = null,
         IdleTimeout = null,
         AbsoluteLifetime = null,
@@ -143,7 +144,7 @@ public sealed class SecondHostTests : IAsyncLifetime
         var refreshed = await RefreshAsync(signedIn.Tokens!.RefreshToken);
         var oldRefreshed = await RefreshAsync("old-format-token");
 
-        Assert.Equal((AuthRefreshStatus.Refreshed, signedIn.Tokens.RefreshToken), (refreshed.Status, refreshed.Tokens!.RefreshToken));
+        Assert.Equal((AuthRefreshStatus.Refreshed, signedIn.Tokens.RefreshTokenID), (refreshed.Status, refreshed.Tokens!.RefreshTokenID));
         Assert.Equal((AuthRefreshStatus.Refreshed, "old-format-token"), (oldRefreshed.Status, oldRefreshed.Tokens!.RefreshToken));
 
         // The new device signs out every other one and gets new tokens.
@@ -153,7 +154,7 @@ public sealed class SecondHostTests : IAsyncLifetime
         {
             Assert.True(await Sessions(db).IsLiveAsync(7, signedIn.Session!.ID, Ct));
 
-            others = await Sessions(db).SignOutOthersAsync(7, signedIn.Session!.ID, Ct);
+            others = await Sessions(db).SignOutOthersAsync(signedIn.Tokens!.RefreshToken, Ct);
         }
 
         Assert.Equal((AuthSignOutOthersStatus.SignedOutOthers, 1), (others.Status, others.SignedOut));
@@ -190,7 +191,7 @@ public sealed class SecondHostTests : IAsyncLifetime
         var signedIn = await SignInWithPhoneAsync("device-new");
 
         await using (var db = NewDb())
-            await Sessions(db).SignOutOthersAsync(7, signedIn.Session!.ID, Ct);
+            await Sessions(db).SignOutOthersAsync(signedIn.Tokens!.RefreshToken, Ct);
 
         clock.Advance(TimeSpan.FromMinutes(10));
 

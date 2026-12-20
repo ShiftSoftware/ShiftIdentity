@@ -35,7 +35,7 @@
 	<!-- The package's tables live in the host's own DbContext, on any relational database. No provider package:
 	     the one SQL Server-only step (the throttle's lock) checks the provider by name. -->
 	<ItemGroup>
-		<PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.0" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.1" />
 	</ItemGroup>
 
 	<!-- Authenticator codes and the QR code that adds one to an app. -->
@@ -53,6 +53,7 @@
 	     ShiftIdentity.AspNetCore passes its clock on to the proof budget. -->
 	<ItemGroup>
 		<InternalsVisibleTo Include="ShiftIdentity.Auth.Tests" />
+		<InternalsVisibleTo Include="ShiftIdentity.Auth.AspNetCore.Tests" />
 		<InternalsVisibleTo Include="ShiftIdentity.Tests.LongRunning" />
 		<InternalsVisibleTo Include="ShiftSoftware.ShiftIdentity.Data" />
 		<InternalsVisibleTo Include="ShiftSoftware.ShiftIdentity.AspNetCore" />

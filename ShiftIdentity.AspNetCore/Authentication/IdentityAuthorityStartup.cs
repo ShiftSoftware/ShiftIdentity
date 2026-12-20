@@ -36,6 +36,8 @@ internal sealed class IdentityAuthorityStartup(IServiceScopeFactory scopes, Iden
                     string.Join(", ", registration.TrustedTenants.Domains));
             if (registration.GoogleProblem is { } googleProblem)
                 logger.LogWarning("Google sign-in is enabled but stays off: {Problem} The login screen shows no Google button until this is fixed.", googleProblem);
+            logger.LogInformation("An account takes {Attempts} wrong passwords or codes in {Minutes} minutes (Security.LoginAttemptsForLockDown and Security.LockDownInMinutes).",
+                registration.ProofLimit.MaximumFailures, registration.ProofLimit.Window.TotalMinutes);
             var db = scope.ServiceProvider.GetRequiredService<ShiftIdentityDbContext>();
             // On SQL Server the schema comes from the host's migrations, and a missing table is reported below. Any other
             // database is created by the host itself (EnsureCreated): say which tables are missing and how to create them.

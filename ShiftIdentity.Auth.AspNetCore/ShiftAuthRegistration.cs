@@ -1,29 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
-using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore;
-
-/// <summary>What <c>AddShiftAuthEndpoints</c> is told: set in its callback.</summary>
-public sealed class ShiftAuthOptions<TAccount>
-    where TAccount : class, IAuthAccount
-{
-    internal Type? AccountStoreType { get; private set; }
-
-    /// <summary>
-    /// The account store the endpoints use, in place of the one chosen for the account: the host's repository for it,
-    /// a plain ShiftRepository, or the EF store. Derive from <see cref="ShiftRepositoryAccountStore{TAccount, TListDTO, TViewDTO}"/>
-    /// to keep the repository and change one step. The class is created for each request from the request's services.
-    /// </summary>
-    public ShiftAuthOptions<TAccount> UseAccountStore<TStore>()
-        where TStore : class, IAuthAccountStore<TAccount>
-    {
-        AccountStoreType = typeof(TStore);
-
-        return this;
-    }
-}
 
 /// <summary>What <c>AddShiftAuthEndpoints</c> returns, to change the endpoints it registered.</summary>
 public sealed class ShiftAuthEndpointsBuilder
@@ -50,7 +29,30 @@ public sealed class ShiftAuthEndpointsBuilder
     {
         Registration.Endpoints.Replace(typeof(TEndpoint), typeof(TReplacement));
 
+        AddMapsOf(typeof(TReplacement));
+
         return this;
+    }
+
+    /// <summary>
+    /// Handles the endpoint that <typeparamref name="TReplacement"/> derives from with it, as
+    /// <see cref="Replace{TEndpoint, TReplacement}"/> does, without naming that endpoint.
+    /// </summary>
+    public ShiftAuthEndpointsBuilder Replace<TReplacement>()
+        where TReplacement : class
+    {
+        Registration.Endpoints.Replace(typeof(TReplacement));
+
+        AddMapsOf(typeof(TReplacement));
+
+        return this;
+    }
+
+    // The maps of an endpoint over the host's own types are generated into the project that declares the class. Registered
+    // here, so a host writes no mapping line; a project without any has nothing to register, and a repeat changes nothing.
+    private void AddMapsOf(Type endpoint)
+    {
+        Services.AddShiftMapper(endpoint.Assembly);
     }
 
     // For the package's own groups as each stage adds them, and for the tests.
@@ -82,4 +84,10 @@ internal sealed class ShiftAuthRegistration
     public AuthEndpointRegistry Endpoints { get; } = new();
 
     public AccountStoreSelection AccountStore { get; }
+
+    /// <summary>The authentication scheme of the access tokens.</summary>
+    public required string Scheme { get; init; }
+
+    /// <summary>Stops with a message when the host's account, model or settings cannot serve the endpoints.</summary>
+    public required Action<IServiceProvider> RequireReady { get; init; }
 }

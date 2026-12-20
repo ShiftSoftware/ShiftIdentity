@@ -853,6 +853,45 @@ public sealed class UserFormAuthoritySqlTests(SqlIdentityFixture fixture) : ICla
     }
 
     [Theory]
+    [InlineData("form", true)]
+    [InlineData("random", true)]
+    [InlineData("other-change", false)]
+    public async Task Only_a_new_password_from_the_administrator_ends_a_lock(string save, bool unlocked)
+    {
+        using var host = await HostAsync();
+        var id = await CreateAsync(host, NewUser(requireChange: false, sendVerification: false));
+        var lockedUntil = new DateTime(2100, 1, 1);
+        await using (var db = fixture.CreateContext())
+        {
+            await db.Set<UserSecurityState>().Where(x => x.UserID == id).ExecuteUpdateAsync(x => x
+                .SetProperty(s => s.FailedProofs, 10).SetProperty(s => s.FailureWindowStart, clock.GetUtcNow()));
+            await db.Users.Where(x => x.ID == id).ExecuteUpdateAsync(x => x
+                .SetProperty(u => u.LoginAttempts, 3).SetProperty(u => u.LockDownUntil, lockedUntil));
+        }
+
+        if (save == "random")
+        {
+            using var response = await host.Client.PostAsJsonAsync("/api/IdentityUser/AssignRandomPasswords",
+                new SelectStateDTO<UserListDTO> { Items = [new() { ID = id.ToString() }] });
+            Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        }
+        else
+        {
+            var dto = await GetAsync(host, id);
+            // The phone is a security change too: it goes through the same admission as the password.
+            if (save == "form") { dto.Password = OtherPassword; dto.RequireChangeAtNextLogin = false; }
+            else dto.Phone = Phone;
+            await PutAsync(host, dto);
+        }
+
+        var (user, state) = await StateAsync(id);
+        Assert.Equal(2, state.SecurityVersion);
+        Assert.Equal(unlocked ? 0 : 10, state.FailedProofs); Assert.Equal(unlocked, state.FailureWindowStart is null);
+        Assert.Equal(unlocked ? 0 : 3, user.LoginAttempts); Assert.Equal(unlocked ? null : lockedUntil, user.LockDownUntil);
+        if (save == "form") Assert.IsType<SessionIssued>(await LoginAsync(host, user.Username, OtherPassword));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData(true)]
     [InlineData(false)]

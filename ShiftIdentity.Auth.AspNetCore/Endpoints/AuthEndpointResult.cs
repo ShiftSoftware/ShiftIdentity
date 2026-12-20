@@ -29,6 +29,10 @@ public sealed class AuthEndpointResult<T>
     /// A refusal: <paramref name="title"/> for a person in <c>Message.Title</c>, and <paramref name="code"/> for a program in
     /// <c>Additional["Code"]</c>.
     /// </summary>
+    /// <remarks>
+    /// The title is answered as given: say it in the request's language, with <c>ShiftAuthLocalizer</c> from the services
+    /// (<c>localizer["Your text."]</c>) or a localizer of the host's.
+    /// </remarks>
     public static AuthEndpointResult<T> Failed(int statusCode, AuthResultCode code, string title)
     {
         return new()
@@ -53,6 +57,10 @@ public static class AuthFailure
     /// A <see cref="ShiftEntityException"/> that answers <paramref name="statusCode"/>, <paramref name="title"/> in
     /// <c>Message.Title</c> and <paramref name="code"/> in <c>Additional["Code"]</c>.
     /// </summary>
+    /// <remarks>
+    /// The title is answered as given: say it in the request's language, with <c>ShiftAuthLocalizer</c> from the services
+    /// (<c>localizer["Your text."]</c>) or a localizer of the host's.
+    /// </remarks>
     public static ShiftEntityException Exception(int statusCode, AuthResultCode code, string title)
     {
         return new(new Message(title), statusCode, Additional(code));

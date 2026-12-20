@@ -26,11 +26,16 @@ public static class AuthBearerRegistration
     /// The scheme never becomes the default here: a host that accepts tokens from more than one issuer keeps the
     /// default it chose and names this scheme where it wants it. (ASP.NET Core itself uses a scheme as the default
     /// when it is the only one registered.)
+    /// <para>
+    /// Without an issuer this call does not throw, so design-time tools (<c>dotnet ef</c>) can build the host. The host
+    /// stops when it starts, and the scheme refuses every token.
+    /// </para>
     /// </remarks>
     /// <param name="builder">The host's authentication builder.</param>
     /// <param name="scheme">The scheme name, unique on the host.</param>
     /// <param name="configure">The issuer, keys and audience to accept.</param>
     /// <param name="configureBearer">Anything else of the bearer handler, such as its events.</param>
+    /// <exception cref="InvalidOperationException">No public key, or a key that is not a Base64 PKCS#1 RSA public key.</exception>
     public static AuthenticationBuilder AddShiftAuthBearer(this AuthenticationBuilder builder, string scheme,
         Action<AuthTokenValidationOptions> configure, Action<JwtBearerOptions>? configureBearer = null)
     {
@@ -41,8 +46,9 @@ public static class AuthBearerRegistration
         var options = new AuthTokenValidationOptions();
         configure(options);
 
-        // Built now, so a missing issuer or a malformed key stops the host at startup, not at the first request.
-        var parameters = AuthTokenValidation.CreateParameters(options);
+        // Built now, so a malformed key stops the registration, not the first request. A missing issuer stops the host
+        // when it starts, so design-time tools can still run the registrations.
+        var parameters = AuthTokenValidation.CreateAtRegistration(builder.Services, scheme, options);
 
         return builder.AddJwtBearer(scheme, o =>
         {

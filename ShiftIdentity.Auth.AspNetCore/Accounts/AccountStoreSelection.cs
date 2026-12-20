@@ -52,6 +52,17 @@ internal sealed class AccountStoreSelection
     /// <summary>The repository class the store works through, when it works through one.</summary>
     public Type? RepositoryType => choice.Value.Repository;
 
+    /// <summary>
+    /// The view DTO of the host's own repository for the account, when the store works through one: the one chosen, or the
+    /// one under a store the host named.
+    /// </summary>
+    public Type? ViewType => Kind switch
+    {
+        AuthAccountStoreKind.HostRepository => RepositoryBaseOf(RepositoryType!)!.GetGenericArguments()[3],
+        AuthAccountStoreKind.Named => ViewTypeOf(namedStore!),
+        _ => null,
+    };
+
     public object Create(IServiceProvider provider)
     {
         return choice.Value.Create(provider);
@@ -117,6 +128,17 @@ internal sealed class AccountStoreSelection
 
         return new(AuthAccountStoreKind.PlainRepository, plain,
             provider => Activator.CreateInstance(plainStore, ActivatorUtilities.CreateInstance(provider, plain))!);
+    }
+
+    private static Type? ViewTypeOf(Type store)
+    {
+        for (var walk = store; walk is not null; walk = walk.BaseType)
+        {
+            if (walk.IsGenericType && walk.GetGenericTypeDefinition() == typeof(ShiftRepositoryAccountStore<,,>))
+                return walk.GetGenericArguments()[2];
+        }
+
+        return null;
     }
 
     private static Type? RepositoryBaseOf(Type type)

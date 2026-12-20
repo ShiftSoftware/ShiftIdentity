@@ -110,6 +110,24 @@ public sealed class SecurityLinkSqlTests : SecurityLinkTestBase, IClassFixture<S
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.SendAsync(expired)).StatusCode);
     }
 
+    // Whoever reads the mailbox would otherwise get new guesses at the authenticator code with every link.
+    [Fact]
+    public async Task A_password_reset_through_the_emailed_link_does_not_end_a_lock()
+    {
+        using var host = new IdentityHttpHost(fixture);
+        await using (var db = fixture.CreateContext())
+            await db.Set<UserSecurityState>().Where(x => x.UserID == fixture.UserID).ExecuteUpdateAsync(x => x
+                .SetProperty(s => s.FailedProofs, 10).SetProperty(s => s.FailureWindowStart, clock.GetUtcNow()));
+        await Request(host, fixture.Username);
+        var page = Assert.IsType<SecurityLinkOpened>(await Open(host, await Grant(host), AuthenticationOperationPurpose.PasswordResetEmail));
+        Assert.IsType<ReturnToLogin>(await Reset(host, page.PageHandle));
+        await AssertPassword(NewPassword, 2, true);
+
+        Assert.Equal(10, (await State()).FailedProofs);
+        Assert.Equal(AuthenticationFailure.AttemptsExhausted, Assert.IsType<AuthenticationRefused>(
+            await host.LoginAsync(fixture, IdentityHttpHost.Pkce().Challenge, NewPassword)).Code);
+    }
+
     [Fact]
     public async Task Unknown_provenance_cannot_reset_even_when_legacy_verified_flag_is_forged()
     {

@@ -241,6 +241,7 @@ internal static partial class AccountSecurityService
                     candidate.Salt);
 
                 ApplyPassword(unit, password, change.RequireChangeAtNextLogin);
+                Unlock(services, unit);
 
                 audits.Add(PasswordAudit(change.RequireChangeAtNextLogin));
 

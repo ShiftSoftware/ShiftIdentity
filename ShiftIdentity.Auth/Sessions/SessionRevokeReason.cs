@@ -18,7 +18,9 @@ public enum SessionRevokeReason
     /// <summary>The account signed out every device.</summary>
     SignedOutEverywhere = 4,
 
-    /// <summary>A refresh token the session had replaced was used again after the grace window: someone holds a copy.</summary>
+    /// <summary>
+    /// A refresh token the session had replaced was used again, other than to ask for a lost answer: someone may hold a copy.
+    /// </summary>
     RefreshTokenReused = 5,
 
     /// <summary>The same device signed in again, which started a new session.</summary>

@@ -1,14 +1,19 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using ShiftMapper;
 using ShiftSoftware.ShiftEntity.Model;
-using ShiftSoftware.ShiftEntity.Web.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Localization;
+using ShiftSoftware.ShiftIdentity.Auth.Challenges;
+using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
+using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using System.Reflection;
 
 namespace Microsoft.AspNetCore.Builder;
@@ -26,9 +31,11 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
     /// </summary>
     /// <remarks>
     /// Every endpoint answers <see cref="ShiftEntityResponse{T}"/>: a <see cref="ShiftEntityException"/> becomes its status
-    /// code with its message and additional data, and a request that fails its DataAnnotations answers 400 through
-    /// ShiftEntity's validation filter. Mapping stops with an error when a name in the options is not an endpoint or a
-    /// group, when the account store cannot be chosen, or when the host's mapper lacks a map an endpoint needs.
+    /// code with its message and additional data, and a request that fails its DataAnnotations answers 400 in the shape of
+    /// ShiftEntity's validation filter. The package's texts are in the request's language (see
+    /// <see cref="ShiftAuthLocalizer"/>). Mapping stops with an error when a name in the options is not an endpoint or a
+    /// group, when the account store cannot be chosen, when the account lacks what a sign-in method needs, when the
+    /// context's model lacks a table, when a key or the issuer is missing, or when the host's mapper lacks a map.
     /// </remarks>
     public static RouteGroupBuilder MapShiftAuthEndpoints<TAccount, TSession>(
         this IEndpointRouteBuilder app,
@@ -58,15 +65,23 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
         // Chosen now, so an ambiguous or wrong registration stops the host at startup, not at the first sign-in.
         _ = registration.AccountStore.Kind;
 
+        using (var scope = app.ServiceProvider.CreateScope())
+            registration.RequireReady(scope.ServiceProvider);
+
         var endpoints = registration.Endpoints.Endpoints
             .Where(x => options.Groups[x.Group])
+            .Where(x => x.Replaced || !x.OnlyWhenReplaced)
             .ToList();
 
-        RequireMaps(app.ServiceProvider, endpoints);
+        RequireMaps(app.ServiceProvider, registration, endpoints);
+
+        var signedIn = new AuthorizationPolicyBuilder(registration.Scheme)
+            .RequireAuthenticatedUser()
+            .Build();
 
         var group = app.MapGroup(options.Prefix);
 
-        group.AddEndpointFilter<RouteGroupBuilder, ShiftEntityValidationEndpointFilter>();
+        group.AddEndpointFilter<RouteGroupBuilder, AuthValidationEndpointFilter>();
 
         foreach (var endpoint in endpoints)
         {
@@ -76,6 +91,9 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
             var builder = (RouteHandlerBuilder)MapOneMethod
                 .MakeGenericMethod(request, response)
                 .Invoke(null, [group, endpoint, route])!;
+
+            if (endpoint.SignedIn)
+                builder.RequireAuthorization(signedIn);
 
             if (options.Conventions.TryGetValue(endpoint.Name, out var conventions))
             {
@@ -126,14 +144,27 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
         }
         catch (ShiftEntityException exception)
         {
-            var body = new ShiftEntityResponse<TResponse>
-            {
-                Message = exception.Message,
-                Additional = exception.AdditionalData,
-            };
-
-            return Results.Json(body, statusCode: exception.HttpStatusCode);
+            return Refused<TResponse>(exception);
         }
+        catch (Exception exception) when (exception
+            is AuthThrottleUnavailableException
+            or AuthSessionUnavailableException
+            or PhoneCodeUnavailableException
+            or EmailCodeUnavailableException)
+        {
+            return Refused<TResponse>(http.RequestServices.GetRequiredService<AuthAnswers>().Refuse(AuthResultCode.Unavailable));
+        }
+    }
+
+    private static IResult Refused<TResponse>(ShiftEntityException exception)
+    {
+        var body = new ShiftEntityResponse<TResponse>
+        {
+            Message = exception.Message,
+            Additional = exception.AdditionalData,
+        };
+
+        return Results.Json(body, statusCode: exception.HttpStatusCode);
     }
 
     private static void RequireKnownNames(ShiftAuthRegistration registration, ShiftAuthEndpointOptions options)
@@ -152,12 +183,38 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
             throw new InvalidOperationException($"The auth endpoint options name no such {string.Join(", ", unknown)}.");
     }
 
-    private static void RequireMaps(IServiceProvider services, IReadOnlyList<AuthEndpointDescriptor> endpoints)
+    // A host with a repository for the account expects its own code there to run, so writing past it is refused.
+    private static void RequireTheRepositoryView(ShiftAuthRegistration registration, IUpdatesAccount endpoint)
+    {
+        var view = registration.AccountStore.ViewType;
+
+        if (endpoint.ViewType == view)
+            return;
+
+        var name = endpoint.GetType().Name;
+
+        throw new InvalidOperationException(view is null
+            ? $"{name} writes the account through {endpoint.ViewType!.Name}, but the host has no repository for " +
+              $"{registration.AccountType.Name}. Derive it from UpdateMeEndpoint<TAccount, TSession, TRequest, TResponse>."
+            : $"{name} must write the account through the view DTO of the host's repository. Derive it from " +
+              $"UpdateMeEndpoint<TAccount, TSession, TRequest, {view.Name}, TResponse>.");
+    }
+
+    private static void RequireMaps(
+        IServiceProvider services,
+        ShiftAuthRegistration registration,
+        IReadOnlyList<AuthEndpointDescriptor> endpoints)
     {
         using var scope = services.CreateScope();
 
-        var required = endpoints
+        var instances = endpoints
             .Select(x => (IAuthEndpoint)ActivatorUtilities.GetServiceOrCreateInstance(scope.ServiceProvider, x.EndpointType))
+            .ToList();
+
+        foreach (var endpoint in instances.OfType<IUpdatesAccount>())
+            RequireTheRepositoryView(registration, endpoint);
+
+        var required = instances
             .SelectMany(x => x.RequiredMaps)
             .Distinct()
             .ToList();

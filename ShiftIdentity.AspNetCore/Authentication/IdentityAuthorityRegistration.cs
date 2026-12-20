@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.Security.Cryptography;
 using System.Text;
@@ -79,6 +80,9 @@ internal sealed class IdentityAuthorityRegistration
 
     /// <summary>The trusted Microsoft tenants; none unless the host configured them.</summary>
     public TrustedMicrosoftTenants TrustedTenants { get; private init; } = TrustedMicrosoftTenants.None;
+
+    /// <summary>How many wrong passwords and codes an account takes, and for how long: the host's lockout settings.</summary>
+    public AuthProofBudgetOptions ProofLimit { get; private init; } = new();
 
     internal static bool IsWebUrl(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri)
@@ -194,9 +198,7 @@ internal sealed class IdentityAuthorityRegistration
         if (settings.RefreshReuseGraceSeconds is < 0 or > 300)
             throw Invalid("Authority.RefreshReuseGraceSeconds", "must be between 0 and 300 seconds.");
 
-        if (settings.RefreshReissueGraceSeconds is < 0 or > 3600)
-            throw Invalid("Authority.RefreshReissueGraceSeconds", "must be between 0 and 3600 seconds.");
-
+        var proofLimit = CreateProofLimit(configuration.Security);
         var microsoftProblem = ValidateMicrosoft(settings.Microsoft);
         var googleProblem = ValidateGoogle(settings.Google);
         var trustedTenants = CreateTrustedTenants(settings.Microsoft, Invalid);
@@ -216,16 +218,42 @@ internal sealed class IdentityAuthorityRegistration
             AdministratorAuthenticationGraceSeconds: settings.AdministratorAuthenticationGraceSeconds,
             AcceptedAccessPublicKeys: acceptedAccessKeys,
             RotateRefreshTokens: settings.RotateRefreshTokens,
-            RefreshReuseGraceSeconds: settings.RefreshReuseGraceSeconds,
-            RefreshReissueGraceSeconds: settings.RefreshReissueGraceSeconds);
+            RefreshReuseGraceSeconds: settings.RefreshReuseGraceSeconds);
 
         return new(options, new AuthenticationClient(clientID, audience), configuration)
         {
             MicrosoftProblem = microsoftProblem,
             GoogleProblem = googleProblem,
             Device = device,
+            ProofLimit = proofLimit,
             TrustedTenants = trustedTenants,
         };
+    }
+
+    /// <summary>
+    /// The host's lockout settings as the limit of wrong passwords and codes. They apply as written, stricter or looser;
+    /// a value that is zero (not set) takes the package's default.
+    /// </summary>
+    private static AuthProofBudgetOptions CreateProofLimit(SecuritySettingsModel? security)
+    {
+        var limit = new AuthProofBudgetOptions();
+
+        if (security is null)
+            return limit;
+
+        if (security.LoginAttemptsForLockDown < 0)
+            throw Invalid("Security.LoginAttemptsForLockDown", $"must not be negative. Zero means the default, {limit.MaximumFailures} attempts.");
+
+        if (security.LockDownInMinutes < 0)
+            throw Invalid("Security.LockDownInMinutes", $"must not be negative. Zero means the default, {limit.Window.TotalMinutes} minutes.");
+
+        if (security.LoginAttemptsForLockDown > 0)
+            limit.MaximumFailures = security.LoginAttemptsForLockDown;
+
+        if (security.LockDownInMinutes > 0)
+            limit.Window = TimeSpan.FromMinutes(security.LockDownInMinutes);
+
+        return limit;
     }
 
     /// <summary>

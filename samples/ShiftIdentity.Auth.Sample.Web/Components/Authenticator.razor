@@ -1,0 +1,125 @@
+@inject AccountClient Account
+@inject MessageService Messages
+
+<MudPaper Class="pa-6 authenticator">
+    <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-3">Authenticator app</MudText>
+
+    <AnswerAlert Answer="answer" Fields="@(["Password", "Code"])" />
+
+    @if (setup is not null)
+    {
+        <MudText Typo="Typo.body2" Class="mb-3">Scan this with your authenticator app, then enter the first code it shows.</MudText>
+
+        <div class="qr-code mb-3">@((MarkupString)setup.QrCodeSvg)</div>
+
+        <MudText Typo="Typo.body2" Class="mb-3">
+            On this device? <MudLink Href="@setup.Uri" Typo="Typo.body2">Open the app</MudLink>, or type this key into it: <code class="manual-key">@setup.ManualKey</code>
+        </MudText>
+
+        <form @key="setup" @onsubmit="ActivateAsync">
+            <Field Name="Code" Label="Code" @bind-Value="code" Answer="answer" AutoComplete="one-time-code" />
+            <SubmitButton Busy="busy" FullWidth="false">Turn on</SubmitButton>
+            <MudButton OnClick="Cancel">Cancel</MudButton>
+        </form>
+    }
+    else if (enabled == true)
+    {
+        <MudText Typo="Typo.body2" Class="mb-3">It is on: you sign in with a code of it. Changing that needs a code too.</MudText>
+
+        <form @onsubmit="SetUpAsync">
+            <Field Name="Code" Label="Code" @bind-Value="code" Answer="answer" AutoComplete="one-time-code" />
+            <SubmitButton Busy="busy" FullWidth="false">Use another app</SubmitButton>
+            <MudButton Color="Color.Error" Disabled="busy" OnClick="TurnOffAsync" Class="turn-off">Turn off</MudButton>
+        </form>
+    }
+    else if (enabled == false)
+    {
+        <MudText Typo="Typo.body2" Class="mb-3">It is off. With it on, a stolen password alone does not sign in.</MudText>
+
+        <form @onsubmit="SetUpAsync">
+            <Field Name="Password" Label="Your password" Type="InputType.Password" @bind-Value="password" Answer="answer" AutoComplete="current-password" />
+            <SubmitButton Busy="busy" FullWidth="false">Set up</SubmitButton>
+        </form>
+    }
+</MudPaper>
+
+@code {
+    // Not known until the API has answered.
+    private bool? enabled;
+    private MfaSetup? setup;
+
+    private string password = "";
+    private string code = "";
+
+    private Answer? answer;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Account.MfaStatusAsync();
+
+        answer = result;
+        enabled = result.Entity?.Enabled;
+    }
+
+    private async Task SetUpAsync()
+    {
+        busy = true;
+
+        var result = enabled == true
+            ? await Account.SetUpMfaAsync(password: null, code)
+            : await Account.SetUpMfaAsync(password, code: null);
+
+        busy = false;
+        answer = result;
+
+        if (result.Entity is not { } started)
+            return;
+
+        setup = started;
+        password = "";
+        code = "";
+    }
+
+    private async Task ActivateAsync()
+    {
+        if (await ChangeAsync(Account.ActivateMfaAsync(setup!.Pending, code)))
+            Messages.Success("Your authenticator is on. Your other devices are signed out.");
+    }
+
+    private async Task TurnOffAsync()
+    {
+        if (await ChangeAsync(Account.TurnOffMfaAsync(code)))
+            Messages.Success("Your authenticator is off. Your other devices are signed out.");
+    }
+
+    private async Task<bool> ChangeAsync(Task<Answer<MfaStatus>> request)
+    {
+        busy = true;
+
+        var result = await request;
+
+        busy = false;
+        answer = result;
+
+        // The setup took too long, or the account changed meanwhile: it starts again.
+        if (result.Code == "StepExpired")
+            setup = null;
+
+        if (result.Entity is not { } status)
+            return false;
+
+        enabled = status.Enabled;
+        setup = null;
+        code = "";
+
+        return true;
+    }
+
+    private void Cancel()
+    {
+        setup = null;
+        answer = null;
+        code = "";
+    }
+}

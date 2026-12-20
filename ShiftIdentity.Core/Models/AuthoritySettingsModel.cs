@@ -55,10 +55,12 @@ public sealed class AuthoritySettingsModel
     /// Refresh tokens are signed tokens either way. False (the default): nothing is stored per device, and a refresh token
     /// keeps working however often it is used; a security change (a password change, MFA, a deactivation, an
     /// administrator's sign-out) still ends every device. True: every sign-in is stored as the device's session, which its
-    /// refresh token names, the device list shows it, and every refresh answers with a new refresh token; the replaced one
-    /// used after <see cref="RefreshReuseGraceSeconds"/> signs the device out. Turning it on signs nobody out: a token
-    /// issued without a session starts one at its next refresh, once. Turning it off signs nobody out either: a token that
-    /// names a session keeps working until it expires. One setting for every app of this host. It is also the switch
+    /// refresh token names, the device list shows it, and every refresh answers with a new refresh token, and an old one used
+    /// again signs the device out. The one just replaced still works for <see cref="RefreshReuseGraceSeconds"/>, and once after
+    /// it while the new one has not been used, so a device that lost an answer stays signed in. Two lost answers in a row sign
+    /// it out. Turning it on signs nobody out: a token issued without a session starts one at its next refresh, once (a lost
+    /// answer there does not count as the first of two). Turning it off signs nobody out either: a token that names a session
+    /// keeps working until it expires. One setting for every app of this host. It is also the switch
     /// for signed-in device management: only while it is on does the host map the device routes (the list, signing
     /// out one device, every other one or everywhere, and log out), and only then does the dashboard show its
     /// Signed-in devices section on the profile and the user form.
@@ -66,16 +68,12 @@ public sealed class AuthoritySettingsModel
     public bool RotateRefreshTokens { get; set; }
 
     /// <summary>
-    /// With rotation on, how long a replaced refresh token still refreshes, for two refreshes sent at once (two tabs of one
-    /// browser). Defaults to 10 seconds; 0 to 300.
+    /// With rotation on, how long the refresh token just replaced refreshes any number of times, for refreshes sent at once
+    /// (two tabs of one browser). After it, that token refreshes once more, if the new one has not been used and the
+    /// refresh before did not need that too. Defaults to 10 seconds; 0 to 300. With 0, two tabs that refresh at once count as a
+    /// lost answer, so users with several tabs are signed out.
     /// </summary>
     public int RefreshReuseGraceSeconds { get; set; } = 10;
-
-    /// <summary>
-    /// How long the refresh token that signing out every other device replaced still refreshes, for a device that lost
-    /// the answer. Defaults to 2 minutes; 0 to 3600.
-    /// </summary>
-    public int RefreshReissueGraceSeconds { get; set; } = 120;
 
     /// <summary>
     /// Maximum age of actual password and applicable MFA authentication for protected administrator actions.

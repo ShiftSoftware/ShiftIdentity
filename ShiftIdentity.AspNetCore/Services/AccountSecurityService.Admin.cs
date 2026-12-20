@@ -98,6 +98,8 @@ internal static partial class AccountSecurityService
                 unit.Security,
                 request.RequireChangeAtNextLogin);
 
+            Unlock(services, unit);
+
             unit.Audit(PasswordAudit(request.RequireChangeAtNextLogin), now, actorUserID: actor.User.ID);
 
             services.Observe?.Invoke("AdminAccountMutation");
@@ -267,6 +269,22 @@ internal static partial class AccountSecurityService
         unit.User.PasswordHash = candidate.Hash;
         unit.User.Salt = candidate.Salt;
         unit.User.RequireChangePassword = requireChangeAtNextLogin;
+    }
+
+    /// <summary>
+    /// Ends a lock and clears the wrong attempts: the administrator who sets a password lets the account's owner in again.
+    /// An administrator who sets passwords again and again gets new guesses at the account's authenticator code each time.
+    /// That is accepted: the administrator must already hold everything the account holds, and every password set is audited.
+    /// A password set through a reset link, emailed or handed over, does not end a lock: whoever gets the links would get
+    /// those guesses without being an administrator.
+    /// </summary>
+    private static void Unlock(IdentityAdmissionServices services, IdentitySecurityTransaction unit)
+    {
+        services.ProofBudget.Clear(unit.Security);
+
+        // The lock the direct issuer (an Azure Functions login) keeps on the same account.
+        unit.User.LoginAttempts = 0;
+        unit.User.LockDownUntil = null;
     }
 
     internal static string PasswordAudit(bool requireChangeAtNextLogin) =>

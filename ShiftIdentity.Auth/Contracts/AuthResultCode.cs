@@ -81,6 +81,18 @@ public enum AuthResultCode
 
     /// <summary>A store the request needs could not be read or written; nothing changed.</summary>
     Unavailable = 24,
+
+    /// <summary>The pending value has expired, or the account changed since it was given: start again.</summary>
+    StepExpired = 25,
+
+    /// <summary>
+    /// The password a signed-in account proves itself with is wrong; the attempt was counted. A sign-in answers
+    /// <see cref="InvalidCredentials"/>.
+    /// </summary>
+    PasswordWrong = 26,
+
+    /// <summary>The ID token is not one the provider issued to this host for this sign-in, or it has expired: sign in there again.</summary>
+    ProviderTokenRefused = 27,
 }
 
 /// <summary>The code for each refusal the package's services answer; null for an answer that is not a refusal.</summary>
@@ -133,6 +145,10 @@ public static class AuthResultCodes
         _ => throw Unknown(status),
     };
 
+    public static AuthResultCode? Of(EmailCodeSendStatus status) => Of((PhoneCodeSendStatus)status);
+
+    public static AuthResultCode? Of(EmailCodeCheckStatus status) => Of((PhoneCodeCheckStatus)status);
+
     public static AuthResultCode? Of(AuthSignInStatus status) => status switch
     {
         AuthSignInStatus.SignedIn => null,
@@ -152,8 +168,9 @@ public static class AuthResultCodes
     public static AuthResultCode? Of(AuthSignOutOthersStatus status) => status switch
     {
         AuthSignOutOthersStatus.SignedOutOthers => null,
-        AuthSignOutOthersStatus.UnknownSession => AuthResultCode.NotFound,
+        AuthSignOutOthersStatus.UnknownToken => AuthResultCode.SessionUnknown,
         AuthSignOutOthersStatus.Ended => AuthResultCode.SessionEnded,
+        AuthSignOutOthersStatus.Held => AuthResultCode.SessionHeld,
         _ => throw Unknown(status),
     };
 

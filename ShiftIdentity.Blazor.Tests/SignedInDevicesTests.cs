@@ -21,7 +21,7 @@ namespace ShiftIdentity.Blazor.Tests;
 /// <summary>
 /// Signed-in devices in the dashboard: the client calls, logging out, and the button on the profile and the user form that
 /// opens them in a dialog. The Identity host maps the device routes only while it rotates refresh tokens; without them
-/// there is no button.
+/// there is no button, and an access token without a session ID says so before the host is asked.
 /// </summary>
 [Trait("Category", "Ui")]
 public sealed class SignedInDevicesTests
@@ -41,12 +41,48 @@ public sealed class SignedInDevicesTests
         var host = new DeviceHost(Devices());
         var flow = new AuthenticationFlow(host.Client(), new RecordingStore().Session);
 
-        var read = Assert.IsType<SignedInDevicesRead>(await flow.ReadDevicesAsync("access", "user-key"));
+        var access = AuthenticationFlowTests.Session(sessionID: 11).Session.Token;
+
+        var read = Assert.IsType<SignedInDevicesRead>(await flow.ReadDevicesAsync(access, "user-key"));
         Assert.Equal(3, read.Devices.Count);
-        Assert.Equal(("GET", "/api/identity/v2/sessions/user-key", "access"), (host.Requests[0].Method, host.Requests[0].Path, host.Requests[0].Credential));
+        Assert.Equal(("GET", "/api/identity/v2/sessions/user-key", access), (host.Requests[0].Method, host.Requests[0].Path, host.Requests[0].Credential));
 
         host.Mapped = false;
-        Assert.Equal(new AuthenticationRefused(AuthenticationFailure.Unavailable), await flow.ReadDevicesAsync("access"));
+        Assert.Equal(new AuthenticationRefused(AuthenticationFailure.Unavailable), await flow.ReadDevicesAsync(access));
+        Assert.Equal(2, host.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Without_a_session_in_the_access_token_the_host_is_not_asked()
+    {
+        var host = new DeviceHost(Devices());
+        var flow = new AuthenticationFlow(host.Client(), new RecordingStore().Session);
+
+        foreach (var access in new[] { AuthenticationFlowTests.Session().Session.Token, "not-a-token" })
+        {
+            Assert.Equal(new AuthenticationRefused(AuthenticationFailure.Unavailable), await flow.ReadDevicesAsync(access));
+            Assert.Equal(new AuthenticationRefused(AuthenticationFailure.Unavailable), await flow.ReadDevicesAsync(access, "user-key"));
+        }
+
+        Assert.Empty(host.Requests);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("user-key")]
+    public async Task With_rotation_off_the_button_asks_nothing_and_does_not_show(string? userKey)
+    {
+        var host = new DeviceHost(Devices()) { Mapped = false };
+        var (context, flow, session) = Context(host, sessionID: null);
+
+        var cut = context.Render<SignedInDevicesButton>(p => p
+            .Add(x => x.UserKey, userKey).Add(x => x.AdmissionFlow, flow).Add(x => x.AdmissionSession, session));
+
+        // The button reads the session when it first renders; let that finish.
+        await cut.InvokeAsync(() => Task.Delay(50));
+
+        Assert.Empty(host.Requests);
+        Assert.Empty(cut.FindAll("[data-testid=signed-in-devices-button]"));
     }
 
     [Fact]
@@ -56,11 +92,40 @@ public sealed class SignedInDevicesTests
         var store = new RecordingStore();
         store.Writes.Add(AuthenticationFlowTests.Session().Session);
         var flow = new AuthenticationFlow(host.Client(), store.Session);
+        var held = store.Read()!;
 
-        Assert.IsType<SessionIssued>(await flow.SignOutOtherDevicesAsync("access"));
+        Assert.IsType<SessionIssued>(await flow.SignOutOtherDevicesAsync(held.Token, held.RefreshToken));
 
         Assert.Equal("renewed-refresh", store.Read()!.RefreshToken);
-        Assert.Equal(("POST", "/api/identity/v2/sessions/sign-out-others", "access"), (host.Requests[0].Method, host.Requests[0].Path, host.Requests[0].Credential));
+        Assert.Equal(("POST", "/api/identity/v2/sessions/sign-out-others", held.Token), (host.Requests[0].Method, host.Requests[0].Path, host.Requests[0].Credential));
+        Assert.Equal("synthetic-refresh", JsonSerializer.Deserialize<SignOutOtherDevicesRequest>(host.Requests[0].Body, ScriptedHttp.Json)!.RefreshToken);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("another-sign-in")]
+    public async Task The_answer_does_not_overwrite_what_another_tab_left_stored_meanwhile(string? stored)
+    {
+        var store = new RecordingStore();
+        store.Writes.Add(AuthenticationFlowTests.Session().Session);
+        var held = store.Read()!;
+        var host = new DeviceHost(Devices())
+        {
+            // Another tab writes the storage itself, and this one does not hear of it.
+            BeforeAnswer = () =>
+            {
+                store.Writes.Clear();
+                if (stored is null) return;
+                var session = AuthenticationFlowTests.Session().Session;
+                session.RefreshToken = stored;
+                store.Writes.Add(session);
+            }
+        };
+        var flow = new AuthenticationFlow(host.Client(), store.Session);
+
+        Assert.IsType<SessionIssued>(await flow.SignOutOtherDevicesAsync(held.Token, held.RefreshToken));
+
+        Assert.Equal(stored, store.Read()?.RefreshToken);
     }
 
     [Fact]
@@ -186,7 +251,9 @@ public sealed class SignedInDevicesTests
         cut.Find("[data-testid=signed-in-devices-confirm-sign-out-all]").Click();
 
         cut.WaitForAssertion(() => Assert.Contains("Every other device is signed out.", cut.Find("[data-testid=signed-in-devices-result]").TextContent));
-        Assert.Contains(host.Requests, x => x.Path.EndsWith("/sessions/sign-out-others"));
+        // It sends the refresh token this browser has stored.
+        var signOut = host.Requests.Single(x => x.Path.EndsWith("/sessions/sign-out-others"));
+        Assert.Equal("synthetic-refresh", JsonSerializer.Deserialize<SignOutOtherDevicesRequest>(signOut.Body, ScriptedHttp.Json)!.RefreshToken);
         Assert.Single(cut.FindAll("[data-testid=signed-in-device]"));
     }
 
@@ -246,6 +313,37 @@ public sealed class SignedInDevicesTests
         Assert.Equal(3, cut.FindAll("[data-testid=signed-in-device]").Count);
     }
 
+    [Theory]
+    [InlineData(null, "The devices could not be signed out.")]
+    [InlineData("user-key", "You need the right to edit users")]
+    public void A_denied_sign_out_names_the_right_only_to_an_administrator(string? userKey, string message)
+    {
+        var host = new DeviceHost(Devices());
+        var cut = Panel(host, userKey, canSignOut: true);
+        host.Refusal = AuthenticationFailure.ClientDenied;
+
+        cut.Find("[data-testid=signed-in-devices-sign-out-all]").Click();
+        cut.Find("[data-testid=signed-in-devices-confirm-sign-out-all]").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains(message, cut.Find("[data-testid=signed-in-devices-result]").TextContent));
+    }
+
+    [Fact]
+    public async Task A_refused_sign_out_of_every_other_device_keeps_the_list_and_the_stored_session()
+    {
+        var host = new DeviceHost(Devices());
+        var cut = Panel(host, userKey: null);
+        var session = cut.Instance.AdmissionSession!;
+        host.Refusal = AuthenticationFailure.ReauthenticationRequired;
+
+        cut.Find("[data-testid=signed-in-devices-sign-out-all]").Click();
+        cut.Find("[data-testid=signed-in-devices-confirm-sign-out-all]").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Sign in again, then try again.", cut.Find("[data-testid=signed-in-devices-result]").TextContent));
+        Assert.Equal(3, cut.FindAll("[data-testid=signed-in-device]").Count);
+        Assert.Equal("synthetic-refresh", (await session.GetTokenAsync())!.RefreshToken);
+    }
+
     private static IRenderedComponent<SignedInDevicesPanel> Panel(DeviceHost host, string? userKey, bool canSignOut = false)
     {
         var (context, flow, session) = Context(host);
@@ -259,11 +357,12 @@ public sealed class SignedInDevicesTests
         return cut;
     }
 
-    private static (BunitContext Context, AuthenticationFlow Flow, IdentitySession Session) Context(DeviceHost host)
+    private static (BunitContext Context, AuthenticationFlow Flow, IdentitySession Session) Context(
+        DeviceHost host, long? sessionID = 11)
     {
         var context = new BunitContext();
         var store = new RecordingStore();
-        store.Writes.Add(AuthenticationFlowTests.Session().Session);
+        store.Writes.Add(AuthenticationFlowTests.Session(sessionID).Session);
         var flow = new AuthenticationFlow(host.Client(), store.Session);
         context.Services.AddShiftBlazor(options => options.ShiftConfiguration = config => config.BaseAddress = "https://identity.invalid");
         context.Services.AddShiftIdentityDashboardBlazor(_ => { });
@@ -300,6 +399,7 @@ public sealed class SignedInDevicesTests
     {
         public bool Mapped { get; set; } = true;
         public bool Fail { get; set; }
+        public Action? BeforeAnswer { get; set; }
         public AuthenticationFailure? Refusal { get; set; }
         public List<(string Method, string Path, string? Credential, string Body)> Requests { get; } = [];
         public HttpClient Client() => new(this) { BaseAddress = new("https://identity.invalid/") };
@@ -311,6 +411,7 @@ public sealed class SignedInDevicesTests
             Requests.Add((request.Method.Method, path, request.Headers.Authorization?.Parameter, body));
             if (Fail) throw new HttpRequestException("The host is down.");
             if (!Mapped) return new(HttpStatusCode.NotFound);
+            BeforeAnswer?.Invoke();
             if (Refusal is { } code) return Answer(new AuthenticationRefused(code), HttpStatusCode.Forbidden);
 
             var route = path["/api/identity/v2/".Length..];
@@ -331,7 +432,7 @@ public sealed class SignedInDevicesTests
         private SessionIssued Others()
         {
             devices.RemoveAll(x => !x.Current);
-            var session = AuthenticationFlowTests.Session();
+            var session = AuthenticationFlowTests.Session(sessionID: 11);
             session.Session.RefreshToken = "renewed-refresh";
             return session;
         }

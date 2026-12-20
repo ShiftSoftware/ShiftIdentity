@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.Azure.Functions.AspNetCore.Authorization.Extensions;
 using ShiftSoftware.ShiftIdentity.Auth.Validation;
@@ -16,8 +17,10 @@ public static class IFunctionsWorkerApplicationBuilderExtension
     /// against the key its <c>kid</c> names, or against every key when it has none or names another. The checks are
     /// <see cref="AuthTokenValidation.CreateParameters"/>'s (RS256, issuer, lifetime with no skew on expiry and five
     /// minutes on <c>nbf</c>, no audience); <paramref name="validateTokenLifeTime"/> false skips the lifetime check.
+    /// Without an issuer this call does not throw, so design-time tools can build the host, but the host stops when it
+    /// starts.
     /// </summary>
-    /// <exception cref="InvalidOperationException">No public key, no issuer, or a key that is not a Base64 PKCS#1 RSA public key.</exception>
+    /// <exception cref="InvalidOperationException">No public key, or a key that is not a Base64 PKCS#1 RSA public key.</exception>
     public static IFunctionsWorkerApplicationBuilder AddShiftIdentity(this IFunctionsWorkerApplicationBuilder builder, string tokenIssuer, IEnumerable<string> tokenRSAPublicKeysBase64, bool validateTokenLifeTime = true)
     {
         ArgumentNullException.ThrowIfNull(tokenRSAPublicKeysBase64);
@@ -34,7 +37,7 @@ public static class IFunctionsWorkerApplicationBuilderExtension
             throw new InvalidOperationException("AddShiftIdentity needs at least one public key of the token issuer.");
 
         // The token rules are the validation package's, the same an ASP.NET Core service uses.
-        var parameters = AuthTokenValidation.CreateParameters(options);
+        var parameters = AuthTokenValidation.CreateAtRegistration(builder.Services, JwtBearerDefaults.AuthenticationScheme, options);
 
         if (!validateTokenLifeTime)
         {

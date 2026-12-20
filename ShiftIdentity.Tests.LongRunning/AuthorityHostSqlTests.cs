@@ -4,8 +4,11 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.JsonWebTokens;
+using OtpNet;
 using ShiftIdentity.Tests.Infrastructure;
+using ShiftIdentity.Tests.Sqlite;
 using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.Models;
@@ -207,6 +210,124 @@ public sealed class AuthorityHostSqlTests(SqlIdentityFixture fixture) : IClassFi
         Assert.False(await db.Apps.IgnoreQueryFilters().AnyAsync(x => x.AppId == ConfiguredIdentityHttpHost<IdentityTestDbContext>.ClientId));
         Assert.Empty(await db.Set<AuthenticationAuditEvent>().ToListAsync());
     }
+
+    // Neither pair is the default (10 in 15 minutes), so each shows that the host's own numbers lock and unlock.
+    [Theory]
+    [InlineData(3, 2)]
+    [InlineData(12, 30)]
+    public async Task The_hosts_lockout_settings_lock_the_account_and_unlock_it(int attempts, int minutes)
+    {
+        var clock = new ControlledClock(DateTimeOffset.UtcNow);
+        fixture.Clock = clock;
+        try
+        {
+            using var host = new ConfiguredIdentityHttpHost<IdentityTestDbContext>(fixture,
+                c => { c.Security.LoginAttemptsForLockDown = attempts; c.Security.LockDownInMinutes = minutes; });
+
+            Assert.Equal(AuthenticationFailure.InvalidProof, await RefusalAsync(host.Client, "wrong"));
+            // The minutes count from the first wrong attempt, so the later ones do not extend them.
+            clock.Advance(TimeSpan.FromMinutes(minutes) - TimeSpan.FromSeconds(30));
+            for (var attempt = 2; attempt <= attempts; attempt++)
+                Assert.Equal(AuthenticationFailure.InvalidProof, await RefusalAsync(host.Client, "wrong"));
+
+            Assert.Equal(AuthenticationFailure.AttemptsExhausted, await RefusalAsync(host.Client, fixture.Password));
+            clock.Advance(TimeSpan.FromSeconds(29));
+            Assert.Equal(AuthenticationFailure.AttemptsExhausted, await RefusalAsync(host.Client, fixture.Password));
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await LoginAsync(host.Client, fixture.Username, fixture.Password);
+        }
+        finally { fixture.Clock = TimeProvider.System; }
+    }
+
+    // Below the five wrong tries that one sign-in allows, so it is the host's limit that refuses the right code.
+    [Fact]
+    public async Task The_hosts_lockout_settings_cover_authenticator_codes_too()
+    {
+        var clock = new ControlledClock(DateTimeOffset.UtcNow);
+        fixture.Clock = clock;
+        try
+        {
+            await fixture.ResetAsync(true);
+            using var host = new ConfiguredIdentityHttpHost<IdentityTestDbContext>(fixture,
+                c => { c.Security.LoginAttemptsForLockDown = 3; c.Security.LockDownInMinutes = 2; });
+            var pkce = IdentityHttpHost.Pkce();
+            var challenge = Assert.IsType<ChallengeRequired>(await IdentityHttpHost.Read(await host.Client.PostAsJsonAsync(
+                "api/identity/v2/login", new PasswordLoginRequest(fixture.Username, fixture.Password, pkce.Challenge)))).Challenge;
+
+            for (var attempt = 1; attempt <= 3; attempt++)
+                Assert.Equal(AuthenticationFailure.InvalidProof, await RefusedCodeAsync(WrongCode(clock)));
+            Assert.Equal(AuthenticationFailure.AttemptsExhausted, await RefusedCodeAsync(CurrentCode(clock)));
+
+            async Task<AuthenticationFailure> RefusedCodeAsync(string code) => Assert.IsType<AuthenticationRefused>(
+                await SendCodeAsync(host.Client, "login/mfa", new("Operation", challenge.Handle), new CompleteMfaRequest(code, pkce.Verifier))).Code;
+        }
+        finally { fixture.Clock = TimeProvider.System; }
+    }
+
+    // Turning MFA off has no limit of its own behind the account's, so the host's setting is all that stops a guess.
+    [Fact]
+    public async Task The_hosts_lockout_settings_cover_the_code_that_turns_MFA_off()
+    {
+        var clock = new ControlledClock(DateTimeOffset.UtcNow);
+        fixture.Clock = clock;
+        try
+        {
+            await fixture.ResetAsync(true);
+            using var host = new ConfiguredIdentityHttpHost<IdentityTestDbContext>(fixture,
+                c => { c.Security.LoginAttemptsForLockDown = 3; c.Security.LockDownInMinutes = 2; });
+            var pkce = IdentityHttpHost.Pkce();
+            var challenge = Assert.IsType<ChallengeRequired>(await IdentityHttpHost.Read(await host.Client.PostAsJsonAsync(
+                "api/identity/v2/login", new PasswordLoginRequest(fixture.Username, fixture.Password, pkce.Challenge)))).Challenge;
+            var session = Assert.IsType<SessionIssued>(await SendCodeAsync(host.Client, "login/mfa",
+                new("Operation", challenge.Handle), new CompleteMfaRequest(CurrentCode(clock), pkce.Verifier))).Session;
+            // An accepted code is used up, so the next correct one comes from the next 30 seconds.
+            clock.Advance(TimeSpan.FromSeconds(30));
+
+            for (var attempt = 1; attempt <= 3; attempt++)
+                Assert.Equal(AuthenticationFailure.InvalidProof, await RefusedAsync(WrongCode(clock)));
+            Assert.Equal(AuthenticationFailure.AttemptsExhausted, await RefusedAsync(CurrentCode(clock)));
+
+            async Task<AuthenticationFailure> RefusedAsync(string code) => Assert.IsType<AuthenticationRefused>(
+                await SendCodeAsync(host.Client, "mfa/turn-off", new("Bearer", session.Token), new TurnOffMfaRequest(code))).Code;
+        }
+        finally { fixture.Clock = TimeProvider.System; }
+    }
+
+    private string CurrentCode(TimeProvider clock) => new Totp(fixture.FactorSecret).ComputeTotp(clock.GetUtcNow().UtcDateTime);
+
+    private string WrongCode(TimeProvider clock)
+    {
+        var totp = new Totp(fixture.FactorSecret);
+
+        return Enumerable.Range(0, 1_000_000).Select(x => x.ToString("D6"))
+            .First(x => !totp.VerifyTotp(clock.GetUtcNow().UtcDateTime, x, out _, new VerificationWindow(1, 1)));
+    }
+
+    private static async Task<AuthOutcome> SendCodeAsync<T>(HttpClient client, string route, AuthenticationHeaderValue authorization, T body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/identity/v2/" + route);
+        request.Headers.Authorization = authorization;
+        request.Content = JsonContent.Create(body);
+
+        return await IdentityHttpHost.Read(await client.SendAsync(request));
+    }
+
+    [Fact]
+    public void Startup_logs_the_lockout_in_effect()
+    {
+        var log = new LogSink();
+        using var host = new ConfiguredIdentityHttpHost<IdentityTestDbContext>(fixture,
+            c => { c.Security.LoginAttemptsForLockDown = 5; c.Security.LockDownInMinutes = 0; },
+            configureServices: services => services.AddSingleton<ILoggerProvider>(log));
+
+        var limit = Assert.Single(log.Entries, x => x.Message.StartsWith("An account takes"));
+        Assert.Equal(LogLevel.Information, limit.Level);
+        Assert.StartsWith("An account takes 5 wrong passwords or codes in 15 minutes", limit.Message);
+    }
+
+    private async Task<AuthenticationFailure> RefusalAsync(HttpClient client, string password) =>
+        Assert.IsType<AuthenticationRefused>(await IdentityHttpHost.Read(await client.PostAsJsonAsync("api/identity/v2/login",
+            new PasswordLoginRequest(fixture.Username, password, IdentityHttpHost.Pkce().Challenge)))).Code;
 
     [Fact]
     public async Task A_pending_migration_stops_startup_with_guidance()

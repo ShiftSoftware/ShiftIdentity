@@ -71,7 +71,7 @@ public static class AuthSessionModel
 
         ConfigureAccount<TSession, TAccount>(entity);
 
-        // A refresh finds its session by the token's hash; the previous hash answers a refresh inside the grace window.
+        // A refresh finds its session by the ID in the token and compares these hashes. No two sessions hold one token.
         entity.HasIndex(x => x.RefreshTokenHash).IsUnique();
         entity.HasIndex(x => x.PreviousRefreshTokenHash);
         entity.HasIndex(x => x.AccountID);

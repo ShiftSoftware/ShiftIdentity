@@ -128,11 +128,13 @@ public abstract class ProviderSignInSqlTests(SqlIdentityFixture fixture) : IAsyn
         await Fixture.ResetAsync(mfa: true);
         await SetEmailAsync(Email);
         Enable();
+        await LockAsync();
         await using (var db = Fixture.CreateContext())
             await db.Users.Where(x => x.ID == Fixture.UserID).ExecuteUpdateAsync(x => x
                 .SetProperty(u => u.RequireChangePassword, true).SetProperty(u => u.LockDownUntil, DateTime.UtcNow.AddMinutes(10)));
         using var host = new IdentityHttpHost(Fixture);
         var session = Assert.IsType<SessionIssued>(await SignInAsync(host));
+        Assert.Equal(0, await FailedProofsAsync());
         // Renewal keeps the provider rule: an enrolled authenticator and a forced change do not restrict it.
         Assert.IsType<SessionIssued>(await host.RefreshAsync(session.Session.RefreshToken));
         // A password sign-in still owes both.
@@ -155,6 +157,35 @@ public abstract class ProviderSignInSqlTests(SqlIdentityFixture fixture) : IAsyn
         Assert.Contains(jwt.Claims, x => x.Type == "shift_route" && x.Value == Name);
         Assert.Contains(jwt.Claims, x => x.Type == "shift_mfa" && x.Value == "true");
         Assert.IsType<SessionIssued>(await host.RefreshAsync(session.Session.RefreshToken));
+    }
+
+    [Fact]
+    public async Task With_Shift_MFA_required_a_provider_sign_in_does_not_end_a_lock()
+    {
+        await Fixture.ResetAsync(mfa: true);
+        await SetEmailAsync(Email);
+        Enable(requireShiftMfa: true);
+        await LockAsync();
+        using var host = new IdentityHttpHost(Fixture);
+        var pkce = IdentityHttpHost.Pkce();
+        var challenge = Assert.IsType<ChallengeRequired>(await SignInAsync(host, pkce)).Challenge;
+        var code = new Totp(Fixture.FactorSecret).ComputeTotp(DateTime.UtcNow);
+        Assert.Equal(AuthenticationFailure.AttemptsExhausted, Assert.IsType<AuthenticationRefused>(
+            await host.CompleteAsync(challenge.Handle!, code, pkce.Verifier)).Code);
+        Assert.Equal(10, await FailedProofsAsync());
+    }
+
+    private async Task LockAsync()
+    {
+        await using var db = Fixture.CreateContext();
+        await db.Set<UserSecurityState>().Where(x => x.UserID == Fixture.UserID).ExecuteUpdateAsync(x => x
+            .SetProperty(s => s.FailedProofs, 10).SetProperty(s => s.FailureWindowStart, DateTimeOffset.UtcNow));
+    }
+
+    private async Task<int> FailedProofsAsync()
+    {
+        await using var db = Fixture.CreateContext();
+        return await db.Set<UserSecurityState>().Where(x => x.UserID == Fixture.UserID).Select(x => x.FailedProofs).SingleAsync();
     }
 
     [Fact]

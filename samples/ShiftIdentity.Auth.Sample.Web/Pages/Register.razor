@@ -1,0 +1,77 @@
+@page "/register"
+@inject AccountClient Account
+@inject NavigationManager Navigation
+
+<PageTitle>Register</PageTitle>
+
+<MudPaper Class="pa-6">
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="mb-4">Register</MudText>
+
+    <AnswerAlert Answer="answer" Fields="@(["Phone", "Email", "Password", "City", "PreferredLanguage", "Code"])" />
+
+    <form @onsubmit="SubmitAsync">
+        <Field Name="Identifier" Names="PhoneOrEmail.Fields" Label="Phone or email" Value="@identifier" ValueChanged="SendTo" Answer="answer" AutoComplete="username" HelperText="A phone number with its country code, such as +964 750 123 4567" />
+        <Field Name="Password" Label="Password" Type="InputType.Password" @bind-Value="password" Answer="answer" AutoComplete="new-password" />
+        <Field Name="City" Label="City" @bind-Value="city" Answer="answer" AutoComplete="address-level2" />
+        <LanguageField @bind-Value="language" Answer="answer" HelperText="Left empty, it is your browser's" />
+
+        @if (sent is null)
+        {
+            <SubmitButton Busy="busy">Send me a code</SubmitButton>
+        }
+        else
+        {
+            <SentCode To="@identifier" Sent="sent" @bind-Value="code" Answer="answer" Busy="busy" OnSendAgain="SendCodeAsync" />
+            <SubmitButton Busy="busy">Register</SubmitButton>
+        }
+    </form>
+</MudPaper>
+
+@code {
+    private string identifier = "";
+    private string password = "";
+    private string city = "";
+    private string? language;
+    private string code = "";
+
+    private CodeSent? sent;
+    private Answer? answer;
+    private bool busy;
+
+    // The customer proves the phone or the email with a code first. The API registers without one too, but that account
+    // cannot sign in until it has proven one of them.
+    private Task SubmitAsync() => sent is null ? SendCodeAsync() : RegisterAsync();
+
+    private async Task SendCodeAsync()
+    {
+        busy = true;
+
+        var result = await Account.SendCodeAsync(PhoneOrEmail.Of(identifier), CodePurpose.Register);
+
+        busy = false;
+        answer = result;
+        sent = result.Entity ?? sent;
+    }
+
+    private async Task RegisterAsync()
+    {
+        busy = true;
+
+        var to = PhoneOrEmail.Of(identifier);
+        var result = await Account.RegisterAsync(new(to.Phone, to.Email, password, code, city, language));
+
+        busy = false;
+        answer = result;
+
+        if (result.Entity is { } registered)
+            Navigation.NavigateTo(registered.Session is null ? "sign-in" : "/");
+    }
+
+    // A code goes with the phone or the email it was sent to.
+    private void SendTo(string value)
+    {
+        identifier = value;
+        sent = null;
+        code = "";
+    }
+}

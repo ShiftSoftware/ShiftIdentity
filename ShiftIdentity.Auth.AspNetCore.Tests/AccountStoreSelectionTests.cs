@@ -143,8 +143,8 @@ public sealed class AccountStoreSelectionTests
     {
         var services = new ServiceCollection();
 
-        services.AddDbContext<TestDb>(x => x.UseSqlite("Data Source=:memory:"));
-        services.AddShiftAuthEndpoints<TestDb, Member, CustomerSession>();
+        services.AddDbContext<MemberDb>(x => x.UseSqlite("Data Source=:memory:"));
+        services.AddShiftAuthEndpoints<MemberDb, Member, MemberSession>();
 
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();

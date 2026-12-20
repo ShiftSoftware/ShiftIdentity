@@ -25,8 +25,11 @@ internal sealed record IdentityAdmissionServices(
 {
     internal AuthPasswordPolicy PasswordPolicy { get; init; } = new();
 
-    /// <summary>The account's budget of wrong passwords and codes: ten in fifteen minutes, on the services' clock.</summary>
-    internal AuthProofBudget ProofBudget => field ??= new() { Clock = Clock };
+    /// <summary>How many wrong passwords and codes an account takes, and for how long: the host's lockout settings.</summary>
+    internal AuthProofBudgetOptions ProofLimit { get; init; } = new();
+
+    /// <summary>The account's budget of wrong passwords and codes, under <see cref="ProofLimit"/> on the services' clock.</summary>
+    internal AuthProofBudget ProofBudget => field ??= new(ProofLimit) { Clock = Clock };
 
     /// <summary>Password sign-in: a username found as sign-in has always found it, no attempt limits (Q2).</summary>
     internal AuthPasswordSignIn PasswordSignIn => field ??= new(Store.Identifiers, ProofBudget);
@@ -103,9 +106,9 @@ internal sealed record IdentityAdmissionServices(
             AccessTokenLifetime = TimeSpan.FromSeconds(options.AccessLifetimeSeconds),
             RotateRefreshTokens = options.RotateRefreshTokens,
             RefreshTokenKey = HMACSHA256.HashData(options.RefreshKey, "ShiftIdentity refresh token derivation v1"u8),
+            RefreshTokenFormat = AdmissionTokenCodec.RefreshTokenFormat(options),
             HostTransactions = true,
             ReuseGraceWindow = TimeSpan.FromSeconds(options.RefreshReuseGraceSeconds),
-            ReissueGraceWindow = TimeSpan.FromSeconds(options.RefreshReissueGraceSeconds),
             RefreshTokenLifetime = null,
             IdleTimeout = TimeSpan.FromSeconds(options.RefreshLifetimeSeconds),
             AbsoluteLifetime = null,
@@ -137,11 +140,10 @@ internal sealed record IdentityAdmissionOptions(
     // Public keys (Base64 PKCS#1) whose access tokens stay accepted besides AccessPrivateKey's, during a key rotation.
     IReadOnlyList<string>? AcceptedAccessPublicKeys = null,
     // Off: signed refresh tokens without a session, as before sessions, and no rows. On: every sign-in is a session row,
-    // its refresh token names it, and each refresh answers with a new one; the replaced one used after the reuse window
-    // ends the device.
+    // its refresh token names it, and each refresh answers with a new one. The replaced one works inside the reuse window,
+    // and once after it while the new one has not been used (not on two refreshes in a row); any other use of an old one ends the device's session.
     bool RotateRefreshTokens = false,
-    int RefreshReuseGraceSeconds = 10,
-    int RefreshReissueGraceSeconds = 120);
+    int RefreshReuseGraceSeconds = 10);
 
 internal sealed record SessionProof(
     long UserID, long SecurityVersion, long PolicyRevision, long FactorGeneration,

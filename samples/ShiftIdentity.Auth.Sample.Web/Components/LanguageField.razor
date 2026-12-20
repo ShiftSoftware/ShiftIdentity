@@ -1,0 +1,40 @@
+<MudSelect T="string"
+           Value="Value"
+           ValueChanged="ValueChanged"
+           Label="Language"
+           HelperText="@HelperText"
+           Clearable="HelperText is not null"
+           Error="Error is not null"
+           ErrorText="@Error"
+           Variant="Variant.Outlined"
+           Margin="Margin.Dense"
+           Class="mb-3">
+    @foreach (var (key, name) in Languages)
+    {
+        <MudSelectItem Value="key">@name</MudSelectItem>
+    }
+</MudSelect>
+
+@code {
+    private static readonly Dictionary<string, string> Languages = new()
+    {
+        ["en"] = "English",
+        ["ku"] = "Kurdish",
+        ["ar"] = "Arabic",
+    };
+
+    [Parameter]
+    public string? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<string?> ValueChanged { get; set; }
+
+    [Parameter]
+    public Answer? Answer { get; set; }
+
+    /// <summary>What leaving it empty does. Without it, the field cannot be emptied.</summary>
+    [Parameter]
+    public string? HelperText { get; set; }
+
+    private string? Error => Answer?.ErrorOf("PreferredLanguage");
+}

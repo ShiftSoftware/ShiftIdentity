@@ -1,0 +1,31 @@
+@inherits LayoutComponentBase
+@inject AccountClient Account
+
+<AddMudProviders />
+
+<MudLayout>
+    <MudAppBar Dense="true" Elevation="1">
+        <MudText Typo="Typo.h6" Class="d-none d-md-flex mr-auto">ShiftIdentity.Auth sample</MudText>
+
+        <AuthorizeView>
+            <Authorized>
+                <MudButton Href="/" Color="Color.Inherit">Profile</MudButton>
+                <MudButton Href="security" Color="Color.Inherit">Security</MudButton>
+                <MudButton Href="devices" Color="Color.Inherit">Devices</MudButton>
+                <MudButton OnClick="Account.SignOutAsync" Color="Color.Inherit" Class="sign-out">Sign out</MudButton>
+            </Authorized>
+            <NotAuthorized>
+                <MudButton Href="sign-in" Color="Color.Inherit">Sign in</MudButton>
+                <MudButton Href="register" Color="Color.Inherit">Register</MudButton>
+            </NotAuthorized>
+        </AuthorizeView>
+
+        <MudButton Href="scalar" Target="_blank" Color="Color.Inherit" Class="d-none d-sm-flex">API</MudButton>
+    </MudAppBar>
+
+    <MudMainContent>
+        <MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>

@@ -134,12 +134,32 @@ public sealed class SessionSqlTests : IAsyncLifetime
             var results = await Task.WhenAll(Task.Run(() => Refresh(token)), Task.Run(() => Refresh(token)));
 
             Assert.All(results, x => Assert.Equal(AuthRefreshStatus.Refreshed, x.Status));
-            Assert.Equal(results[0].Tokens!.RefreshToken, results[1].Tokens!.RefreshToken);
+            Assert.Equal(results[0].Tokens!.RefreshTokenID, results[1].Tokens!.RefreshTokenID);
             Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(results[1].Tokens!.RefreshToken)).Status);
         }
 
         // Each round signed the device in again, which ended the round before it; the last session is live.
         Assert.Single(await Rows(), x => x.RevokedAt is null);
+    }
+
+    [Fact]
+    public async Task Two_retries_of_a_lost_answer_at_once_get_the_same_token_and_a_later_one_ends_the_session()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var token = (await SignIn()).Tokens!.RefreshToken;
+            var lost = await Refresh(token);
+
+            clock.Advance(TimeSpan.FromHours(1));
+
+            var results = await Task.WhenAll(Task.Run(() => Refresh(token)), Task.Run(() => Refresh(token)));
+
+            Assert.All(results, x => Assert.Equal(lost.Tokens!.RefreshTokenID, x.Tokens?.RefreshTokenID));
+
+            clock.Advance(TimeSpan.FromSeconds(11));
+
+            Assert.Equal(SessionRevokeReason.RefreshTokenReused, (await Refresh(token)).Reason);
+        }
     }
 
     [Fact]
@@ -168,7 +188,7 @@ public sealed class SessionSqlTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_re_key_racing_a_refresh_of_the_old_token_leaves_both_answered_and_the_session_live()
+    public async Task Signing_out_the_others_racing_a_refresh_with_the_same_token_gives_both_the_same_new_token()
     {
         for (var round = 0; round < 5; round++)
         {
@@ -176,13 +196,15 @@ public sealed class SessionSqlTests : IAsyncLifetime
             var token = signedIn.Tokens!.RefreshToken;
 
             var refresh = Task.Run(() => Refresh(token));
-            var rekey = Task.Run(() => SignOutOthers(signedIn.Session!.ID));
+            var signOut = Task.Run(() => SignOutOthers(token));
 
-            await Task.WhenAll(refresh, rekey);
+            await Task.WhenAll(refresh, signOut);
 
-            // Whichever came first, the other found the token current or inside its window.
             Assert.Equal(AuthRefreshStatus.Refreshed, refresh.Result.Status);
-            Assert.Equal(AuthSignOutOthersStatus.SignedOutOthers, rekey.Result.Status);
+            Assert.Equal(AuthSignOutOthersStatus.SignedOutOthers, signOut.Result.Status);
+
+            // Whichever came first, the other one got the token it had made.
+            Assert.Equal(refresh.Result.Tokens!.RefreshTokenID, signOut.Result.Tokens!.RefreshTokenID);
 
             var row = (await Rows()).Single(x => x.ID == signedIn.Session!.ID);
 
@@ -190,11 +212,11 @@ public sealed class SessionSqlTests : IAsyncLifetime
         }
     }
 
-    private async Task<AuthSignOutOthersResult<DeviceSession>> SignOutOthers(long sessionID)
+    private async Task<AuthSignOutOthersResult<DeviceSession>> SignOutOthers(string refreshToken)
     {
         await using var db = NewDb();
 
-        return await Sessions(db).SignOutOthersAsync(1, sessionID, Ct);
+        return await Sessions(db).SignOutOthersAsync(refreshToken, Ct);
     }
 
     [Fact]

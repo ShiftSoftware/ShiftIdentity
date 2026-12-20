@@ -175,16 +175,30 @@ public sealed class AuthenticationFlowTests
     }
 
     // Synthetic unsigned wire fixture for client structural tests. Server signature checks have separate coverage.
-    public static SessionIssued Session()
+    // With a session ID, the access token is one of an Identity host that rotates refresh tokens.
+    public static SessionIssued Session(long? sessionID = null)
     {
         string Encode(object value) => Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         return new(new TokenDTO {
-            Token = Encode(new { alg = "none" }) + "." + Encode(new { shift_purpose = "access", shift_schema = "2",
-                exp = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds() }) + ".",
+            Token = Encode(new { alg = "none" }) + "." + Encode(Claims()) + ".",
             RefreshToken = "synthetic-refresh", TokenLifeTimeInSeconds = 600,
             UserData = new() { ID = "42", Username = "synthetic", FullName = "Synthetic User" }
         });
+
+        Dictionary<string, object> Claims()
+        {
+            var claims = new Dictionary<string, object>
+            {
+                ["shift_purpose"] = "access",
+                ["shift_schema"] = "2",
+                ["exp"] = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds(),
+            };
+
+            if (sessionID is { } id) claims["sid"] = id.ToString();
+
+            return claims;
+        }
     }
 }
 

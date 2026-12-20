@@ -151,7 +151,8 @@ public sealed partial class AuthenticationFlow(HttpClient http, IdentitySession 
         });
     }
 
-    private async Task<AuthOutcome> SendAsync(Func<HttpRequestMessage> create)
+    // With replaces, a new session is stored only over that one: the request was about the session this browser had then.
+    private async Task<AuthOutcome> SendAsync(Func<HttpRequestMessage> create, IdentitySession.Checkpoint? replaces = null)
     {
         if (Busy) return new AuthenticationRefused(AuthenticationFailure.InvalidRequest);
         Busy = true;
@@ -199,7 +200,8 @@ public sealed partial class AuthenticationFlow(HttpClient http, IdentitySession 
                         return Completed(session);
                     }
                     Restart();
-                    await store.StoreTokenAsync(session.Session);
+                    if (replaces is null) await store.StoreTokenAsync(session.Session);
+                    else await store.TryStoreTokenAsync(replaces, session.Session);
                     return Completed(session);
                 case ChallengeRequired restricted when response.IsSuccessStatusCode &&
                     restricted.Challenge is { } challenge && Enum.IsDefined(challenge.Step) && Enum.IsDefined(challenge.Purpose) &&

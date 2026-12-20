@@ -25,7 +25,22 @@ internal sealed class AuthEndpointDescriptor
     public string DefaultRoute { get; }
 
     /// <summary>The class that handles it: the package's, or the host's replacement.</summary>
-    public Type EndpointType { get; set; }
+    public Type EndpointType { get; private set; }
+
+    /// <summary>Whether the host named its own class for it.</summary>
+    public bool Replaced { get; private set; }
+
+    /// <summary>Whether it takes a signed-in caller.</summary>
+    public bool SignedIn { get; init; }
+
+    /// <summary>Whether it is mapped only once the host replaced it: the package's class alone has nothing to do.</summary>
+    public bool OnlyWhenReplaced { get; init; }
+
+    public void ReplaceWith(Type replacement)
+    {
+        EndpointType = replacement;
+        Replaced = true;
+    }
 
     /// <summary>The request and response types, read from the class's <see cref="AuthEndpoint{TRequest, TResponse}"/> base.</summary>
     public (Type Request, Type Response) Shape => ShapeOf(EndpointType)
@@ -91,7 +106,24 @@ internal sealed class AuthEndpointRegistry
                 $"{replacement.Name} cannot replace {current.Name}: it must derive from {current.Name}, " +
                 $"or from the same generic endpoint class with other type arguments.");
 
-        endpoint.EndpointType = replacement;
+        endpoint.ReplaceWith(replacement);
+    }
+
+    /// <summary>Hands the one endpoint that <paramref name="replacement"/> can handle to it.</summary>
+    public void Replace(Type replacement)
+    {
+        RequireEndpointClass(replacement);
+
+        var endpoint = endpoints.SingleOrDefault(x => Replaces(x.EndpointType, replacement))
+            ?? throw new InvalidOperationException($"{replacement.Name} does not derive from one of the registered auth endpoints.");
+
+        if (endpoint.Replaced)
+        {
+            throw new InvalidOperationException(
+                $"The endpoint '{endpoint.Name}' was already replaced with {endpoint.EndpointType.Name}.");
+        }
+
+        endpoint.ReplaceWith(replacement);
     }
 
     private static bool Replaces(Type current, Type replacement)
@@ -99,18 +131,26 @@ internal sealed class AuthEndpointRegistry
         if (current.IsAssignableFrom(replacement))
             return true;
 
-        if (!current.IsGenericType)
-            return false;
+        return DefinitionsOf(current).Intersect(DefinitionsOf(replacement)).Any();
+    }
 
-        var definition = current.GetGenericTypeDefinition();
-
-        for (var walk = replacement; walk is not null; walk = walk.BaseType)
+    // The generic endpoint classes a type is or derives from, below the base of every endpoint.
+    private static IEnumerable<Type> DefinitionsOf(Type type)
+    {
+        for (var walk = type; walk is not null; walk = walk.BaseType)
         {
-            if (walk.IsGenericType && walk.GetGenericTypeDefinition() == definition)
-                return true;
-        }
+            if (!walk.IsGenericType)
+                continue;
 
-        return false;
+            var definition = walk.GetGenericTypeDefinition();
+
+            if (definition == typeof(AuthEndpoint<,>))
+                yield break;
+
+            // A base that several endpoints share says nothing about which of them a class is for.
+            if (!definition.IsAbstract)
+                yield return definition;
+        }
     }
 
     private static void RequireEndpointClass(Type type)

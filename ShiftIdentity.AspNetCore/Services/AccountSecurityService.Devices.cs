@@ -88,12 +88,17 @@ internal static partial class AccountSecurityService
     });
 
     /// <summary>
-    /// Signs out every other device of the signed-in account. The device asking gets new tokens, so a copy of it holding
-    /// the old refresh token is signed out too; the old one still refreshes for a short while, for an answer that is lost.
+    /// Signs out every other device of the signed-in account and refreshes the device asking. It sends its refresh token
+    /// too, of the same session as its access token: with an access token alone, a thief could keep taking new sessions
+    /// from here. The refresh token it sent follows the rules of any refresh. A token that does not match, or has
+    /// expired, ends nothing.
     /// </summary>
     internal static Task<AuthOutcome> SignOutOtherDevicesAsync(IdentityAdmissionServices services, string? authorization,
-        CancellationToken ct) => AtBoundary(async () =>
+        SignOutOtherDevicesRequest request, CancellationToken ct) => AtBoundary(async () =>
     {
+        if (!Valid(request))
+            return Refuse(AuthenticationFailure.InvalidRequest);
+
         var signedIn = ReadSignedIn(services, authorization);
 
         if (signedIn is null || signedIn.Proof.External)
@@ -107,12 +112,23 @@ internal static partial class AccountSecurityService
         if (signedIn.SessionID is not { } current)
             return Refuse(AuthenticationFailure.InvalidGrant);
 
+        var credential = services.Tokens.ReadRefresh(request.RefreshToken);
+
+        var sameSession = credential is not null
+            && credential.Proof.UserID == signedIn.Proof.UserID
+            && credential.SessionID == current
+            && credential.ExpiresAt > services.Clock.GetUtcNow();
+
+        if (!sameSession)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
         return await services.Store.AdmitAsync<AuthOutcome>(signedIn.Proof.UserID, null, services.Client, async unit =>
         {
             if (SignedInRefusal(services, unit, signedIn) is { } refusal)
                 return refusal;
 
-            return await new AdmissionSessions(services, unit, services.Clock.GetUtcNow()).SignOutOthersAsync(current, ct);
+            return await new AdmissionSessions(services, unit, services.Clock.GetUtcNow())
+                .SignOutOthersAsync(current, credential!.TokenID!, ct);
         }, ct);
     });
 
@@ -245,14 +261,14 @@ internal static partial class AccountSecurityService
     private static async Task<AuthOutcome> LogOutSessionAsync(IdentityAdmissionServices services, SignedInContext credential,
         CancellationToken ct)
     {
-        var session = await services.Sessions.FindByRefreshTokenAsync(credential.TokenID!, ct);
+        var session = await services.Sessions.FindAsync(credential.Proof.UserID, credential.SessionID!.Value, ct);
 
-        if (session is null || session.ID != credential.SessionID || session.AccountID != credential.Proof.UserID)
+        if (session is null)
             return new DevicesSignedOut(0);
 
         return await services.Store.AdmitAsync<AuthOutcome>(session.AccountID, null, services.Client, async unit =>
         {
-            var ended = await services.Sessions.SignOutAsync(credential.TokenID!, ct);
+            var ended = await services.Sessions.SignOutAsync(session.AccountID, session.ID, credential.TokenID!, ct);
 
             if (ended)
                 unit.Audit("SignedOut", services.Clock.GetUtcNow());

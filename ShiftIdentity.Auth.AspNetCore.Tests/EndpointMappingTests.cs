@@ -165,7 +165,7 @@ public sealed class EndpointMappingTests
         await using var host = await TestHost.StartAsync(Echo);
 
         var endpoint = host.App.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
-            .Single(x => x.Metadata.GetMetadata<ShiftAuthEndpointMetadata>() is not null);
+            .Single(x => x.Metadata.GetMetadata<ShiftAuthEndpointMetadata>() is { Group: "Test" });
 
         Assert.Equal(new ShiftAuthEndpointMetadata("Echo", "Test"), endpoint.Metadata.GetMetadata<ShiftAuthEndpointMetadata>());
     }
@@ -173,29 +173,23 @@ public sealed class EndpointMappingTests
     [Fact]
     public async Task The_returned_group_takes_the_host_own_endpoints_beside_them()
     {
-        var builder = WebApplication.CreateSlimBuilder();
+        // The host's own signed-in endpoint: the package's scheme is the only one, so it is the default.
+        await using var host = await TestHost.StartAsync(group: x =>
+        {
+            x.MapGet("mine", () => "mine");
+            x.MapGet("who", (System.Security.Claims.ClaimsPrincipal user) => user.AccountID()).RequireAuthorization();
+        });
 
-        builder.WebHost.UseTestServer();
-        builder.Services.AddShiftAuthEndpoints<TestDb, Customer, CustomerSession>(o => o.UseAccountStore<NoStore>());
+        Assert.Equal("mine", await host.Client.GetStringAsync("api/auth/mine", TestContext.Current.CancellationToken));
+        Assert.Equal(401, (await host.Client.GetJsonAsync("api/auth/who")).Status);
 
-        await using var app = builder.Build();
+        var registered = await host.Client.PostJsonAsync(
+            "api/auth/register",
+            new { Phone = "+964 750 123 4567", Password = "a long walk by the river" });
 
-        app.MapShiftAuthEndpoints<Customer, CustomerSession>().MapGet("mine", () => "mine");
+        var token = registered.Body.Get("Entity").Get("Session").Get("AccessToken").GetString();
 
-        await app.StartAsync(TestContext.Current.CancellationToken);
-
-        Assert.Equal("mine", await app.GetTestClient().GetStringAsync("api/auth/mine", TestContext.Current.CancellationToken));
-    }
-
-    private sealed class NoStore : ShiftSoftware.ShiftIdentity.Auth.Accounts.IAuthAccountStore<Customer>
-    {
-        public Customer New() => new();
-
-        public Task<Customer?> FindAsync(long id, CancellationToken cancellationToken) => Task.FromResult<Customer?>(null);
-
-        public Task AddAsync(Customer account, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task UpdateAsync(Customer account, CancellationToken cancellationToken) => Task.CompletedTask;
+        Assert.Equal(1, (await host.Client.GetJsonAsync("api/auth/who", token)).Body.GetInt64());
     }
 
     [Theory]

@@ -10,7 +10,7 @@ namespace ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 
 /// <summary>
 /// Staff sessions inside one admission, with rotation on. A sign-in makes the device's row, with what it proved; a refresh
-/// finds the row by the token ID inside its signed refresh token and runs the admission checks on what the row recorded,
+/// finds the row by the session its signed refresh token names and runs the admission checks on what the row recorded,
 /// as they run on a signed refresh token without a session. A session that ends is deleted. Everything runs in the
 /// admission's transaction, after its locks, and the answers keep their shape.
 /// </summary>
@@ -34,25 +34,25 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
         var result = await services.Sessions.SignInAsync(unit.User, null, Hooks(proof), ct);
 
         return result.Status == AuthSignInStatus.SignedIn
-            ? Issued(result.Tokens!, result.Session!.ID)
+            ? Issued(result.Tokens!)
             : Refuse(AuthenticationFailure.AccountUnavailable);
     }
 
     /// <summary>
-    /// Refreshes the session the token ID belongs to (the <c>jti</c> of its signed refresh token), when the admission
-    /// checks still hold.
+    /// Refreshes the session a signed refresh token names (<c>sid</c>), when its token ID (<c>jti</c>) still refreshes and the
+    /// admission checks hold. An older token ID of the session ends it.
     /// </summary>
-    internal async Task<AuthOutcome> RefreshAsync(string tokenID, CancellationToken ct)
+    internal async Task<AuthOutcome> RefreshAsync(long sessionID, string tokenID, CancellationToken ct)
     {
-        var result = await services.Sessions.RefreshAsync(tokenID, Hooks(null), ct);
+        var result = await services.Sessions.RefreshAsync(unit.User.ID, sessionID, tokenID, Hooks(null), ct);
 
         return Answer(result);
     }
 
     /// <summary>
     /// Starts the session of a signed refresh token issued without one, the caller having checked it and recorded it as
-    /// used. The key is the token's digest: the same token again inside the reuse window (two tabs) lands on the same
-    /// session and gets the same token ID back.
+    /// used. The key is the token's digest: the same token again (two tabs, or the one retry of a lost answer) lands on the
+    /// same session and gets the same token ID back.
     /// </summary>
     internal async Task<AuthOutcome> AdoptAsync(SessionProof proof, string key, UsedRefreshToken used, CancellationToken ct)
     {
@@ -65,23 +65,33 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
     }
 
     /// <summary>
-    /// Signs out every other device of the user and gives this device's session new tokens. The admission has checked
-    /// the access token that names it.
+    /// Signs out every other device of the user and refreshes this device's session, with the same checks as a refresh. The
+    /// admission has checked the access token and the refresh token, which name the same session.
     /// </summary>
-    internal async Task<AuthOutcome> SignOutOthersAsync(long sessionID, CancellationToken ct)
+    internal async Task<AuthOutcome> SignOutOthersAsync(long sessionID, string tokenID, CancellationToken ct)
     {
-        var result = await services.Sessions.SignOutOthersAsync(unit.User.ID, sessionID, Hooks(null), ct);
+        var result = await services.Sessions.SignOutOthersAsync(unit.User.ID, sessionID, tokenID, Hooks(null), ct);
 
-        if (result.Status == AuthSignOutOthersStatus.Ended)
-            return Ended(result.Reason);
+        switch (result.Status)
+        {
+            case AuthSignOutOthersStatus.SignedOutOthers:
+                if (result.SignedOut > 0)
+                    unit.Audit("OtherDevicesSignedOut", now);
 
-        if (result.Status != AuthSignOutOthersStatus.SignedOutOthers)
-            return Refuse(AuthenticationFailure.InvalidGrant);
+                SeenNow();
 
-        if (result.SignedOut > 0)
-            unit.Audit("OtherDevicesSignedOut", now);
+                return Issued(result.Tokens!);
 
-        return Issued(result.Tokens!, result.Session!.ID);
+            // A step the session still owes is taken at a sign-in or at the next refresh, not on the device list.
+            case AuthSignOutOthersStatus.Held:
+                return refused as AuthenticationRefused ?? Refuse(AuthenticationFailure.ReauthenticationRequired);
+
+            case AuthSignOutOthersStatus.Ended:
+                return refused ?? Ended(result.Reason);
+
+            default:
+                return Refuse(AuthenticationFailure.InvalidGrant);
+        }
     }
 
     /// <summary>
@@ -137,6 +147,7 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
         Describe = proof is null ? null : session => Describe(session, proof),
         Check = Check,
         AccessToken = AccessToken,
+        RefreshTokenClaims = (session, _) => AdmissionTokenCodec.RefreshClaims(ProofOf(services, session)),
     };
 
     private void Describe(UserSession session, SessionProof proof)
@@ -192,7 +203,7 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
             case AuthRefreshStatus.Refreshed:
                 SeenNow();
 
-                return Issued(result.Tokens!, result.Session!.ID);
+                return Issued(result.Tokens!);
 
             case AuthRefreshStatus.Held:
                 return refused ?? Refuse(AuthenticationFailure.Unavailable);
@@ -217,7 +228,7 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
         _ => Refuse(AuthenticationFailure.InvalidGrant),
     };
 
-    private SessionIssued Issued(AuthTokens tokens, long sessionID) => new(services.Tokens.Answer(decision!, tokens, sessionID));
+    private SessionIssued Issued(AuthTokens tokens) => new(services.Tokens.Answer(decision!, tokens));
 
     // Every renewal records LastSeen. The apps' renewal timer keeps it current through both refresh addresses.
     private void SeenNow()

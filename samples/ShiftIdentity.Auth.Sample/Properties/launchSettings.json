@@ -4,7 +4,6 @@
     "ShiftIdentity.Auth.Sample": {
       "commandName": "Project",
       "launchBrowser": true,
-      "launchUrl": "scalar",
       "applicationUrl": "http://localhost:5181",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"

@@ -75,6 +75,27 @@ public sealed class BearerRegistrationTests
     }
 
     [Fact]
+    public void One_scheme_without_an_issuer_fails_the_start_check_and_the_other_keeps_its_own()
+    {
+        var services = new ServiceCollection().AddLogging();
+        services.AddAuthentication()
+            .AddShiftAuthBearer("Accounts", o => o.PublicKeysBase64.Add(TestKeys.Second.PublicBase64))
+            .AddShiftAuthBearer(o => { o.Issuer = Issuer; o.PublicKeysBase64.Add(TestKeys.First.PublicBase64); });
+        using var provider = services.BuildServiceProvider();
+
+        // What the host runs when it starts.
+        var refused = Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        Assert.Equal("Accounts", refused.OptionsName);
+
+        var schemes = provider.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>();
+        Assert.NotNull(schemes.Get("Accounts").TokenValidationParameters.IssuerValidator);
+
+        var withIssuer = schemes.Get(JwtBearerDefaults.AuthenticationScheme).TokenValidationParameters;
+        Assert.Equal(Issuer, withIssuer.ValidIssuer);
+        Assert.Null(withIssuer.IssuerValidator);
+    }
+
+    [Fact]
     public void A_malformed_key_stops_the_registration()
     {
         var services = new ServiceCollection();
