@@ -2,6 +2,14 @@ const SHIFT_LOGO = new URL('../../images/shift.png', import.meta.url).href;
 
 export const AUTH_PAGES_MARKUP = `
   <main class="stage">
+    <div class="language" data-part="language" hidden>
+      <button type="button" class="language-button" data-part="languageButton" aria-haspopup="listbox" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5.5 5 12.5 0 18M12 3c-5 5.5-5 12.5 0 18"/></svg>
+        <span data-part="languageLabel"></span>
+        <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9.5 5 5 5-5"/></svg>
+      </button>
+      <ul class="menu" data-part="languageMenu" role="listbox"></ul>
+    </div>
     <div class="card" data-part="card" aria-busy="true">
       <header class="card-head">
         <button type="button" class="icon-button back" data-part="back" data-label="Back">
@@ -10,13 +18,6 @@ export const AUTH_PAGES_MARKUP = `
         <div class="brand">
           <img class="brand-logo shift" data-part="logo" src="${SHIFT_LOGO}" alt="">
           <span class="brand-name" data-part="brandName">Shift Software</span>
-        </div>
-        <div class="language" data-part="language" hidden>
-          <button type="button" class="pill-button" data-part="languageButton" aria-haspopup="listbox" aria-expanded="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m6.9 6h-2.9a15.7 15.7 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8M12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.4 1.1-2.8 1.9-4M4.3 14a8.2 8.2 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4zm.8 2h2.9c.3 1.3.8 2.5 1.4 3.6A8 8 0 0 1 5.1 16M8 8H5.1a8 8 0 0 1 4.3-3.6C8.8 5.5 8.4 6.7 8 8m4 12c-.8-1.2-1.5-2.5-1.9-4h3.8c-.4 1.5-1.1 2.8-1.9 4m2.3-6H9.7a14.7 14.7 0 0 1 0-4h4.6a14.7 14.7 0 0 1 0 4m.3 5.6c.6-1.1 1.1-2.3 1.4-3.6h2.9a8 8 0 0 1-4.3 3.6m1.7-5.6a16.5 16.5 0 0 0 0-4h3.4a8.2 8.2 0 0 1 0 4z"/></svg>
-            <span data-part="languageLabel"></span>
-          </button>
-          <ul class="menu" data-part="languageMenu" role="listbox"></ul>
         </div>
       </header>
 
@@ -95,7 +96,7 @@ export const AUTH_PAGES_MARKUP = `
           <h1 tabindex="-1" data-t="Enter your authenticator code"></h1>
           <p class="lead" data-t="Open your authenticator app and enter the 6-digit code it shows for this account."></p>
           <form data-form="mfa" novalidate>
-            <label class="field code"><span data-t="Code"></span><input name="code" data-code="digits" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]*" required></label>
+            <label class="field otp"><span data-t="Code"></span><input name="code" data-code="digits" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" required><i class="cells" aria-hidden="true"></i><button type="button" class="paste" data-paste hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6.5v15h11V5H15M9 3.5h6v3H9z"/></svg><span data-t="Paste"></span></button></label>
             <div class="notice-slot" data-notice="error"></div>
             <button class="primary" type="submit"><span data-t="Verify"></span></button>
           </form>
@@ -134,7 +135,7 @@ export const AUTH_PAGES_MARKUP = `
             <div class="key-row"><code data-part="setupKey"></code><button type="button" class="icon-button" data-action="copyKey" data-label="Copy setup key"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2m0 16H8V7h11z"/></svg></button></div>
           </div>
           <form data-form="enroll" novalidate>
-            <label class="field code"><span data-t="Code from the new app"></span><input name="code" data-code="digits" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]*" required></label>
+            <label class="field otp"><span data-t="Code from the new app"></span><input name="code" data-code="digits" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" required><i class="cells" aria-hidden="true"></i><button type="button" class="paste" data-paste hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6.5v15h11V5H15M9 3.5h6v3H9z"/></svg><span data-t="Paste"></span></button></label>
             <div class="notice-slot" data-notice="error"></div>
             <button class="primary" type="submit"><span data-t="Confirm authenticator"></span></button>
           </form>
@@ -238,6 +239,7 @@ export const AUTH_PAGES_MARKUP = `
           <span class="notice-reference" data-part="noticeReference"></span>
           <a class="notice-link" data-part="noticeLink" target="_blank" rel="noopener noreferrer"></a>
         </div>
+        <button type="button" class="notice-close" data-part="noticeClose" data-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
       </div>
     </div></div>
   </template>
