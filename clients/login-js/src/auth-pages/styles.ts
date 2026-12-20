@@ -70,6 +70,7 @@ export const AUTH_PAGES_CSS = `
 }
 
 .login-js-auth .stage {
+  position: relative;
   min-height: 100dvh;
   display: grid;
   place-content: center;
@@ -148,37 +149,35 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .back.shown { opacity: 1; visibility: visible; translate: 0 0; transition-delay: 0s; }
 .login-js-auth[dir="rtl"] .back svg { scale: -1 1; }
 
-.login-js-auth .foot { display: grid; justify-items: center; gap: .5rem; }
-.login-js-auth .language { position: relative; }
+.login-js-auth .language { position: absolute; top: 1.25rem; inset-inline-end: 1.25rem; z-index: 5; }
 
 .login-js-auth .language-button {
   display: inline-flex;
   align-items: center;
   gap: .5rem;
-  min-height: 2.5rem;
-  padding: 0 .875rem;
+  height: 2.5rem;
+  padding: 0 .75rem;
   border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-2);
+  border-radius: .75rem;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--text);
   font: 500 .875rem/1.2 var(--font);
   cursor: pointer;
-  transition: background-color var(--tap) var(--ease), color var(--tap) var(--ease);
+  transition: background-color var(--tap) var(--ease);
 }
 
 .login-js-auth .language-button svg { width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.login-js-auth .language-button .chevron { width: .875rem; height: .875rem; stroke-width: 2.25; margin-inline-start: -.125rem; transition: rotate var(--tap) var(--ease); }
+.login-js-auth .language-button .chevron { width: .875rem; height: .875rem; stroke-width: 2.25; margin-inline-start: .125rem; color: var(--text-2); transition: rotate var(--tap) var(--ease); }
 .login-js-auth .language.open .chevron { rotate: 180deg; }
-.login-js-auth .language-button:hover, .login-js-auth .language.open .language-button { background: var(--tint); color: var(--text); }
+.login-js-auth .language-button:hover, .login-js-auth .language.open .language-button { background: color-mix(in srgb, var(--text) 5%, var(--surface)); }
 
 .login-js-auth .menu {
   position: absolute;
-  inset-inline-start: 50%;
-  bottom: calc(100% + .375rem);
-  z-index: 5;
-  width: 13rem;
+  inset-inline-end: 0;
+  top: calc(100% + .5rem);
+  width: 12rem;
   margin: 0;
-  margin-inline-start: -6.5rem;
   padding: .375rem;
   list-style: none;
   border-radius: .875rem;
@@ -186,7 +185,7 @@ export const AUTH_PAGES_CSS = `
   box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgba(0, 0, 0, .16);
   opacity: 0;
   visibility: hidden;
-  translate: 0 .5rem;
+  translate: 0 -.5rem;
   transition: opacity var(--fade) var(--ease), translate var(--tap) var(--ease-out), visibility 0s var(--tap);
 }
 
@@ -629,6 +628,10 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth [data-screen="working"] h1 { font-size: 1.125rem; font-weight: 500; color: var(--text-2); }
 
 .login-js-auth .footnote { margin: 0; font-size: .75rem; color: var(--text-2); opacity: .8; text-align: center; min-height: 1em; }
+
+@media (max-width: 48rem) {
+  .login-js-auth .language { position: relative; inset: auto; justify-self: end; }
+}
 
 @media (max-width: 30rem) {
   .login-js-auth .stage { place-content: start center; padding-top: 1rem; }

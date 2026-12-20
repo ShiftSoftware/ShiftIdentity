@@ -2,6 +2,14 @@ const SHIFT_LOGO = new URL('../../images/shift.png', import.meta.url).href;
 
 export const AUTH_PAGES_MARKUP = `
   <main class="stage">
+    <div class="language" data-part="language" hidden>
+      <button type="button" class="language-button" data-part="languageButton" aria-haspopup="listbox" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5.5 5 12.5 0 18M12 3c-5 5.5-5 12.5 0 18"/></svg>
+        <span data-part="languageLabel"></span>
+        <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9.5 5 5 5-5"/></svg>
+      </button>
+      <ul class="menu" data-part="languageMenu" role="listbox"></ul>
+    </div>
     <div class="card" data-part="card" aria-busy="true">
       <header class="card-head">
         <button type="button" class="icon-button back" data-part="back" data-label="Back">
@@ -218,17 +226,7 @@ export const AUTH_PAGES_MARKUP = `
         </section>
       </div>
     </div>
-    <footer class="foot">
-      <div class="language" data-part="language" hidden>
-        <button type="button" class="language-button" data-part="languageButton" aria-haspopup="listbox" aria-expanded="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5.5 5 12.5 0 18M12 3c-5 5.5-5 12.5 0 18"/></svg>
-          <span data-part="languageLabel"></span>
-          <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14.5 5-5 5 5"/></svg>
-        </button>
-        <ul class="menu" data-part="languageMenu" role="listbox"></ul>
-      </div>
-      <p class="footnote" data-part="footnote"></p>
-    </footer>
+    <p class="footnote" data-part="footnote"></p>
   </main>
 
   <template data-template="notice">
