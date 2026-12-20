@@ -3,8 +3,8 @@
 Sign-in for ShiftIdentity from any JavaScript app: read the signed-in user, sign in (headless or through Identity's
 login page), sign out, listen for user changes, get a fresh access token, and call APIs with it (`auth.fetch`). It comes
 in two parts: the core, which has no UI and needs no browser, and the auth pages, built on the core. It ships on npm as
-`@shift-software/login-js` (0.2.0 and earlier as `shift-login-js`), and jsDelivr serves it from there. The API is
-documented in `docs/index.html`; open it in a browser.
+`@shift-software/login-js` (0.2.0 and earlier as `shift-login-js`), and jsDelivr serves it from there. Its site, Shift
+Login JS, is in `site/`: the showcase, the docs and the playgrounds (see [The site](#the-site)).
 
 TypeScript, built to ES modules with type declarations (`npm run build` writes `dist/`). No runtime dependencies.
 
@@ -199,22 +199,39 @@ server (`test/unit/rotating-identity.js`).
 The server's own rules (lockout, policies, concurrency) are tested in C# by ShiftIdentity.Tests.LongRunning; these
 tests check only that Login JS talks to a real server correctly.
 
-`npm run dev` serves two playgrounds on `http://localhost:5300`.
+## The site
+
+Everything about the site is in `site/`. `npm run dev` builds the library and serves it on `http://localhost:5300`:
+
+| Address | Shows |
+|---|---|
+| `/` | The showcase. Its code on the left runs the real auth pages on the right; edit it and the pages change. |
+| `/docs/` | The API documentation (`site/docs/index.html`). |
+| `/playground` | Every call by hand, the auth pages with their settings, your own code against the client, and a log of each request. |
+| `/pages` | Every screen and state of the auth pages. |
+| `/auth-pages` | The auth pages mounted into an app's element. |
+
+The showcase and the playground need no server: by default a ShiftIdentity runs in the page
+(`site/assets/demo-identity.js`), answering with the server's own answers from `test/fixtures/wire.json`, chosen by
+username (`jane`, `mfa`, `change`, `enroll`, `locked`, `offline`).
+
+`npm run site` writes a static copy of the site to `site/out/` (or the folder given after `--`), with the library, fonts
+and answers it reads, for any static host. The demo video is `site/media/login-js-demo.mp4`, recorded from the real
+pages. `site/server.js` is also the server the browser tests run.
 
 `/pages` shows the auth pages and needs no Identity server. The floating button opens a list of every page and state
 (loading, errors, MFA, password change, device sign-in, expired links and so on), the language, the direction and the
 branding; the arrows step through the states. Its answers come from `test/fixtures/wire.json`, and the pages go on from
-any state by hand. The states are in `playground/states.js`.
+any state by hand. The states are in `site/playground/states.js`.
 
-`/` tries each call by hand. With `LOGINJS_IDENTITY_URL` set
-it passes every other path to that Identity, so open it with `?identity=http://localhost:5300`. `/auth-pages` mounts the
-auth pages into an app's element.
+`/playground` tries each call by hand. With `LOGINJS_IDENTITY_URL` set the server passes every path it does not serve
+to that Identity, so open it with `?identity=http://localhost:5300` (and `&app=` for another app than `test-client`).
 
 ## Release
 
 `azure-pipelines.yml` publishes to npm when a tag `login-js-release-<version>` is pushed, and never on pull requests.
 
-1. Raise `version` in `package.json`, `src/index.ts` and `docs/index.html` (a unit test checks they match), merge to `master`.
+1. Raise `version` in `package.json`, `src/index.ts` and `site/docs/index.html` (a unit test checks they match), merge to `master`.
 2. Tag that commit `login-js-release-<version>` (for example `login-js-release-0.2.0`) and push the tag.
 3. The pipeline checks the tag matches the version, runs `npm run test:unit`, builds, and publishes with the `NPM` service
    connection. npm stages the publish: nothing is released yet.

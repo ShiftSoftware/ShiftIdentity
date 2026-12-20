@@ -11,11 +11,10 @@
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)*" Exclude="$(MSBuildThisFileDirectory)*.shproj;$(MSBuildThisFileDirectory)*.projitems" />
     <None Include="$(MSBuildThisFileDirectory)automation\**\*" />
-    <None Include="$(MSBuildThisFileDirectory)docs\**\*" />
     <None Include="$(MSBuildThisFileDirectory)examples\**\*" Exclude="$(MSBuildThisFileDirectory)examples\**\node_modules\**;$(MSBuildThisFileDirectory)examples\**\.expo\**" />
     <None Include="$(MSBuildThisFileDirectory)fonts\**\*" />
     <None Include="$(MSBuildThisFileDirectory)images\**\*" />
-    <None Include="$(MSBuildThisFileDirectory)playground\**\*" />
+    <None Include="$(MSBuildThisFileDirectory)site\**\*" Exclude="$(MSBuildThisFileDirectory)site\out\**;$(MSBuildThisFileDirectory)site\.impeccable\questions\**" />
     <None Include="$(MSBuildThisFileDirectory)src\**\*" />
     <None Include="$(MSBuildThisFileDirectory)test\**\*" />
   </ItemGroup>

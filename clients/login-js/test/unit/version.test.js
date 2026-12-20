@@ -9,6 +9,6 @@ test('the version in the code is the package version', () => {
 });
 
 test('the docs show the package version', () => {
-  const docs = readFileSync(new URL('../../docs/index.html', import.meta.url), 'utf8');
+  const docs = readFileSync(new URL('../../site/docs/index.html', import.meta.url), 'utf8');
   assert.match(docs, new RegExp(`<p class="ver">v${pkg.version.replaceAll('.', '\\.')}</p>`));
 });
