@@ -4,6 +4,17 @@ import { create, tokenDtoStore } from '../../src/index.ts';
 import { IDENTITY, jwt, memoryStorage } from './helpers.js';
 import { rotatingIdentity } from './rotating-identity.js';
 
+// Node 22 has no Web Locks.
+if (!navigator.locks) {
+  let last = Promise.resolve();
+  const request = (name, options, action) => {
+    const result = last.then(action);
+    last = result.catch(() => {});
+    return result;
+  };
+  Object.defineProperty(navigator, 'locks', { value: { request } });
+}
+
 const MINUTE = 60_000;
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
