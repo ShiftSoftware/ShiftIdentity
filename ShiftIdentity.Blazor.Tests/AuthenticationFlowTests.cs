@@ -207,10 +207,7 @@ public sealed class RecordingStore : IIdentityTokenStorage
     public IdentitySession Session { get; }
     public RecordingStore()
     {
-        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
-        services.AddSingleton<IIdentityTokenStorage>(this);
-        services.AddIdentityAdmissionSession(_ => new ScriptedHttp(_ => throw new InvalidOperationException("Unexpected renewal in a flow test.")).Client());
-        Session = services.BuildServiceProvider().GetRequiredService<IdentitySession>();
+        Session = TestSessions.Create(this);
     }
     public List<TokenDTO> Writes { get; } = [];
     public TokenDTO? Read() => Writes.LastOrDefault();
@@ -231,18 +228,7 @@ public sealed class ScriptedHttp(Func<HttpRequestMessage, Task<AuthOutcome>> res
         if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/api/identity/v2/providers")
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(Providers) };
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
-        // After a definite refusal of a renewal, the package asks whether the host runs this release: an empty code
-        // exchange. This answers it as a host on this release does (400). Not counted in Requests.
-        if (request.RequestUri!.AbsolutePath == "/api/identity/v2/app-code/token" && IsReleaseCheck(body))
-            return new(HttpStatusCode.BadRequest) { Content = JsonContent.Create<AuthOutcome>(new AuthenticationRefused(AuthenticationFailure.InvalidRequest)) };
         Requests.Add((request.Headers.Authorization?.Scheme, request.Headers.Authorization?.Parameter, body));
         return new(HttpStatusCode.OK) { Content = JsonContent.Create<AuthOutcome>(await respond(request)) };
-    }
-
-    private static bool IsReleaseCheck(string body)
-    {
-        using var json = JsonDocument.Parse(body);
-        return json.RootElement.TryGetProperty("appId", out var app) && app.GetString() == "" &&
-            json.RootElement.TryGetProperty("code", out var code) && code.GetGuid() == Guid.Empty;
     }
 }

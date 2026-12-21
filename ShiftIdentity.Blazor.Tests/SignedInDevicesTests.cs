@@ -129,34 +129,6 @@ public sealed class SignedInDevicesTests
     }
 
     [Fact]
-    public async Task Logging_out_removes_the_session_then_ends_the_device_on_the_host()
-    {
-        var host = new DeviceHost(Devices());
-        var (session, storage) = Session(host);
-
-        await session.LogOutAsync();
-
-        Assert.Null(storage.Read());
-        var request = Assert.Single(host.Requests);
-        Assert.Equal(("POST", "/api/identity/v2/logout"), (request.Method, request.Path));
-        Assert.Equal("synthetic-refresh", JsonSerializer.Deserialize<LogOutRequest>(request.Body, ScriptedHttp.Json)!.RefreshToken);
-    }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public async Task Logging_out_signs_the_browser_out_whatever_the_host_answers(bool mapped, bool fails)
-    {
-        var host = new DeviceHost(Devices()) { Mapped = mapped, Fail = fails };
-        var (session, storage) = Session(host);
-
-        await session.LogOutAsync();
-
-        Assert.Null(storage.Read());
-        Assert.Null(await session.GetTokenAsync());
-    }
-
-    [Fact]
     public void Without_the_device_routes_there_is_no_button()
     {
         var host = new DeviceHost(Devices()) { Mapped = false };
@@ -372,24 +344,6 @@ public sealed class SignedInDevicesTests
         return (context, flow, store.Session);
     }
 
-    // A session on the admission transport whose host is this one, so its log out reaches it.
-    private static (IdentitySession Session, MemoryStorage Storage) Session(DeviceHost host)
-    {
-        var storage = new MemoryStorage(AuthenticationFlowTests.Session().Session);
-        var services = new ServiceCollection();
-        services.AddSingleton<IIdentityTokenStorage>(storage);
-        services.AddIdentityAdmissionSession(_ => host.Client());
-        return (services.BuildServiceProvider().GetRequiredService<IdentitySession>(), storage);
-    }
-
-    private sealed class MemoryStorage(TokenDTO? token) : IIdentityTokenStorage
-    {
-        private TokenDTO? token = token;
-        public TokenDTO? Read() => token;
-        public Task<TokenDTO?> ReadAsync() => Task.FromResult(token);
-        public Task WriteAsync(TokenDTO value) { token = value; return Task.CompletedTask; }
-        public Task RemoveAsync() { token = null; return Task.CompletedTask; }
-    }
 
     /// <summary>
     /// An Identity host's device routes: mapped or not (404), refusing every request with <see cref="Refusal"/>, or

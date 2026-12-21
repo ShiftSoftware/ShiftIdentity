@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using ShiftIdentity.DevHost;
 using ShiftIdentity.Tests.Infrastructure;
 using ShiftSoftware.ShiftEntity.Core;
+using ShiftSoftware.ShiftIdentity.Dashboard.AspNetCore.Extentsions;
 using ShiftSoftware.TypeAuth.AspNetCore.Extensions;
 
 // A local identity host for hand review. See the project file for what it is and what it is not.
@@ -73,6 +74,7 @@ app.MapDevEndpoints();
 // An unknown API or tool route must never fall through to the browser client's page.
 app.Map("/api/{**path}", () => Results.NotFound());
 app.Map("/dev/{**path}", () => Results.NotFound());
+app.MapShiftIdentityAuthPages();
 app.MapFallbackToFile("index.html");
 
 await app.StartAsync();

@@ -4,57 +4,67 @@ using ShiftSoftware.ShiftIdentity.Core.Enums;
 
 namespace ShiftSoftware.ShiftIdentity.Blazor;
 
-/// <summary>Owns token renewal for the host. Customize persistence through <see cref="IIdentityTokenStorage"/>.</summary>
+/// <summary>
+/// The signed-in session. Login JS renews it, signs out and keeps it in <see cref="IIdentityTokenStorage"/>; the account
+/// screens store the new session the Identity host gives them there too.
+/// </summary>
 public sealed class IdentitySession
 {
     private readonly IIdentityTokenStorage storage;
-    private readonly IdentityRenewalTransport transport;
+    private readonly LoginJs loginJs;
     private readonly SemaphoreSlim state = new(1, 1);
     private long generation;
-    private Renewal? renewal;
-    // Whether this tab last knew of a saved session, from its own reads and writes. Another tab can sign out without
-    // this one hearing of it, and the app goes on showing the session it was told about; the first read that finds the
-    // session gone tells the app.
+    // Whether this tab last knew of a saved session. The first read that finds it gone tells the app.
     private bool known;
     internal event Action? Changed;
 
-    internal IdentitySession(IIdentityTokenStorage storage, IdentityRenewalTransport transport)
+    internal IdentitySession(IIdentityTokenStorage storage, LoginJs loginJs)
     {
         this.storage = storage;
-        this.transport = transport;
+        this.loginJs = loginJs;
+        loginJs.Changed += Notify;
     }
 
     /// <summary>Reads the current access token synchronously for authentication state. Use GetTokenAsync for requests.</summary>
-    public string? GetToken() => transport.Readable(storage.Read())?.Token;
+    public string? GetToken() => storage.Read()?.Token;
 
-    /// <summary>Returns the stored token, renewing ordinary sessions when missing or within ten seconds of expiry.</summary>
-    public async Task<TokenDTO?> GetTokenAsync()
+    /// <summary>The current session, renewed by Login JS when it is about to run out.</summary>
+    public async Task<TokenDTO?> GetTokenAsync() => (await ReadAsync()).Token;
+
+    /// <summary>Renews the session now. False when there is no session to renew.</summary>
+    public async Task<bool> RenewAsync() => (await ReadAsync(renew: true)).Token is not null;
+
+    // Unavailable: Login JS could not reach the Identity host. The session stays, and the app is not told that the user
+    // signed out.
+    internal async Task<SessionRead> ReadAsync(bool renew = false)
     {
-        return (await ReadAsync()).Token;
-    }
-
-    // Like GetTokenAsync, and it also says when the Identity host gave no answer to the renewal. The session stays then,
-    // even when its access token has run out, and the app is not told that the user signed out: a later read renews it.
-    internal async Task<SessionRead> ReadAsync()
-    {
-        var read = await ReadOrRenewAsync(false);
-
-        if (read.Token is not null)
-        {
-            known = true;
-        }
+        var read = await ReadThroughLoginJsAsync(renew);
+        if (read.Token is not null) known = true;
         else if (known && !read.Unavailable)
         {
             known = false;
             Notify();
         }
-
         return read;
+    }
+
+    private async Task<SessionRead> ReadThroughLoginJsAsync(bool renew)
+    {
+        var saved = await storage.ReadAsync();
+        if (saved is null) return new(null);
+        // A password change or MFA step in progress: its temporary credential cannot be renewed.
+        if (saved.Flow != AuthPurpose.None) return new(saved);
+
+        var read = await loginJs.GetTokenAsync(renew);
+        if (read == LoginJs.TokenRead.Unavailable) return new(null, Unavailable: true);
+        if (read == LoginJs.TokenRead.SignInRequired) return new(null);
+
+        var token = await storage.ReadAsync();
+        return string.IsNullOrWhiteSpace(token?.Token) ? new(null) : new(token);
     }
 
     public async Task StoreTokenAsync(TokenDTO token)
     {
-        transport.ValidateForStorage(token);
         await state.WaitAsync();
         try
         {
@@ -81,9 +91,9 @@ public sealed class IdentitySession
 
     internal async Task<bool> MatchesAsync(Checkpoint expected) => expected == await ReadCheckpointAsync();
 
+    // Stores the replacement only when the session is still the one the checkpoint saw.
     internal async Task<bool> TryStoreTokenAsync(Checkpoint expected, TokenDTO replacement)
     {
-        transport.ValidateForStorage(replacement);
         await state.WaitAsync();
         try
         {
@@ -98,29 +108,14 @@ public sealed class IdentitySession
         return true;
     }
 
-    /// <summary>
-    /// Logs out: removes the saved session, then asks the Identity host to end this device, so its refresh token stops
-    /// working at once. The host is asked best effort and for a few seconds at most; the browser is signed out either way.
-    /// A host that keeps no device list (refresh tokens are not rotated) has nothing to end, and the token expires as before.
-    /// </summary>
+    /// <summary>Signs out through Login JS, which removes the saved session and ends this device on the Identity host.</summary>
     public async Task LogOutAsync()
     {
-        string? refreshToken;
         await state.WaitAsync();
-        try
-        {
-            var token = await storage.ReadAsync();
-            // A restricted journey's temporary credential is no session of a device.
-            refreshToken = token is { Flow: AuthPurpose.None } ? token.RefreshToken : null;
-            generation++;
-            await storage.RemoveAsync();
-            known = false;
-        }
+        try { generation++; known = false; }
         finally { state.Release(); }
+        await loginJs.SignOutAsync();
         Notify();
-
-        if (!string.IsNullOrWhiteSpace(refreshToken))
-            await transport.LogOutAsync(refreshToken);
     }
 
     public async Task RemoveTokenAsync()
@@ -136,144 +131,7 @@ public sealed class IdentitySession
         Notify();
     }
 
-    /// <summary>Renews through the same single-flight and storage-generation checks as refresh on read.</summary>
-    internal async Task<bool> RenewAsync() => (await ReadOrRenewAsync(true)).Renewed;
+    private void Notify() => Changed?.Invoke();
 
-    private async Task<SessionRead> ReadOrRenewAsync(bool force)
-    {
-        var read = await ReadOrRenewOnceAsync(force);
-
-        // Another app or tab saved a new session while this renewal ran, and this read cannot use it: its access token has
-        // run out. Apps that share the refresh cookie do this. Renew once more from the session that is saved now.
-        if (read.Replaced)
-        {
-            read = await ReadOrRenewOnceAsync(force);
-        }
-
-        // Replaced again. The session stays, as when the renewal gets no answer, and a later read renews it. Telling the
-        // app that the user signed out would send a request with no token, and its 401 would remove the saved session.
-        if (read.Replaced)
-        {
-            read = new(null, false, Unavailable: true);
-        }
-
-        return read;
-    }
-
-    private async Task<SessionRead> ReadOrRenewOnceAsync(bool force)
-    {
-        Renewal pending;
-        var start = false;
-        await state.WaitAsync();
-        try
-        {
-            var before = await storage.ReadAsync();
-            if (before is null) return new(null, false);
-            // Restricted legacy journeys cannot renew and must keep their temporary credential.
-            if (before.Flow != AuthPurpose.None || string.IsNullOrWhiteSpace(before.RefreshToken))
-                return new(before, false);
-            if (!force && !string.IsNullOrWhiteSpace(before.Token) && !JwtUtils.IsExpired(before.Token, 10) &&
-                transport.Readable(before) is not null)
-                return new(before, false);
-
-            if (renewal is { } current && current.Matches(generation, before)) pending = current;
-            else
-            {
-                // Publish the task before starting HTTP, including when the transport completes synchronously.
-                pending = new(generation, before.Token, before.RefreshToken);
-                renewal = pending;
-                start = true;
-            }
-        }
-        finally { state.Release(); }
-
-        if (start) _ = CompleteRenewalAsync(pending);
-        return await pending.Completion.Task;
-    }
-
-    private async Task CompleteRenewalAsync(Renewal pending)
-    {
-        try
-        {
-            var result = await transport.RenewAsync(pending.RefreshToken);
-            SessionRead read;
-            var changed = false;
-            await state.WaitAsync();
-            try
-            {
-                var current = await storage.ReadAsync();
-                // Snapshot both strings: another tab can change storage without using this session.
-                // Keep the gate through persistence so logout or a new login also wins during a slow write.
-                if (!pending.Matches(generation, current))
-                {
-                    var readable = transport.Readable(current);
-
-                    // A saved session that this read cannot use, but that has a refresh token, is renewed once more by
-                    // ReadOrRenewAsync. Without a refresh token there is nothing to renew: the session has ended.
-                    var replaced = readable is null && !string.IsNullOrWhiteSpace(current?.RefreshToken);
-
-                    read = new(readable, readable is not null, Replaced: replaced);
-                }
-                else if (result.Token is { } token)
-                {
-                    generation++;
-                    await storage.WriteAsync(token);
-                    changed = true;
-                    known = true;
-                    read = new(token, true);
-                }
-                else if (result.Remove)
-                {
-                    generation++;
-                    await storage.RemoveAsync();
-                    changed = true;
-                    known = false;
-                    read = new(null, false);
-                }
-                else
-                {
-                    // The session stays, and its access token is used while it lasts. When the Identity host gave no answer,
-                    // the read says so: the app is not told that the user signed out, and a later read renews the session.
-                    read = new(result.KeepCurrentAccess ? transport.Readable(current) : null, false, Unavailable: result.Unanswered);
-                }
-
-                if (ReferenceEquals(renewal, pending)) renewal = null;
-            }
-            finally { state.Release(); }
-            if (changed) Notify();
-            pending.Completion.TrySetResult(read);
-        }
-        catch (Exception error)
-        {
-            await state.WaitAsync();
-            try { if (ReferenceEquals(renewal, pending)) renewal = null; }
-            finally { state.Release(); }
-            pending.Completion.TrySetException(error);
-        }
-    }
-
-    /// <summary>
-    /// Tells the app that another tab or window changed the stored session: it renewed it, signed in or signed out.
-    /// This tab's own writes tell the app already.
-    /// </summary>
-    internal void NotifyChangedElsewhere()
-    {
-        Notify();
-    }
-
-    private void Notify()
-    {
-        Changed?.Invoke();
-    }
-
-    // Unavailable: the session could not be renewed now, and it stays. Either the Identity host gave no answer, or
-    // other apps saved a new session during both renewals. Replaced: another app or tab saved a new session during the
-    // renewal; only ReadOrRenewAsync sees it, and it renews once more.
-    internal sealed record SessionRead(TokenDTO? Token, bool Renewed, bool Unavailable = false, bool Replaced = false);
-    private sealed record Renewal(long Generation, string? AccessToken, string RefreshToken)
-    {
-        public TaskCompletionSource<SessionRead> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public bool Matches(long generation, TokenDTO? token) => Generation == generation &&
-            token is not null && token.Token == AccessToken && token.RefreshToken == RefreshToken;
-    }
+    internal sealed record SessionRead(TokenDTO? Token, bool Unavailable = false);
 }

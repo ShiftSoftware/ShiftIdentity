@@ -37,8 +37,8 @@ public class ShiftIdentityDashboardBlazorOptions
     }
 
     /// <summary>
-    /// Serves the UI preview pages under <c>Identity/Preview</c>: the screens a user reaches from an email link,
-    /// rendered in each of their states against an in-memory authority, for design iteration. Off by default; a host
+    /// Serves the UI preview pages under <c>Identity/Preview</c>: the security emails the authority sends, for design
+    /// iteration. Off by default; a host
     /// turns it on in Development only.
     /// </summary>
     public bool EnablePreviewPages { get; set; }

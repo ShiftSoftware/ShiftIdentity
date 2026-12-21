@@ -95,6 +95,28 @@ restyle it with CSS or use its own markup. The script finds the page's parts by 
 It reads the host's `identity-auth.json` (the branding below, fonts and languages) and takes the Identity API from the
 host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin.
 
+ShiftIdentity.Dashboard.Blazor ships this page as
+`_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html`, and the host returns it at Identity's sign-in
+addresses (`Identity/login`, `Identity/Auth/AuthCode`, `Identity/device`, `Identity/ResetPassword` and its `/{id}`,
+`Identity/VerifyEmail`, `Identity/SendResetPasswordLink` and `Identity/SendEmailVerificationLink`). An ASP.NET Core host
+that serves its Blazor client calls `app.MapShiftIdentityAuthPages()` before `MapFallbackToFile("index.html")`. A static
+host rewrites the addresses to the page, for example in Azure Static Web Apps' `staticwebapp.config.json`:
+
+```json
+{
+  "routes": [
+    { "route": "/Identity/login", "rewrite": "/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html" },
+    { "route": "/Identity/Auth/AuthCode", "rewrite": "/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html" },
+    { "route": "/Identity/device", "rewrite": "/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html" },
+    { "route": "/Identity/ResetPassword/*", "rewrite": "/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html" },
+    { "route": "/Identity/ResetPassword", "rewrite": "/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html" },
+    { "route": "/Identity/VerifyEmail", "rewrite": "/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html" },
+    { "route": "/Identity/SendResetPasswordLink", "rewrite": "/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html" },
+    { "route": "/Identity/SendEmailVerificationLink", "rewrite": "/_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html" }
+  ]
+}
+```
+
 Without any configuration the default pages carry Shift Software's logo, name and yellow, and offer only the username
 and password. A host brands them, in that file or in an app's `config`, with its own logo and colour:
 

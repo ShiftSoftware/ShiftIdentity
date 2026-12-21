@@ -1,0 +1,40 @@
+@attribute [Route($"{Constants.IdentityRoutePreifix}/login")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/Auth/AuthCode")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/device")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/ResetPassword")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/ResetPassword/{{Id}}")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/VerifyEmail")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/SendResetPasswordLink")]
+@attribute [Route($"{Constants.IdentityRoutePreifix}/SendEmailVerificationLink")]
+@layout Shared.BareLayout
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+@if (notServed)
+{
+    <p style="padding: 2rem; font-family: system-ui, sans-serif;">
+        The host does not serve the sign-in page at this address. Call <code>MapShiftIdentityAuthPages()</code> on the
+        host, or add a rewrite rule for it on a static host.
+    </p>
+}
+
+@code {
+    [Parameter] public string? Id { get; set; }
+
+    private bool notServed;
+
+    // The host serves Login JS's auth page at these addresses, so a navigation inside the app loads the address again.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth-pages.js");
+        var loaded = new Uri(await module.InvokeAsync<string>("loadedAt"));
+        if (string.Equals(loaded.AbsolutePath.TrimEnd('/'), new Uri(Nav.Uri).AbsolutePath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
+        {
+            notServed = true;
+            StateHasChanged();
+            return;
+        }
+        Nav.NavigateTo(Nav.Uri, forceLoad: true);
+    }
+}

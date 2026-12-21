@@ -40,8 +40,8 @@ builder.Services.AddShiftBlazor(config =>
     };
 });
 
-// The same registration as an identity host's own client: the dashboard login, the account screens and the code page
-// for apps use the v2 flows, and the session renews through the v2 refresh address.
+// The same registration as an identity host's own client: Login JS signs in on its auth pages and renews the session,
+// and the account screens use the v2 flows.
 builder.Services.AddShiftIdentity("identity-devhost", api, origin.TrimEnd('/'));
 builder.Services.AddShiftIdentityDashboardBlazor(x =>
 {
