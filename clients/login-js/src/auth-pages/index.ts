@@ -496,7 +496,6 @@ async function submitSignIn(form: HTMLFormElement) {
     return signInFailure({ kind: 'refused', reason: 'passwordSignInDisabled' });
   }
   const result: any = await working(primaryOf(form), () => state.client.signIn({ username, password }));
-  if (result.kind === 'refused' || result.kind === 'temporarilyUnavailable') form.password.value = '';
   await afterSignInAttempt(result);
 }
 
@@ -628,8 +627,6 @@ async function submitCode(form: HTMLFormElement, screen: string, send: (code: st
   clearNotices(screen);
   const result = await working(primaryOf(form), () => send(code));
   stepFailureOr(screen, result, () => {
-    form.code.value = '';
-    drawCode(form.code);
     notice(screen, { title: 'That password or code was not accepted. Try again.' });
     form.code.focus();
   });
@@ -640,7 +637,6 @@ async function submitPassword(form: HTMLFormElement) {
   clearNotices('password');
   const result = await working(primaryOf(form), () => state.client.confirmPassword(form.password.value));
   stepFailureOr('password', result, () => {
-    form.password.value = '';
     notice('password', { title: 'That password or code was not accepted. Try again.' });
     form.password.focus();
   });
@@ -703,7 +699,6 @@ async function submitRecovery(form: HTMLFormElement) {
   }));
   if (result.kind === 'temporarilyUnavailable') return unavailableNotice('recovery', result);
   if (result.kind === 'refused') {
-    form.password.value = '';
     return notice('recovery', {
       title: result.reason === 'attemptsExhausted' ? TOO_MANY : 'Recovery could not be verified. Check your password and recovery code, or ask the administrator for a new code.'
     });
@@ -936,10 +931,6 @@ function deviceAnswer(result: any, screen: string) {
     return notice(screen, { title: "We couldn't find that code. Check the code on the device and try again." });
   }
   if (['expired', 'expiredToken', 'accessDenied'].includes(result.reason)) return unusable(messages[result.reason]);
-  if (screen === 'deviceAccount') {
-    const form = formOf('deviceAccount');
-    if (form) form.password.value = '';
-  }
   notice(screen, { title: messages[result.reason] ?? NOT_COMPLETED });
 }
 
