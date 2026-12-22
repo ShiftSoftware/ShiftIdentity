@@ -25,14 +25,14 @@ public sealed class AuthPagesTests
     }
 
     [Fact]
-    public void A_host_that_served_the_app_at_this_address_is_told_to_serve_the_page_instead_of_loading_again()
+    public void An_address_the_app_was_loaded_at_does_not_load_again()
     {
         using var context = Context(loadedAt: "http://localhost/identity/login/?ReturnUrl=UserList");
 
         var page = context.Render<AuthPages>();
 
         Assert.Single(Navigation(context).History);
-        Assert.Contains("rewrite rule", page.Markup);
+        Assert.Contains("could not be opened", page.Markup);
     }
 
     private static BunitContext Context(string loadedAt)

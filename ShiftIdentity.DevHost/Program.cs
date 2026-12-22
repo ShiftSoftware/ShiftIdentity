@@ -74,7 +74,6 @@ app.MapDevEndpoints();
 // An unknown API or tool route must never fall through to the browser client's page.
 app.Map("/api/{**path}", () => Results.NotFound());
 app.Map("/dev/{**path}", () => Results.NotFound());
-app.MapShiftIdentityAuthPages();
 app.MapFallbackToFile("index.html");
 
 await app.StartAsync();

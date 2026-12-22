@@ -32,8 +32,6 @@ public static class EndpointRouteBuilderExtensions
 
         // The catch-up from the API, only when this host registered it (AddShiftIdentityReplicationEndpoints).
         app.MapIdentityReplicationEndpoints();
-
-        app.MapShiftIdentityAuthPages();
         return app;
     }
 }
