@@ -78,6 +78,31 @@ The core uses no DOM, `location` or `localStorage` when you pass `storage` (its 
 `crypto`, `visibility` and, for Identity's page, `navigate`. `examples/expo` is an Expo app with its own sign-in UI;
 its README says how to run it. With asynchronous storage, wait for `auth.ready` before the first `getUser()`.
 
+## Global auth
+
+`@shift-software/login-js/global` needs no code to set up. Add the script, and the page has one global, `shiftAuth`,
+with every function of the client:
+
+```html
+<script type="module" src="https://cdn.jsdelivr.net/npm/@shift-software/login-js@latest/dist/global.js"
+        data-identity-url="https://identity.example.com" data-app-id="orders"></script>
+```
+
+```js
+const user = shiftAuth.getUser();
+const token = await shiftAuth.getToken();
+await shiftAuth.signInWithPage({ returnUrl: '/orders' });
+await shiftAuth.signOut();
+```
+
+- The client behind `shiftAuth` is created by itself at the first use of a function.
+- The session renews by itself: before it runs out and every 50 seconds while the tab is visible. `data-refresh-seconds`
+  changes the interval, and `data-refresh="off"` stops it.
+- The options come from the script tag: `data-identity-url` (the page's own origin when left out), `data-page-url`,
+  `data-app-id`, `data-cookie-domain` and `data-language`. A page that only knows them at run time sets
+  `window.shiftAuthOptions` before the script, or calls `shiftAuth.configure({ ... })` before the first use; both take
+  the same options as `create` and win over the script tag.
+
 ## Auth pages
 
 `@shift-software/login-js/auth-pages` runs ShiftIdentity's auth pages (sign-in with every step it can ask for, app consent,
