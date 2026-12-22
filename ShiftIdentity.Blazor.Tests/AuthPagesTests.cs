@@ -2,6 +2,7 @@ using Bunit;
 using Bunit.TestDoubles;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Dashboard.Blazor.Pages.Auth;
 using Xunit;
 
@@ -10,6 +11,14 @@ namespace ShiftIdentity.Blazor.Tests;
 public sealed class AuthPagesTests
 {
     private const string Module = "./_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth-pages.js";
+
+    [Fact]
+    public void The_page_answers_every_address_the_server_serves_it_at()
+    {
+        var routes = typeof(AuthPages).GetCustomAttributes(typeof(RouteAttribute), false).Cast<RouteAttribute>().Select(route => route.Template);
+
+        Assert.Equal(AuthPageRoutes.All.Order(), routes.Order());
+    }
 
     [Fact]
     public void An_address_reached_inside_the_app_loads_again()

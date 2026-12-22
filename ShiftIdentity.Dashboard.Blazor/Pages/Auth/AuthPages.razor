@@ -1,11 +1,11 @@
-@attribute [Route($"{Constants.IdentityRoutePreifix}/login")]
-@attribute [Route($"{Constants.IdentityRoutePreifix}/Auth/AuthCode")]
-@attribute [Route($"{Constants.IdentityRoutePreifix}/device")]
-@attribute [Route($"{Constants.IdentityRoutePreifix}/ResetPassword")]
-@attribute [Route($"{Constants.IdentityRoutePreifix}/ResetPassword/{{Id}}")]
-@attribute [Route($"{Constants.IdentityRoutePreifix}/VerifyEmail")]
-@attribute [Route($"{Constants.IdentityRoutePreifix}/SendResetPasswordLink")]
-@attribute [Route($"{Constants.IdentityRoutePreifix}/SendEmailVerificationLink")]
+@attribute [Route(AuthPageRoutes.Login)]
+@attribute [Route(AuthPageRoutes.AuthCode)]
+@attribute [Route(AuthPageRoutes.Device)]
+@attribute [Route(AuthPageRoutes.ResetPassword)]
+@attribute [Route(AuthPageRoutes.ResetPasswordWithId)]
+@attribute [Route(AuthPageRoutes.VerifyEmail)]
+@attribute [Route(AuthPageRoutes.SendResetPasswordLink)]
+@attribute [Route(AuthPageRoutes.SendEmailVerificationLink)]
 @layout Shared.BareLayout
 @inject NavigationManager Nav
 @inject IJSRuntime JS
