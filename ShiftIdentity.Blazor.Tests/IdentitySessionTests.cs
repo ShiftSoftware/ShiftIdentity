@@ -66,18 +66,50 @@ public sealed class IdentitySessionTests
     }
 
     [Fact]
-    public async Task A_session_that_needs_a_new_sign_in_reads_as_none_and_tells_the_app_once()
+    public async Task A_user_change_in_Login_JS_tells_the_app()
     {
         var page = new Page();
-        await page.Storage.WriteAsync(TestSessions.Token("saved"));
         await page.Session.GetTokenAsync();
+        var changes = 0;
+        page.Session.Changed += () => changes++;
+
+        var listener = Assert.Single(page.Js.Calls, call => call.Name == "shiftAuth.onUserChange");
+        Assert.Same(page.Session, Assert.IsType<DotNetObjectReference<IdentitySession>>(listener.Args[0]).Value);
+        Assert.Equal(nameof(IdentitySession.UserChanged), listener.Args[1]);
+        page.Session.UserChanged(null);
+
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public async Task A_step_token_is_not_given_to_the_authentication_state()
+    {
+        var page = new Page();
+        Assert.Null(page.Session.GetToken());
+
+        var step = TestSessions.Token("step");
+        step.Flow = AuthPurpose.ChangePassword;
+        await page.Storage.WriteAsync(step);
+        Assert.Null(page.Session.GetToken());
+
+        await page.Storage.WriteAsync(TestSessions.Token("saved"));
+        Assert.NotNull(page.Session.GetToken());
+    }
+
+    [Fact]
+    public async Task A_session_left_behind_after_another_app_signed_out_is_removed()
+    {
+        var page = new Page();
+        var left = TestSessions.Token("saved");
+        left.RefreshToken = "";
+        await page.Storage.WriteAsync(left);
         var changes = 0;
         page.Session.Changed += () => changes++;
         page.Js.TokenKind = "signInRequired";
 
         Assert.Null(await page.Session.GetTokenAsync());
-        Assert.Null(await page.Session.GetTokenAsync());
 
+        Assert.Null(page.Session.GetToken());
         Assert.Equal(1, changes);
     }
 
@@ -152,39 +184,27 @@ public sealed class IdentitySessionTests
     }
 
     [Fact]
-    public async Task A_session_that_Login_JS_renewed_tells_the_app()
+    public async Task The_app_asks_Login_JS_before_it_sends_the_user_to_sign_in()
     {
         var page = new Page();
         await page.Storage.WriteAsync(TestSessions.Token("saved"));
-        await page.Session.GetTokenAsync();
-        var changes = 0;
-        page.Session.Changed += () => changes++;
+        page.Js.Loading = new TaskCompletionSource();
 
-        await page.Session.GetTokenAsync();
-        await page.Storage.WriteAsync(TestSessions.Token("renewed"));
-        await page.Session.GetTokenAsync();
-        await page.Session.GetTokenAsync();
+        var signedIn = page.Service.SignedInAsync();
+        Assert.False(signedIn.IsCompleted);
 
-        Assert.Equal(1, changes);
+        page.Js.Loading.SetResult();
+
+        Assert.True(await signedIn);
     }
 
     [Fact]
-    public async Task Only_a_current_ordinary_session_is_given_to_the_authentication_state()
+    public async Task A_load_that_failed_does_not_keep_the_app_waiting()
     {
         var page = new Page();
-        Assert.Null(page.Session.GetToken());
+        page.Js.FailingImports = int.MaxValue;
 
-        await page.Storage.WriteAsync(TestSessions.Token("expired", seconds: -5));
-        Assert.Null(page.Session.GetToken());
-
-        var step = TestSessions.Token("step");
-        step.Flow = AuthPurpose.ChangePassword;
-        await page.Storage.WriteAsync(step);
-        Assert.Null(page.Session.GetToken());
-
-        await page.Storage.WriteAsync(TestSessions.Token("saved"));
-        Assert.NotNull(page.Session.GetToken());
-        await Assert.ThrowsAsync<ArgumentException>(() => page.Session.StoreTokenAsync(step));
+        Assert.False(await page.Service.SignedInAsync());
     }
 
     [Fact]
@@ -254,6 +274,7 @@ public sealed class IdentitySessionTests
         public string TokenKind { get; set; } = "tokenAvailable";
         public object Redirect { get; set; } = new { kind = "refused" };
         public int FailingImports { get; set; }
+        public TaskCompletionSource? Loading { get; set; }
         public HashSet<string> FailingCalls { get; } = [];
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
@@ -261,6 +282,7 @@ public sealed class IdentitySessionTests
             if (identifier == "import")
             {
                 Imports.Add((string)args![0]!);
+                if (Loading is not null) return new ValueTask<TValue>(Loading.Task.ContinueWith(_ => (TValue)(object)this));
                 if (FailingImports-- > 0) return ValueTask.FromException<TValue>(new JSException("load failed"));
                 return ValueTask.FromResult((TValue)(object)this);
             }

@@ -1,5 +1,7 @@
 ﻿using System.Security.Cryptography;
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+using ShiftSoftware.ShiftIdentity.Core.Enums;
 
 namespace ShiftSoftware.ShiftIdentity.Blazor.Services;
 
@@ -14,6 +16,12 @@ public class ShiftIdentityService
         this.navManager = navManager;
         this.session = session;
         this.options = options;
+    }
+
+    public async Task<bool> SignedInAsync()
+    {
+        try { return await session.GetTokenAsync() is { Flow: AuthPurpose.None }; }
+        catch (JSException) { return false; }
     }
 
     public async Task LoginAsync(string returnUrl = "")
