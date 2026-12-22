@@ -80,8 +80,8 @@ its README says how to run it. With asynchronous storage, wait for `auth.ready` 
 
 ## Global auth
 
-`@shift-software/login-js/global` needs no code to set up. Add the script, and the page has `auth` and every function
-of the client as globals:
+`@shift-software/login-js/global` needs no code to set up. Add the script, and the page has one global, `shiftAuth`,
+with every function of the client:
 
 ```html
 <script type="module" src="https://cdn.jsdelivr.net/npm/@shift-software/login-js@latest/dist/global.js"
@@ -89,21 +89,19 @@ of the client as globals:
 ```
 
 ```js
-const user = getUser();
-const token = await getToken();
-await signInWithPage({ returnUrl: '/orders' });
-await signOut();
+const user = shiftAuth.getUser();
+const token = await shiftAuth.getToken();
+await shiftAuth.signInWithPage({ returnUrl: '/orders' });
+await shiftAuth.signOut();
 ```
 
-- `auth` is the client, created by itself at its first use. Every function of the client is also a global with the same
-  name (`getUser`, `getToken`, `signIn`, `signOut`, `handleRedirect`, `onUserChange` and the rest). The client's `fetch`
-  is `authFetch`, so the browser's own `fetch` stays as it is.
+- The client behind `shiftAuth` is created by itself at the first use of a function.
 - The session renews by itself: before it runs out and every 50 seconds while the tab is visible. `data-refresh-seconds`
   changes the interval, and `data-refresh="off"` stops it.
 - The options come from the script tag: `data-identity-url` (the page's own origin when left out), `data-page-url`,
   `data-app-id`, `data-cookie-domain` and `data-language`. A page that only knows them at run time sets
-  `window.loginJsOptions` before the script, or calls `configureAuth({ ... })` before the first use; both take the same
-  options as `create` and win over the script tag.
+  `window.shiftAuthOptions` before the script, or calls `shiftAuth.configure({ ... })` before the first use; both take
+  the same options as `create` and win over the script tag.
 
 ## Auth pages
 
