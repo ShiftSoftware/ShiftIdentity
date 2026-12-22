@@ -7,9 +7,6 @@ using Xunit;
 
 namespace ShiftIdentity.Blazor.Tests;
 
-/// <summary>
-/// The host serves Login JS's auth page at Identity's sign-in addresses. Reached inside the app, an address loads again.
-/// </summary>
 public sealed class AuthPagesTests
 {
     private const string Module = "./_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth-pages.js";
@@ -35,7 +32,7 @@ public sealed class AuthPagesTests
         var page = context.Render<AuthPages>();
 
         Assert.Single(Navigation(context).History);
-        Assert.Contains("MapShiftIdentityAuthPages", page.Markup);
+        Assert.Contains("rewrite rule", page.Markup);
     }
 
     private static BunitContext Context(string loadedAt)

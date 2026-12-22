@@ -42,9 +42,6 @@
 		<Content Include="..\clients\javascript\src\*.js" Link="wwwroot\clients\%(Filename)%(Extension)" ContentRoot="$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', 'clients', 'javascript', 'src'))" />
 	</ItemGroup>
 
-	<!-- Login JS (clients/login-js), shipped as static web assets under _content/ShiftSoftware.ShiftIdentity.Blazor/login-js/
-	     with its dist, fonts and images folders side by side, as the auth pages find their fonts and logo next to dist.
-	     dist is built here from the TypeScript sources, so building this project needs Node.js. -->
 	<PropertyGroup>
 		<LoginJsFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', 'clients', 'login-js'))</LoginJsFolder>
 	</PropertyGroup>

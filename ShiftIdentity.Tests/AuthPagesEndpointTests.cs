@@ -44,8 +44,8 @@ public sealed class AuthPagesEndpointTests : IDisposable
                 app.UseRouting();
                 app.UseEndpoints(endpoints =>
                 {
-                    endpoints.MapShiftIdentityAuthPages();
                     endpoints.MapFallbackToFile("index.html");
+                    endpoints.MapShiftIdentityAuthPages();
                 });
             }));
 

@@ -5,10 +5,6 @@ using ShiftSoftware.ShiftIdentity.Core.Enums;
 
 namespace ShiftSoftware.ShiftIdentity.Blazor;
 
-/// <summary>
-/// The signed-in session. Login JS renews it, signs out and keeps it in <see cref="IIdentityTokenStorage"/>; the account
-/// screens store the new session the Identity host gives them there too.
-/// </summary>
 public sealed class IdentitySession
 {
     private readonly IIdentityTokenStorage storage;
@@ -17,7 +13,6 @@ public sealed class IdentitySession
     private readonly SemaphoreSlim state = new(1, 1);
     private Task? loginJs;
     private long generation;
-    // Whether this tab last knew of a saved session. The first read that finds it gone tells the app.
     private bool known;
     internal event Action? Changed;
 
@@ -29,8 +24,6 @@ public sealed class IdentitySession
         _ = StartAsync();
     }
 
-    // Loads Login JS with the app, so the session renews by itself from the start. The read also picks up a session
-    // that another app under the cookie domain opened.
     private async Task StartAsync()
     {
         try
@@ -41,7 +34,6 @@ public sealed class IdentitySession
         catch (Exception) { }
     }
 
-    // Login JS's global client, window.shiftAuth, keeps the session where IIdentityTokenStorage reads it.
     private async Task LoadLoginJsAsync()
     {
         await js.InvokeAsync<IJSObjectReference>("import", "./_content/ShiftSoftware.ShiftIdentity.Blazor/login-js/dist/global.js");
@@ -61,17 +53,12 @@ public sealed class IdentitySession
         return await js.InvokeAsync<T>("shiftAuth." + function, args);
     }
 
-    /// <summary>Reads the current access token synchronously for authentication state. Use GetTokenAsync for requests.</summary>
     public string? GetToken() => storage.Read()?.Token;
 
-    /// <summary>The current session, renewed by Login JS when it is about to run out.</summary>
     public async Task<TokenDTO?> GetTokenAsync() => (await ReadAsync()).Token;
 
-    /// <summary>Renews the session now. False when there is no session to renew.</summary>
     public async Task<bool> RenewAsync() => (await ReadAsync(renew: true)).Token is not null;
 
-    // Unavailable: Login JS could not reach the Identity host. The session stays, and the app is not told that the user
-    // signed out.
     internal async Task<SessionRead> ReadAsync(bool renew = false)
     {
         var read = await ReadThroughLoginJsAsync(renew);
@@ -88,7 +75,6 @@ public sealed class IdentitySession
     {
         var saved = await storage.ReadAsync();
         if (saved is null) return new(null);
-        // A password change or MFA step in progress: its temporary credential cannot be renewed.
         if (saved.Flow != AuthPurpose.None) return new(saved);
 
         var read = await ShiftAuthAsync<TokenRead>("getToken", new { renew });
@@ -127,7 +113,6 @@ public sealed class IdentitySession
 
     internal async Task<bool> MatchesAsync(Checkpoint expected) => expected == await ReadCheckpointAsync();
 
-    // Stores the replacement only when the session is still the one the checkpoint saw.
     internal async Task<bool> TryStoreTokenAsync(Checkpoint expected, TokenDTO replacement)
     {
         await state.WaitAsync();
@@ -144,7 +129,6 @@ public sealed class IdentitySession
         return true;
     }
 
-    /// <summary>Signs out through Login JS, which removes the saved session and ends this device on the Identity host.</summary>
     public async Task LogOutAsync()
     {
         await state.WaitAsync();

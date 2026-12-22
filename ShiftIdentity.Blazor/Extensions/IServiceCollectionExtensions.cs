@@ -35,8 +35,6 @@ public static class IServiceCollectionExtensions
             sp.GetRequiredService<IdentitySession>(), options));
         services.TryAddScoped<IShiftIdentityProvider, ShiftIdentityProvider>();
 
-        // The client for the account screens' calls, at the identity API root. It has no bearer handler, so these calls
-        // never run through TokenMessageHandlerWithAutoRefresh, which asks for one.
         services.AddScoped<ShiftIdentityHttpClient>(sp =>
         {
             var options = sp.GetRequiredService<ShiftIdentityBlazorOptions>();
@@ -54,7 +52,6 @@ public static class IServiceCollectionExtensions
         else
             services.TryAddScoped<IIdentityTokenStorage, IdentityLocalStorageService>();
 
-        // Login JS, which ships with this package, renews the session, signs in through Identity's page and signs out.
         services.TryAddScoped(sp => new IdentitySession(sp.GetRequiredService<IIdentityTokenStorage>(), sp.GetRequiredService<Microsoft.JSInterop.IJSRuntime>(), options));
 
         services.AddScoped<MessageService>();

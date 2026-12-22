@@ -124,7 +124,7 @@ ShiftIdentity.Dashboard.Blazor ships this page as
 `_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html`, and the host returns it at Identity's sign-in
 addresses (`Identity/login`, `Identity/Auth/AuthCode`, `Identity/device`, `Identity/ResetPassword` and its `/{id}`,
 `Identity/VerifyEmail`, `Identity/SendResetPasswordLink` and `Identity/SendEmailVerificationLink`). An ASP.NET Core host
-that serves its Blazor client calls `app.MapShiftIdentityAuthPages()` before `MapFallbackToFile("index.html")`. A static
+gets this from `app.MapShiftIdentityDashboard()`, with no extra call. A static
 host rewrites the addresses to the page, for example in Azure Static Web Apps' `staticwebapp.config.json`:
 
 ```json

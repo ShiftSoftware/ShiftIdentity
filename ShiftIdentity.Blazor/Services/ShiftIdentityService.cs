@@ -24,7 +24,6 @@ public class ShiftIdentityService
             return;
         }
 
-        // Identity's page sends the user straight back without a code, so the challenge is never checked.
         var query = new Dictionary<string, object?>
         {
             ["AppId"] = options.AppId,

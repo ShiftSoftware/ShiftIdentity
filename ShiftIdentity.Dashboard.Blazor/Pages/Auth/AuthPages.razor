@@ -13,8 +13,8 @@
 @if (notServed)
 {
     <p style="padding: 2rem; font-family: system-ui, sans-serif;">
-        The host does not serve the sign-in page at this address. Call <code>MapShiftIdentityAuthPages()</code> on the
-        host, or add a rewrite rule for it on a static host.
+        The host does not serve the sign-in page at this address. <code>MapShiftIdentityDashboard()</code> serves it;
+        a static host needs a rewrite rule for it.
     </p>
 }
 
@@ -23,7 +23,6 @@
 
     private bool notServed;
 
-    // The host serves Login JS's auth page at these addresses, so a navigation inside the app loads the address again.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;

@@ -9,10 +9,6 @@ using Xunit;
 
 namespace ShiftIdentity.Blazor.Tests;
 
-/// <summary>
-/// The Blazor session on Login JS's global client: it loads the script, sets the options once and calls shiftAuth's
-/// functions by name. Login JS keeps the session in the storage the app reads.
-/// </summary>
 public sealed class IdentitySessionTests
 {
     [Fact]
