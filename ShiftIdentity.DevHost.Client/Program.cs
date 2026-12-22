@@ -56,5 +56,4 @@ var host = builder.Build();
 var culture = host.Services.GetRequiredService<SettingManager>().GetCulture();
 CultureInfo.DefaultThreadCurrentCulture = culture;
 CultureInfo.DefaultThreadCurrentUICulture = culture;
-await host.RefreshTokenAsync(50);
 await host.RunAsync();
