@@ -26,11 +26,17 @@
   "types": "./dist/index.d.ts",
   "jsdelivr": "./dist/index.js",
   "unpkg": "./dist/index.js",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/global.js"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./global": {
+      "types": "./dist/global.d.ts",
+      "default": "./dist/global.js"
     },
     "./auth-pages": {
       "types": "./dist/auth-pages/index.d.ts",
