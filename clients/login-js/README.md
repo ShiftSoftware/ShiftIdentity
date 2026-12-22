@@ -120,11 +120,12 @@ restyle it with CSS or use its own markup. The script finds the page's parts by 
 It reads the host's `identity-auth.json` (the branding below, fonts and languages) and takes the Identity API from the
 host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin.
 
-ShiftIdentity.Dashboard.Blazor ships this page as
-`_content/ShiftSoftware.ShiftIdentity.Dashboard.Blazor/auth/index.html` and shows it at Identity's sign-in addresses
-(`Identity/login`, `Identity/Auth/AuthCode`, `Identity/device`, `Identity/ResetPassword` and its `/{id}`,
-`Identity/VerifyEmail`, `Identity/SendResetPasswordLink` and `Identity/SendEmailVerificationLink`) by itself: its Blazor
-startup script opens the page there before the app loads, so a host configures nothing, whether ASP.NET Core or static.
+ShiftIdentity.Dashboard.Blazor ships this page as a file at each of Identity's sign-in addresses (`Identity/login`,
+`Identity/Auth/AuthCode`, `Identity/device`, `Identity/ResetPassword`, `Identity/VerifyEmail`,
+`Identity/SendResetPasswordLink` and `Identity/SendEmailVerificationLink`), each as `<address>/index.html` in the host's
+published files. A static host returns the file, and `app.MapShiftIdentityDashboard()` returns it on an ASP.NET Core
+host, so a host configures nothing. Where the host returns the app instead, as for `Identity/ResetPassword/{id}`, the
+package's Blazor startup script opens the page before the app loads.
 
 Without any configuration the default pages carry Shift Software's logo, name and yellow, and offer only the username
 and password. A host brands them, in that file or in an app's `config`, with its own logo and colour:

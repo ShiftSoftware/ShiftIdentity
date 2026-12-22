@@ -45,4 +45,11 @@
 		<Folder Include="Pages\App\" />
 	</ItemGroup>
 
+	<Target Name="ServeAuthPagesAtTheirAddresses" AfterTargets="ResolveProjectStaticWebAssets">
+		<ItemGroup>
+			<StaticWebAsset Condition="$([System.String]::Copy('%(RelativePath)').StartsWith('Identity/'))">
+				<BasePath>/</BasePath>
+			</StaticWebAsset>
+		</ItemGroup>
+	</Target>
 </Project>
