@@ -51,7 +51,7 @@ steps:
       workingDir: $(packageDir)
       publishEndpoint: 'NPM'
 
-  - script: node -e "setTimeout(() => {}, 60000)"
+  - script: node -e "setTimeout(() => {}, 30000)"
     displayName: 'Wait for npm registry propagation'
     condition: and(succeeded(), contains(variables['Build.SourceBranch'], 'refs/tags/login-js-release-'))
 
