@@ -2,16 +2,22 @@ import { readdir, readFile } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
 const { name } = JSON.parse(await readFile(new URL('package.json', root), 'utf-8'));
-const files = (await readdir(new URL('dist/', root), { recursive: true })).filter((file) => file.endsWith('.js')).map((file) => file.replaceAll('\\', '/'));
+// Every file a page loads from the package: the scripts, and the fonts and images of the auth pages.
+async function hosted(folder, extensions) {
+  const entries = await readdir(new URL(folder + '/', root), { recursive: true });
+  return entries.map((file) => file.replaceAll('\\', '/')).filter((file) => extensions.some((extension) => file.endsWith(extension))).map((file) => folder + '/' + file);
+}
 
-if (!files.includes('index.js')) {
+const files = [...await hosted('dist', ['.js']), ...await hosted('fonts', ['.woff2']), ...await hosted('images', ['.png'])];
+
+if (!files.includes('dist/index.js')) {
   console.error('dist/index.js is missing; run npm run build first.');
   process.exit(1);
 }
 
 const urls = [
   `https://purge.jsdelivr.net/npm/${name}@latest`,
-  ...files.map((file) => `https://purge.jsdelivr.net/npm/${name}@latest/dist/${file}`)
+  ...files.map((file) => `https://purge.jsdelivr.net/npm/${name}@latest/${file}`)
 ];
 
 const results = await Promise.all(urls.map(async (url) => {
