@@ -144,6 +144,9 @@ and password. A host brands them, in that file or in an app's `config`, with its
 - `providers` turns on the Microsoft and Google buttons. Each is off until it is `true` here, and shows only when the
   Identity server offers it too.
 - `icon` is the browser tab's icon, `title` the tab's title, and `footnote` a line under the card.
+- `cookieDomain` is `true` on an Identity host whose own Blazor app keeps the refresh token in a cookie
+  (`RefreshTokenStorage.Cookie`). The page then takes the domain from `CookieDomain` in the host's `appsettings.*.json`
+  and saves the session the same way. Without it that app does not see the sign-in.
 
 An app (React, Blazor or any other) mounts the same pages into an element of its own by passing its client:
 
