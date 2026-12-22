@@ -1,3 +1,4 @@
+using Microsoft.JSInterop;
 using ShiftSoftware.ShiftIdentity.Blazor.Services;
 using ShiftSoftware.ShiftIdentity.Core.DTOs;
 using ShiftSoftware.ShiftIdentity.Core.Enums;
@@ -11,18 +12,20 @@ namespace ShiftSoftware.ShiftIdentity.Blazor;
 public sealed class IdentitySession
 {
     private readonly IIdentityTokenStorage storage;
-    private readonly ShiftAuth shiftAuth;
+    private readonly IJSRuntime js;
+    private readonly ShiftIdentityBlazorOptions options;
     private readonly SemaphoreSlim state = new(1, 1);
+    private Task? loginJs;
     private long generation;
     // Whether this tab last knew of a saved session. The first read that finds it gone tells the app.
     private bool known;
     internal event Action? Changed;
 
-    internal IdentitySession(IIdentityTokenStorage storage, ShiftAuth shiftAuth)
+    internal IdentitySession(IIdentityTokenStorage storage, IJSRuntime js, ShiftIdentityBlazorOptions options)
     {
         this.storage = storage;
-        this.shiftAuth = shiftAuth;
-        shiftAuth.UserChanged += Notify;
+        this.js = js;
+        this.options = options;
         _ = StartAsync();
     }
 
@@ -32,10 +35,30 @@ public sealed class IdentitySession
     {
         try
         {
-            await shiftAuth.StartAsync();
+            await (loginJs ??= LoadLoginJsAsync());
             await ReadAsync();
         }
         catch (Exception) { }
+    }
+
+    // Login JS's global client, window.shiftAuth, keeps the session where IIdentityTokenStorage reads it.
+    private async Task LoadLoginJsAsync()
+    {
+        await js.InvokeAsync<IJSObjectReference>("import", "./_content/ShiftSoftware.ShiftIdentity.Blazor/login-js/dist/global.js");
+        var settings = new Dictionary<string, object>
+        {
+            ["identityUrl"] = ShiftIdentityHttpClient.ApiRootOf(options.BaseUrl).ToString().TrimEnd('/'),
+            ["pageUrl"] = options.FrontEndBaseUrl.TrimEnd('/'),
+            ["appId"] = options.AppId
+        };
+        if (options.RefreshTokenStorage == RefreshTokenStorage.Cookie && options.CookieDomain is not null) settings["cookieDomain"] = options.CookieDomain;
+        await js.InvokeVoidAsync("shiftAuth.configure", settings);
+    }
+
+    internal async Task<T> ShiftAuthAsync<T>(string function, params object?[] args)
+    {
+        await (loginJs ??= LoadLoginJsAsync());
+        return await js.InvokeAsync<T>("shiftAuth." + function, args);
     }
 
     /// <summary>Reads the current access token synchronously for authentication state. Use GetTokenAsync for requests.</summary>
@@ -68,7 +91,7 @@ public sealed class IdentitySession
         // A password change or MFA step in progress: its temporary credential cannot be renewed.
         if (saved.Flow != AuthPurpose.None) return new(saved);
 
-        var read = await shiftAuth.CallAsync<TokenRead>("getToken", new { renew });
+        var read = await ShiftAuthAsync<TokenRead>("getToken", new { renew });
         if (read.Kind == "temporarilyUnavailable") return new(null, Unavailable: true);
         if (read.Kind != "tokenAvailable") return new(null);
 
@@ -127,7 +150,7 @@ public sealed class IdentitySession
         await state.WaitAsync();
         try { generation++; known = false; }
         finally { state.Release(); }
-        await shiftAuth.CallAsync("signOut");
+        await ShiftAuthAsync<object?>("signOut");
         Notify();
     }
 

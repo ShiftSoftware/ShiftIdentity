@@ -6,13 +6,13 @@ namespace ShiftSoftware.ShiftIdentity.Blazor.Services;
 public class ShiftIdentityService
 {
     private readonly NavigationManager navManager;
-    private readonly ShiftAuth shiftAuth;
+    private readonly IdentitySession session;
     private readonly ShiftIdentityBlazorOptions options;
 
-    internal ShiftIdentityService(NavigationManager navManager, ShiftAuth shiftAuth, ShiftIdentityBlazorOptions options)
+    internal ShiftIdentityService(NavigationManager navManager, IdentitySession session, ShiftIdentityBlazorOptions options)
     {
         this.navManager = navManager;
-        this.shiftAuth = shiftAuth;
+        this.session = session;
         this.options = options;
     }
 
@@ -20,7 +20,7 @@ public class ShiftIdentityService
     {
         if (!options.NoNeedAuthCode)
         {
-            await shiftAuth.CallAsync("signInWithPage", new { returnUrl = "/" + returnUrl.TrimStart('/') });
+            await session.ShiftAuthAsync<object?>("signInWithPage", new { returnUrl = "/" + returnUrl.TrimStart('/') });
             return;
         }
 
@@ -38,7 +38,7 @@ public class ShiftIdentityService
 
     internal async Task GetTokenAsync()
     {
-        var result = await shiftAuth.CallAsync<Redirect>("handleRedirect");
+        var result = await session.ShiftAuthAsync<Redirect>("handleRedirect");
         var signedIn = result.Kind == "signedIn";
         navManager.NavigateTo(signedIn ? result.ReturnUrl ?? "/" : "/", signedIn);
     }

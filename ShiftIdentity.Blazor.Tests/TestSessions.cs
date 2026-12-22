@@ -10,7 +10,7 @@ internal static class TestSessions
 {
     // A session whose Login JS keeps the saved session as it is.
     public static IdentitySession Create(IIdentityTokenStorage storage) =>
-        new(storage, new ShiftAuth(new SavedSessionLoginJs(), new ShiftIdentityBlazorOptions("synthetic-app", "https://identity.invalid/api/", "https://client.invalid/", false)));
+        new(storage, new SavedSessionLoginJs(), new ShiftIdentityBlazorOptions("synthetic-app", "https://identity.invalid/api/", "https://client.invalid/", false));
 
     // An unsigned access token in the shape the Identity host issues, which runs out after the given seconds.
     public static TokenDTO Token(string id, int seconds = 600, string schema = "2", string purpose = "access")

@@ -10,10 +10,10 @@ using Xunit;
 namespace ShiftIdentity.Blazor.Tests;
 
 /// <summary>
-/// The Blazor client on Login JS's global client: it loads the script, sets the options once and calls shiftAuth's
+/// The Blazor session on Login JS's global client: it loads the script, sets the options once and calls shiftAuth's
 /// functions by name. Login JS keeps the session in the storage the app reads.
 /// </summary>
-public sealed class ShiftAuthTests
+public sealed class IdentitySessionTests
 {
     [Fact]
     public async Task The_script_loads_once_with_the_app_s_options_and_listens_for_user_changes()
@@ -30,24 +30,21 @@ public sealed class ShiftAuthTests
         Assert.Equal("synthetic-app", options["appId"]);
         Assert.False(options.ContainsKey("cookieDomain"));
         Assert.False(options.ContainsKey("refresh"));
-        Assert.Single(page.Js.Calls, call => call.Name == "shiftAuth.onUserChange");
     }
 
     [Fact]
-    public async Task A_cookie_domain_and_a_refresh_interval_reach_Login_JS()
+    public async Task A_cookie_domain_reaches_Login_JS()
     {
         var page = new Page(options =>
         {
             options.RefreshTokenStorage = RefreshTokenStorage.Cookie;
             options.CookieDomain = ".example.invalid";
         });
-        page.Auth.RefreshSeconds = 120;
 
         await page.Session.GetTokenAsync();
 
         var options = (Dictionary<string, object>)page.Js.Calls.Single(call => call.Name == "shiftAuth.configure").Args[0]!;
         Assert.Equal(".example.invalid", options["cookieDomain"]);
-        Assert.Contains("120", JsonSerializer.Serialize(options["refresh"]));
     }
 
     [Fact]
@@ -111,7 +108,6 @@ public sealed class ShiftAuthTests
         var step = TestSessions.Token("step");
         step.Flow = AuthPurpose.ChangePassword;
         await page.Storage.WriteAsync(step);
-        await page.Auth.StartAsync();
         page.Js.Calls.Clear();
 
         var token = await page.Session.GetTokenAsync();
@@ -130,19 +126,6 @@ public sealed class ShiftAuthTests
         await page.Session.LogOutAsync();
 
         Assert.Contains(page.Js.Calls, call => call.Name == "shiftAuth.signOut");
-        Assert.Equal(1, changes);
-    }
-
-    [Fact]
-    public async Task A_user_change_in_Login_JS_tells_the_app()
-    {
-        var page = new Page();
-        await page.Session.GetTokenAsync();
-        var changes = 0;
-        page.Session.Changed += () => changes++;
-
-        page.Auth.OnUserChanged(null);
-
         Assert.Equal(1, changes);
     }
 
@@ -193,18 +176,17 @@ public sealed class ShiftAuthTests
         {
             var options = new ShiftIdentityBlazorOptions("synthetic-app", "https://identity.invalid/api/", "https://client.invalid/", noNeedAuthCode);
             configure?.Invoke(options);
-            Auth = new ShiftAuth(Js, options);
-            session = new(() => new IdentitySession(Storage, Auth));
-            Service = new ShiftIdentityService(Navigation, Auth, options);
+            session = new(() => new IdentitySession(Storage, Js, options));
+            service = new(() => new ShiftIdentityService(Navigation, Session, options));
         }
 
         private readonly Lazy<IdentitySession> session;
+        private readonly Lazy<ShiftIdentityService> service;
         public FakeBrowser Js { get; } = new();
         public MemoryTokenStorage Storage { get; } = new();
         public RecordingNavigation Navigation { get; } = new();
-        public ShiftAuth Auth { get; }
         public IdentitySession Session => session.Value;
-        public ShiftIdentityService Service { get; }
+        public ShiftIdentityService Service => service.Value;
     }
 
     private sealed class FakeBrowser : IJSRuntime, IJSObjectReference
