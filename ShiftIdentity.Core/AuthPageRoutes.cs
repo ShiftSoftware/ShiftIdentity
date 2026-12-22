@@ -1,4 +1,6 @@
-﻿namespace ShiftSoftware.ShiftIdentity.Core;
+﻿using System.Collections.Generic;
+
+namespace ShiftSoftware.ShiftIdentity.Core;
 
 public static class AuthPageRoutes
 {
