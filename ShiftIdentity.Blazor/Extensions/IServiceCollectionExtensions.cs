@@ -32,7 +32,7 @@ public static class IServiceCollectionExtensions
         services.TryAddSingleton(options);
         services.TryAddScoped<CookieService>();
         services.TryAddScoped(sp => new ShiftIdentityService(sp.GetRequiredService<NavigationManager>(),
-            sp.GetRequiredService<LoginJs>()));
+            sp.GetRequiredService<ShiftAuth>(), options));
         services.TryAddScoped<IShiftIdentityProvider, ShiftIdentityProvider>();
 
         // The client for the account screens' calls, at the identity API root. It has no bearer handler, so these calls
@@ -55,8 +55,8 @@ public static class IServiceCollectionExtensions
             services.TryAddScoped<IIdentityTokenStorage, IdentityLocalStorageService>();
 
         // Login JS, which ships with this package, renews the session, signs in through Identity's page and signs out.
-        services.TryAddScoped<LoginJs>();
-        services.TryAddScoped(sp => new IdentitySession(sp.GetRequiredService<IIdentityTokenStorage>(), sp.GetRequiredService<LoginJs>()));
+        services.TryAddScoped<ShiftAuth>();
+        services.TryAddScoped(sp => new IdentitySession(sp.GetRequiredService<IIdentityTokenStorage>(), sp.GetRequiredService<ShiftAuth>()));
 
         services.AddScoped<MessageService>();
 

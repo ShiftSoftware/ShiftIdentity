@@ -10,7 +10,7 @@ internal static class TestSessions
 {
     // A session whose Login JS keeps the saved session as it is.
     public static IdentitySession Create(IIdentityTokenStorage storage) =>
-        new(storage, new LoginJs(new SavedSessionLoginJs(), new ShiftIdentityBlazorOptions("synthetic-app", "https://identity.invalid/api/", "https://client.invalid/", false)));
+        new(storage, new ShiftAuth(new SavedSessionLoginJs(), new ShiftIdentityBlazorOptions("synthetic-app", "https://identity.invalid/api/", "https://client.invalid/", false)));
 
     // An unsigned access token in the shape the Identity host issues, which runs out after the given seconds.
     public static TokenDTO Token(string id, int seconds = 600, string schema = "2", string purpose = "access")
@@ -29,7 +29,7 @@ internal static class TestSessions
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => identifier switch
         {
             "import" => ValueTask.FromResult((TValue)(object)this),
-            "getToken" => ValueTask.FromResult(JsonSerializer.Deserialize<TValue>("""{"kind":"tokenAvailable"}""", JsonSerializerOptions.Web)!),
+            "shiftAuth.getToken" => ValueTask.FromResult(JsonSerializer.Deserialize<TValue>("""{"kind":"tokenAvailable"}""", JsonSerializerOptions.Web)!),
             _ => ValueTask.FromResult(default(TValue)!),
         };
 

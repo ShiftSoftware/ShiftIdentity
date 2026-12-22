@@ -7,14 +7,12 @@ namespace ShiftSoftware.ShiftIdentity.Blazor.Extensions;
 public static class WebAssemblyHostExtensions
 {
     /// <summary>
-    /// Renews the stored session now, and then before it runs out and every <paramref name="everySeconds"/> seconds while
-    /// this tab is visible, through Login JS. Each renewal also records the user's last activity on the Identity host.
+    /// Optional: the session already renews by itself every 50 seconds. This changes the interval to
+    /// <paramref name="everySeconds"/>, and renews once before the app starts.
     /// </summary>
     public static async Task<WebAssemblyHost> RefreshTokenAsync(this WebAssemblyHost host, int everySeconds)
     {
-        var loginJs = host.Services.GetRequiredService<LoginJs>();
-        loginJs.RenewEvery(Math.Max(10, everySeconds));
-        await loginJs.StartAsync();
+        host.Services.GetRequiredService<ShiftAuth>().RefreshSeconds = Math.Max(10, everySeconds);
         await host.Services.GetRequiredService<IdentitySession>().RenewAsync();
         return host;
     }

@@ -11,18 +11,27 @@ namespace ShiftSoftware.ShiftIdentity.Blazor;
 public sealed class IdentitySession
 {
     private readonly IIdentityTokenStorage storage;
-    private readonly LoginJs loginJs;
+    private readonly ShiftAuth shiftAuth;
     private readonly SemaphoreSlim state = new(1, 1);
     private long generation;
     // Whether this tab last knew of a saved session. The first read that finds it gone tells the app.
     private bool known;
     internal event Action? Changed;
 
-    internal IdentitySession(IIdentityTokenStorage storage, LoginJs loginJs)
+    internal IdentitySession(IIdentityTokenStorage storage, ShiftAuth shiftAuth)
     {
         this.storage = storage;
-        this.loginJs = loginJs;
-        loginJs.Changed += Notify;
+        this.shiftAuth = shiftAuth;
+        shiftAuth.UserChanged += Notify;
+        _ = StartAsync();
+    }
+
+    // Loads Login JS with the app, so the session renews by itself from the start. The read also picks up a session
+    // that another app under the cookie domain opened.
+    private async Task StartAsync()
+    {
+        try { await ReadAsync(); }
+        catch (Exception) { }
     }
 
     /// <summary>Reads the current access token synchronously for authentication state. Use GetTokenAsync for requests.</summary>
@@ -55,9 +64,9 @@ public sealed class IdentitySession
         // A password change or MFA step in progress: its temporary credential cannot be renewed.
         if (saved.Flow != AuthPurpose.None) return new(saved);
 
-        var read = await loginJs.GetTokenAsync(renew);
-        if (read == LoginJs.TokenRead.Unavailable) return new(null, Unavailable: true);
-        if (read == LoginJs.TokenRead.SignInRequired) return new(null);
+        var read = await shiftAuth.CallAsync<TokenRead>("getToken", new { renew });
+        if (read.Kind == "temporarilyUnavailable") return new(null, Unavailable: true);
+        if (read.Kind != "tokenAvailable") return new(null);
 
         var token = await storage.ReadAsync();
         return string.IsNullOrWhiteSpace(token?.Token) ? new(null) : new(token);
@@ -114,7 +123,7 @@ public sealed class IdentitySession
         await state.WaitAsync();
         try { generation++; known = false; }
         finally { state.Release(); }
-        await loginJs.SignOutAsync();
+        await shiftAuth.CallAsync("signOut");
         Notify();
     }
 
@@ -134,4 +143,6 @@ public sealed class IdentitySession
     private void Notify() => Changed?.Invoke();
 
     internal sealed record SessionRead(TokenDTO? Token, bool Unavailable = false);
+
+    private sealed record TokenRead(string Kind);
 }
