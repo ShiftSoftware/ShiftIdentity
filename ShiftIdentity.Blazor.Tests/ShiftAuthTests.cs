@@ -1,0 +1,248 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+using ShiftSoftware.ShiftIdentity.Blazor;
+using ShiftSoftware.ShiftIdentity.Blazor.Services;
+using ShiftSoftware.ShiftIdentity.Core.DTOs;
+using ShiftSoftware.ShiftIdentity.Core.Enums;
+using Xunit;
+
+namespace ShiftIdentity.Blazor.Tests;
+
+/// <summary>
+/// The Blazor client on Login JS's global client: it loads the script, sets the options once and calls shiftAuth's
+/// functions by name. Login JS keeps the session in the storage the app reads.
+/// </summary>
+public sealed class ShiftAuthTests
+{
+    [Fact]
+    public async Task The_script_loads_once_with_the_app_s_options_and_listens_for_user_changes()
+    {
+        var page = new Page();
+
+        await page.Session.GetTokenAsync();
+        await page.Session.GetTokenAsync();
+
+        Assert.Equal("./_content/ShiftSoftware.ShiftIdentity.Blazor/login-js/dist/global.js", Assert.Single(page.Js.Imports));
+        var options = Assert.IsType<Dictionary<string, object>>(Assert.Single(page.Js.Calls, call => call.Name == "shiftAuth.configure").Args[0]);
+        Assert.Equal("https://identity.invalid", options["identityUrl"]);
+        Assert.Equal("https://client.invalid", options["pageUrl"]);
+        Assert.Equal("synthetic-app", options["appId"]);
+        Assert.False(options.ContainsKey("cookieDomain"));
+        Assert.False(options.ContainsKey("refresh"));
+        Assert.Single(page.Js.Calls, call => call.Name == "shiftAuth.onUserChange");
+    }
+
+    [Fact]
+    public async Task A_cookie_domain_and_a_refresh_interval_reach_Login_JS()
+    {
+        var page = new Page(options =>
+        {
+            options.RefreshTokenStorage = RefreshTokenStorage.Cookie;
+            options.CookieDomain = ".example.invalid";
+        });
+        page.Auth.RefreshSeconds = 120;
+
+        await page.Session.GetTokenAsync();
+
+        var options = (Dictionary<string, object>)page.Js.Calls.Single(call => call.Name == "shiftAuth.configure").Args[0]!;
+        Assert.Equal(".example.invalid", options["cookieDomain"]);
+        Assert.Contains("120", JsonSerializer.Serialize(options["refresh"]));
+    }
+
+    [Fact]
+    public void Login_JS_starts_with_the_app_without_a_call_from_it()
+    {
+        var page = new Page();
+
+        _ = page.Session;
+
+        Assert.Single(page.Js.Imports);
+    }
+
+    [Fact]
+    public async Task A_read_asks_Login_JS_and_returns_the_saved_session()
+    {
+        var page = new Page();
+        await page.Storage.WriteAsync(TestSessions.Token("saved"));
+
+        var token = await page.Session.GetTokenAsync();
+
+        Assert.Equal("saved", token?.RefreshToken);
+        Assert.Contains(page.Js.Calls, call => call.Name == "shiftAuth.getToken");
+    }
+
+    [Fact]
+    public async Task A_session_that_needs_a_new_sign_in_reads_as_none_and_tells_the_app_once()
+    {
+        var page = new Page();
+        await page.Storage.WriteAsync(TestSessions.Token("saved"));
+        await page.Session.GetTokenAsync();
+        var changes = 0;
+        page.Session.Changed += () => changes++;
+        page.Js.TokenKind = "signInRequired";
+
+        Assert.Null(await page.Session.GetTokenAsync());
+        Assert.Null(await page.Session.GetTokenAsync());
+
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public async Task An_identity_host_that_cannot_be_reached_does_not_tell_the_app_that_the_user_signed_out()
+    {
+        var page = new Page();
+        await page.Storage.WriteAsync(TestSessions.Token("saved"));
+        await page.Session.GetTokenAsync();
+        var changes = 0;
+        page.Session.Changed += () => changes++;
+        page.Js.TokenKind = "temporarilyUnavailable";
+
+        Assert.Null(await page.Session.GetTokenAsync());
+
+        Assert.Equal(0, changes);
+        Assert.NotNull(page.Storage.Read());
+    }
+
+    [Fact]
+    public async Task A_password_change_or_MFA_step_in_progress_is_returned_without_asking_Login_JS()
+    {
+        var page = new Page();
+        var step = TestSessions.Token("step");
+        step.Flow = AuthPurpose.ChangePassword;
+        await page.Storage.WriteAsync(step);
+        await page.Auth.StartAsync();
+        page.Js.Calls.Clear();
+
+        var token = await page.Session.GetTokenAsync();
+
+        Assert.Equal("step", token?.RefreshToken);
+        Assert.DoesNotContain(page.Js.Calls, call => call.Name == "shiftAuth.getToken");
+    }
+
+    [Fact]
+    public async Task Logging_out_goes_through_Login_JS_and_tells_the_app()
+    {
+        var page = new Page();
+        var changes = 0;
+        page.Session.Changed += () => changes++;
+
+        await page.Session.LogOutAsync();
+
+        Assert.Contains(page.Js.Calls, call => call.Name == "shiftAuth.signOut");
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public async Task A_user_change_in_Login_JS_tells_the_app()
+    {
+        var page = new Page();
+        await page.Session.GetTokenAsync();
+        var changes = 0;
+        page.Session.Changed += () => changes++;
+
+        page.Auth.OnUserChanged(null);
+
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public async Task Signing_in_sends_the_user_to_Identity_s_page_through_Login_JS()
+    {
+        var page = new Page();
+
+        await page.Service.LoginAsync("orders");
+
+        var call = Assert.Single(page.Js.Calls, call => call.Name == "shiftAuth.signInWithPage");
+        Assert.Contains("\"/orders\"", JsonSerializer.Serialize(call.Args[0]));
+        Assert.Empty(page.Navigation.Visits);
+    }
+
+    [Fact]
+    public async Task An_app_that_needs_no_code_goes_to_Identity_s_page_directly()
+    {
+        var page = new Page(noNeedAuthCode: true);
+
+        await page.Service.LoginAsync("orders");
+
+        var (uri, forceLoad) = Assert.Single(page.Navigation.Visits);
+        Assert.StartsWith("https://client.invalid/Identity/Auth/AuthCode?", uri);
+        Assert.Contains("AppId=synthetic-app", uri);
+        Assert.Contains("NoNeedAuthCode=True", uri, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ReturnUrl=orders", uri);
+        Assert.True(forceLoad);
+        Assert.DoesNotContain(page.Js.Calls, call => call.Name == "shiftAuth.signInWithPage");
+    }
+
+    [Theory]
+    [InlineData("signedIn", "/orders", "/orders", true)]
+    [InlineData("refused", null, "/", false)]
+    public async Task The_return_from_Identity_s_page_ends_at_the_return_address_or_the_start_page(string kind, string? returnUrl, string expected, bool forceLoad)
+    {
+        var page = new Page();
+        page.Js.Redirect = new { kind, returnUrl };
+
+        await page.Service.GetTokenAsync();
+
+        Assert.Equal((expected, forceLoad), Assert.Single(page.Navigation.Visits));
+    }
+
+    private sealed class Page
+    {
+        public Page(Action<ShiftIdentityBlazorOptions>? configure = null, bool noNeedAuthCode = false)
+        {
+            var options = new ShiftIdentityBlazorOptions("synthetic-app", "https://identity.invalid/api/", "https://client.invalid/", noNeedAuthCode);
+            configure?.Invoke(options);
+            Auth = new ShiftAuth(Js, options);
+            session = new(() => new IdentitySession(Storage, Auth));
+            Service = new ShiftIdentityService(Navigation, Auth, options);
+        }
+
+        private readonly Lazy<IdentitySession> session;
+        public FakeBrowser Js { get; } = new();
+        public MemoryTokenStorage Storage { get; } = new();
+        public RecordingNavigation Navigation { get; } = new();
+        public ShiftAuth Auth { get; }
+        public IdentitySession Session => session.Value;
+        public ShiftIdentityService Service { get; }
+    }
+
+    private sealed class FakeBrowser : IJSRuntime, IJSObjectReference
+    {
+        public List<string> Imports { get; } = [];
+        public List<(string Name, object?[] Args)> Calls { get; } = [];
+        public string TokenKind { get; set; } = "tokenAvailable";
+        public object Redirect { get; set; } = new { kind = "refused" };
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        {
+            if (identifier == "import")
+            {
+                Imports.Add((string)args![0]!);
+                return ValueTask.FromResult((TValue)(object)this);
+            }
+            Calls.Add((identifier, args ?? []));
+            object? answer = identifier switch
+            {
+                "shiftAuth.getToken" => new { kind = TokenKind },
+                "shiftAuth.handleRedirect" => Redirect,
+                _ => null,
+            };
+            return ValueTask.FromResult(answer is null ? default! : JsonSerializer.Deserialize<TValue>(JsonSerializer.Serialize(answer), JsonSerializerOptions.Web)!);
+        }
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+            InvokeAsync<TValue>(identifier, args);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class RecordingNavigation : NavigationManager
+    {
+        public RecordingNavigation() => Initialize("https://client.invalid/", "https://client.invalid/Auth/Token");
+
+        public List<(string Uri, bool ForceLoad)> Visits { get; } = [];
+
+        protected override void NavigateToCore(string uri, NavigationOptions options) => Visits.Add((uri, options.ForceLoad));
+    }
+}

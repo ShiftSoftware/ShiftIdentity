@@ -30,7 +30,11 @@ public sealed class IdentitySession
     // that another app under the cookie domain opened.
     private async Task StartAsync()
     {
-        try { await ReadAsync(); }
+        try
+        {
+            await shiftAuth.StartAsync();
+            await ReadAsync();
+        }
         catch (Exception) { }
     }
 
