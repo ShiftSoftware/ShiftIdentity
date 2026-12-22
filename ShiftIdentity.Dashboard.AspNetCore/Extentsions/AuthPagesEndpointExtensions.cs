@@ -20,7 +20,7 @@ public static class AuthPagesEndpointExtensions
         foreach (var entry in files.GetDirectoryContents(folder))
         {
             if (entry.IsDirectory) Map(endpoints, files, folder + "/" + entry.Name);
-            else if (entry.Name == "index.html") endpoints.MapFallbackToFile(folder, folder + "/index.html");
+            else if (entry.Name == "index.html") endpoints.MapFallbackToFile(folder, folder + "/index.html").AllowAnonymous();
         }
     }
 }

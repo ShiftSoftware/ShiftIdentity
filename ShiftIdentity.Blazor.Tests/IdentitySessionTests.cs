@@ -126,6 +126,68 @@ public sealed class IdentitySessionTests
     }
 
     [Fact]
+    public async Task Logging_out_removes_the_session_when_Login_JS_cannot_run()
+    {
+        var page = new Page();
+        await page.Storage.WriteAsync(TestSessions.Token("saved"));
+        await page.Session.GetTokenAsync();
+        page.Js.FailingCalls.Add("shiftAuth.signOut");
+
+        await page.Session.LogOutAsync();
+
+        Assert.Null(page.Storage.Read());
+    }
+
+    [Fact]
+    public async Task A_load_that_failed_is_tried_again_at_the_next_use()
+    {
+        var page = new Page();
+        page.Js.FailingImports = 1;
+        await page.Storage.WriteAsync(TestSessions.Token("saved"));
+
+        var token = await page.Session.GetTokenAsync();
+
+        Assert.Equal("saved", token?.RefreshToken);
+        Assert.Equal(2, page.Js.Imports.Count);
+    }
+
+    [Fact]
+    public async Task A_session_that_Login_JS_renewed_tells_the_app()
+    {
+        var page = new Page();
+        await page.Storage.WriteAsync(TestSessions.Token("saved"));
+        await page.Session.GetTokenAsync();
+        var changes = 0;
+        page.Session.Changed += () => changes++;
+
+        await page.Session.GetTokenAsync();
+        await page.Storage.WriteAsync(TestSessions.Token("renewed"));
+        await page.Session.GetTokenAsync();
+        await page.Session.GetTokenAsync();
+
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public async Task Only_a_current_ordinary_session_is_given_to_the_authentication_state()
+    {
+        var page = new Page();
+        Assert.Null(page.Session.GetToken());
+
+        await page.Storage.WriteAsync(TestSessions.Token("expired", seconds: -5));
+        Assert.Null(page.Session.GetToken());
+
+        var step = TestSessions.Token("step");
+        step.Flow = AuthPurpose.ChangePassword;
+        await page.Storage.WriteAsync(step);
+        Assert.Null(page.Session.GetToken());
+
+        await page.Storage.WriteAsync(TestSessions.Token("saved"));
+        Assert.NotNull(page.Session.GetToken());
+        await Assert.ThrowsAsync<ArgumentException>(() => page.Session.StoreTokenAsync(step));
+    }
+
+    [Fact]
     public async Task Signing_in_sends_the_user_to_Identity_s_page_through_Login_JS()
     {
         var page = new Page();
@@ -191,15 +253,19 @@ public sealed class IdentitySessionTests
         public List<(string Name, object?[] Args)> Calls { get; } = [];
         public string TokenKind { get; set; } = "tokenAvailable";
         public object Redirect { get; set; } = new { kind = "refused" };
+        public int FailingImports { get; set; }
+        public HashSet<string> FailingCalls { get; } = [];
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
         {
             if (identifier == "import")
             {
                 Imports.Add((string)args![0]!);
+                if (FailingImports-- > 0) return ValueTask.FromException<TValue>(new JSException("load failed"));
                 return ValueTask.FromResult((TValue)(object)this);
             }
             Calls.Add((identifier, args ?? []));
+            if (FailingCalls.Contains(identifier)) return ValueTask.FromException<TValue>(new JSException("call failed"));
             object? answer = identifier switch
             {
                 "shiftAuth.getToken" => new { kind = TokenKind },
