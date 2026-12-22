@@ -161,13 +161,14 @@
 <div class="layout">
   <nav class="contents" aria-label="Contents">
     <p class="doc-title">Documentation</p>
-    <p class="ver">v0.4.2</p>
+    <p class="ver">v0.5.0</p>
     <div class="groups">
       <div>
         <h2>Guide</h2>
         <a href="#overview">Overview</a>
         <a href="#glance">API at a glance</a>
         <a href="#install">Install</a>
+        <a href="#global">One script, no setup</a>
       </div>
       <div>
         <h2>Workflows</h2>
@@ -280,6 +281,35 @@ import LoginJS from '@shift-software/login-js';</code></pre>
 });
 
 auth.onUserChange(user =&gt; render(user));</code></pre>
+    </section>
+
+    <section id="global" class="part">
+      <h2>One script, no setup</h2>
+      <p class="intro">A page that should not set Login JS up in code adds one script. It puts a single global, <code>shiftAuth</code>, on the page, with every function of the client. The client behind it is made by itself at the first call.</p>
+<pre><code>&lt;script type="module"
+        src="https://cdn.jsdelivr.net/npm/@shift-software/login-js@latest/dist/global.js"
+        data-identity-url="https://identity.example.com"
+        data-app-id="my-app"&gt;&lt;/script&gt;</code></pre>
+<pre><code>const user = shiftAuth.getUser();
+if (!user) await shiftAuth.signInWithPage({ returnUrl: location.pathname });
+
+const response = await shiftAuth.fetch('/api/orders');
+await shiftAuth.signOut();</code></pre>
+      <table>
+        <tr><th>Attribute</th><th>Sets</th><th>Default</th></tr>
+        <tr><td><code>data-identity-url</code></td><td>Where Identity's API is.</td><td>the page's own origin</td></tr>
+        <tr><td><code>data-page-url</code></td><td>Where Identity's login page is.</td><td>the identity URL</td></tr>
+        <tr><td><code>data-app-id</code></td><td>Your app's ID, for <a href="#signInWithPage">signInWithPage</a>.</td><td>none</td></tr>
+        <tr><td><code>data-cookie-domain</code></td><td>The domain whose apps share one session. See <a href="#flow-shared">Next to Blazor apps</a>.</td><td>none</td></tr>
+        <tr><td><code>data-language</code></td><td>The language of Identity's messages.</td><td>none</td></tr>
+        <tr><td><code>data-refresh-seconds</code></td><td>How often the session renews by itself, at least 10. <code>data-refresh="off"</code> stops it.</td><td>50</td></tr>
+      </table>
+      <p>Here the session renews by itself, before it runs out and every 50 seconds while the page is visible; see
+        <a href="#flow-renewal">Automatic renewal</a>. A page that only knows its options at run time sets
+        <code>window.shiftAuthOptions</code> before the script, or calls <code>shiftAuth.configure({ ... })</code> before
+        the first call. Both take the options of <a href="#create">create</a> and win over the attributes.</p>
+      <p>A Blazor app calls the same functions by name, for example
+        <code>JS.InvokeAsync&lt;TokenResult&gt;("shiftAuth.getToken")</code>.</p>
     </section>
 
     <section class="part" id="workflows">
