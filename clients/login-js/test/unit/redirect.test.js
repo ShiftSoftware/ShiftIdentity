@@ -57,6 +57,21 @@ test('a used or expired code is refused, and a down server keeps the verifier', 
   assert.equal(storage.getItem('loginjs.session.redirect'), null);
 });
 
+test('an Identity without the exchange address says in the console that it must be upgraded', async (t) => {
+  const written = t.mock.method(console, 'error', () => {});
+  const { auth } = client({ [EXCHANGE]: [{ status: 404, body: null }, { status: 405, body: null }, refused('InvalidGrant')] }, { navigate: () => {} });
+  for (let i = 0; i < 3; i++) {
+    await auth.signInWithPage({});
+    assert.deepEqual(await auth.handleRedirect('http://app.test/Auth/Token?AuthCode=abc'), { kind: 'refused', reason: 'invalidCode' });
+  }
+
+  const messages = written.mock.calls.map((call) => call.arguments[0]);
+  assert.equal(messages.length, 2);
+  for (const [i, status] of ['404', '405'].entries()) {
+    assert.ok(messages[i].includes(status) && messages[i].includes(IDENTITY + EXCHANGE) && messages[i].includes('Upgrade the Identity host'), messages[i]);
+  }
+});
+
 test('a step that the account now owes, or an answer of the old shape, gives no session', async () => {
   const storage = memoryStorage();
   const { auth } = client({ [EXCHANGE]: [challenge(1), { status: 200, body: { Entity: tokenDto(), Message: null } }] }, { storage, navigate: () => {} });

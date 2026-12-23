@@ -43,12 +43,31 @@ public class ShiftIdentityService
         navManager.NavigateTo(navManager.GetUriWithQueryParameters(page, query), true);
     }
 
-    internal async Task GetTokenAsync()
+    /// <summary>
+    /// Finishes the return from Identity's page. Returns the message to show when the code gave no session. The start
+    /// page would only send the user to Identity's page again, and so round and round.
+    /// </summary>
+    internal async Task<string?> GetTokenAsync()
     {
-        var result = await session.ShiftAuthAsync<Redirect>("handleRedirect");
-        var signedIn = result.Kind == "signedIn";
-        navManager.NavigateTo(signedIn ? result.ReturnUrl ?? "/" : "/", signedIn);
+        const string notCompleted = "Sign-in could not be completed. Try again.";
+        Redirect result;
+        try { result = await session.ShiftAuthAsync<Redirect>("handleRedirect"); }
+        catch (JSException) { return notCompleted; } // Login JS did not load, or the browser refused to save the session.
+        if (result.Kind == "signedIn")
+        {
+            navManager.NavigateTo(result.ReturnUrl ?? "/", true);
+            return null;
+        }
+        // No code was sent to Identity. The address was opened by hand or again, or another tab's sign-in ended this one.
+        if (result.Reason is "noCode" or "noPendingSignIn")
+        {
+            navManager.NavigateTo("/");
+            return null;
+        }
+        return result.Kind == "temporarilyUnavailable"
+            ? "We couldn't reach the sign-in service. Try again."
+            : notCompleted;
     }
 
-    private sealed record Redirect(string Kind, string? ReturnUrl);
+    private sealed record Redirect(string Kind, string? ReturnUrl, string? Reason);
 }

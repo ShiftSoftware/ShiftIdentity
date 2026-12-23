@@ -13,6 +13,7 @@ public sealed class IdentitySession
     private readonly SemaphoreSlim state = new(1, 1);
     private Task? loginJs;
     private long generation;
+    private bool waitingForRenewal;
     internal event Action? Changed;
 
     internal IdentitySession(IIdentityTokenStorage storage, IJSRuntime js, ShiftIdentityBlazorOptions options)
@@ -75,7 +76,11 @@ public sealed class IdentitySession
         if (saved.Flow != AuthPurpose.None) return new(saved);
 
         var read = await ShiftAuthAsync<TokenRead>("getToken", new { renew });
-        if (read.Kind == "temporarilyUnavailable") return new(null, Unavailable: true);
+        if (read.Kind == "temporarilyUnavailable")
+        {
+            _ = TellWhenRenewedAsync(saved.Token);
+            return new(null, Unavailable: true);
+        }
 
         var token = await storage.ReadAsync();
         if (read.Kind != "tokenAvailable")
@@ -84,6 +89,27 @@ public sealed class IdentitySession
             return new(null);
         }
         return string.IsNullOrWhiteSpace(token?.Token) ? new(null) : new(token);
+    }
+
+    // Login JS renews the session by itself when Identity is back, and reports only a change of the user, not a renewal
+    // for the same one. This looks at the saved session until then, and sends no request.
+    private async Task TellWhenRenewedAsync(string? expired)
+    {
+        if (waitingForRenewal) return;
+        waitingForRenewal = true;
+        try
+        {
+            TokenDTO? current;
+            do
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1));
+                current = await storage.ReadAsync();
+            }
+            while (current is not null && current.Token == expired);
+            if (current is not null) Notify();
+        }
+        catch (Exception) { } // The page is gone.
+        finally { waitingForRenewal = false; }
     }
 
     public async Task StoreTokenAsync(TokenDTO token)

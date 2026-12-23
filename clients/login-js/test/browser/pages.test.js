@@ -68,6 +68,29 @@ test('a result shows one icon, and the other screens take no place on the page',
   }
 });
 
+test('a device link that fails shows the entry form with its code, and the code can be sent again', async () => {
+  for (const id of ['device-link-unknown', 'device-link-offline']) {
+    await choose(id);
+    await shown('deviceEntry');
+    assert.equal(await page.inputValue('form[data-form=device] input[name=code]'), 'BCDF-GHJK', id);
+    await page.click('form[data-form=device] button[type=submit]');
+    await shown('deviceCheck');
+  }
+});
+
+test('the document of Identity\'s own page has the chosen language and direction', async () => {
+  await choose('sign-in');
+  await page.click('#close');
+  const root = () => page.evaluate(() => [document.documentElement.lang, document.documentElement.dir]);
+  assert.deepEqual(await root(), ['en-US', 'ltr']);
+  for (const [culture, direction] of [['ru-RU', 'ltr'], ['ar-IQ', 'rtl'], ['ku-IQ', 'rtl'], ['en-US', 'ltr']]) {
+    await page.click('[data-part=languageButton]');
+    await page.click(`[data-culture=${culture}]`);
+    await page.waitForFunction((lang) => document.querySelector('.login-js-auth').lang === lang, culture);
+    assert.deepEqual(await root(), [culture, direction]);
+  }
+});
+
 test('a field is focused only when its screen is at rest', async () => {
   await choose('sign-in');
   await page.click('[data-go=access]');
@@ -183,15 +206,19 @@ test('in an app the tab icon changes while the pages show, and the app gets its 
     const icons = () => [...document.querySelectorAll('link[rel~="icon"]')].map((link) => link.getAttribute('href'));
     document.head.insertAdjacentHTML('beforeend', '<link rel="shortcut icon" href="data:,app">');
     const title = document.title;
+    const language = () => [document.documentElement.lang, document.documentElement.dir].join();
+    const appLanguage = language();
     const { mountAuthPages } = await import('/dist/auth-pages/index.js');
     const root = document.createElement('div');
     document.body.append(root);
-    const unmount = await mountAuthPages({ root, client: window.auth, config: { title: 'Only a title', icon: 'data:,brand' } });
+    const unmount = await mountAuthPages({ root, client: window.auth, config: { title: 'Only a title', icon: 'data:,brand', languages: ['ar-IQ'] } });
     const during = icons();
     const brand = root.querySelector('[data-part=brandName]').textContent;
     const sameTitle = document.title === title;
+    const sameLanguage = language() === appLanguage;
+    const direction = root.querySelector('.login-js-auth').dir;
     unmount();
-    return { during, after: icons(), brand, sameTitle };
+    return { during, after: icons(), brand, sameTitle, sameLanguage, direction };
   });
-  assert.deepEqual(seen, { during: ['data:,brand'], after: ['/assets/mark.svg', 'data:,app'], brand: 'Only a title', sameTitle: true });
+  assert.deepEqual(seen, { during: ['data:,brand'], after: ['/assets/mark.svg', 'data:,app'], brand: 'Only a title', sameTitle: true, sameLanguage: true, direction: 'rtl' });
 });

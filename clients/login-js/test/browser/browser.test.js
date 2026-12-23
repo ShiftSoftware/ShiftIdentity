@@ -105,10 +105,11 @@ test('sign-in through Identity\'s page comes back signed in', async () => {
   const page = await context.newPage();
   await page.goto(PLAYGROUND);
   await page.click('#page');
-  await page.waitForURL(/\/Identity\/login/, { timeout: 30000 });
-  await page.locator('input[type=text]').first().fill(USERNAME);
-  await page.locator('input[type=password]').first().fill(PASSWORD);
-  await page.locator('button[type=submit]').first().click();
+  await page.waitForURL(/\/Identity\/Auth\/AuthCode\?AppId=/, { timeout: 30000 });
+  await page.waitForSelector('[data-screen=signIn].current', { timeout: 30000 });
+  await page.fill('[data-screen=signIn] input[name=username]', USERNAME);
+  await page.fill('[data-screen=signIn] input[name=password]', PASSWORD);
+  await page.click('[data-screen=signIn] button[type=submit]');
 
   const allow = page.getByRole('button', { name: /allow/i });
   const back = page.waitForURL(/localhost:5300\/signed-in/, { timeout: 30000 });
@@ -149,10 +150,11 @@ test('auth pages mounted in an app catch the return from Identity\'s page', asyn
   const page = await context.newPage();
   await page.goto(PLAYGROUND);
   await page.click('#page');
-  await page.waitForURL(/\/Identity\/login/, { timeout: 30000 });
-  await page.locator('input[type=text]').first().fill(USERNAME);
-  await page.locator('input[type=password]').first().fill(PASSWORD);
-  await page.locator('button[type=submit]').first().click();
+  await page.waitForURL(/\/Identity\/Auth\/AuthCode\?AppId=/, { timeout: 30000 });
+  await page.waitForSelector('[data-screen=signIn].current', { timeout: 30000 });
+  await page.fill('[data-screen=signIn] input[name=username]', USERNAME);
+  await page.fill('[data-screen=signIn] input[name=password]', PASSWORD);
+  await page.click('[data-screen=signIn] button[type=submit]');
 
   const allow = page.getByRole('button', { name: /allow/i });
   const back = page.waitForURL(/localhost:5300\/auth-pages/, { timeout: 30000 });

@@ -882,6 +882,8 @@ async function submitEmailVerification(event: Event) {
 async function startDevice() {
   const code = (state.query.get('code') ?? '').toUpperCase().replace(/[^A-Z]/g, '');
   if (!DEVICE_LETTERS.test(code)) return show('deviceEntry');
+  const form = formOf('device');
+  if (form) form.code.value = code.slice(0, 4) + '-' + code.slice(4);
   showWorking('Checking the code…');
   deviceAnswer(await state.client.readDevice(code), 'deviceEntry');
 }
@@ -895,6 +897,10 @@ async function submitDeviceCode(form: HTMLFormElement) {
 
 function deviceAnswer(result: any, screen: string) {
   const unusable = (text: string) => showResult({ tone: 'danger', icon: 'device', title: "This code can't be used", text, action: 'Enter another code', onAction: resetDevice });
+  const say = (title: string) => {
+    if (state.view !== screen) show(screen);
+    notice(screen, { title });
+  };
   if (result.kind === 'device') {
     state.device = result;
     refreshText();
@@ -914,8 +920,8 @@ function deviceAnswer(result: any, screen: string) {
       expired: 'This code has expired. Start again on the device.'
     } as Record<string, string>)[result.state] ?? 'This code was refused. Start again on the device.');
   }
-  if (result.kind === 'stepRequired') return notice(screen, { title: 'This account has a step to finish first. Sign in with it normally once, then try again.' });
-  if (result.kind === 'temporarilyUnavailable') return notice(screen, { title: "We couldn't reach the sign-in service. Try again." });
+  if (result.kind === 'stepRequired') return say('This account has a step to finish first. Sign in with it normally once, then try again.');
+  if (result.kind === 'temporarilyUnavailable') return say("We couldn't reach the sign-in service. Try again.");
   const messages: Record<string, string> = {
     invalidProof: 'Username or password is incorrect.',
     accountUnavailable: 'Username or password is incorrect.',
@@ -928,10 +934,10 @@ function deviceAnswer(result: any, screen: string) {
     accessDenied: 'This code was refused. Start again on the device.'
   };
   if (screen !== 'deviceAccount' && (result.reason === 'invalidGrant' || result.reason === 'invalidRequest')) {
-    return notice(screen, { title: "We couldn't find that code. Check the code on the device and try again." });
+    return say("We couldn't find that code. Check the code on the device and try again.");
   }
   if (['expired', 'expiredToken', 'accessDenied'].includes(result.reason)) return unusable(messages[result.reason]);
-  notice(screen, { title: messages[result.reason] ?? NOT_COMPLETED });
+  say(messages[result.reason] ?? NOT_COMPLETED);
 }
 
 function resetDevice() {

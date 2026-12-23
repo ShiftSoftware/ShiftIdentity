@@ -1,10 +1,14 @@
 using System.Text.Json;
+using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using ShiftSoftware.ShiftIdentity.Blazor;
+using ShiftSoftware.ShiftIdentity.Blazor.Components;
 using ShiftSoftware.ShiftIdentity.Blazor.Services;
 using ShiftSoftware.ShiftIdentity.Core.DTOs;
 using ShiftSoftware.ShiftIdentity.Core.Enums;
+using ShiftSoftware.ShiftIdentity.Core.Localization;
 using Xunit;
 
 namespace ShiftIdentity.Blazor.Tests;
@@ -130,6 +134,50 @@ public sealed class IdentitySessionTests
     }
 
     [Fact]
+    public async Task A_session_that_Login_JS_renews_later_tells_the_app_once_and_sends_nothing()
+    {
+        var page = new Page();
+        await page.Storage.WriteAsync(TestSessions.Token("expired", seconds: -60));
+        page.Js.TokenKind = "temporarilyUnavailable";
+        var changes = 0;
+        page.Session.Changed += () => changes++;
+        Assert.Null(await page.Session.GetTokenAsync());
+        Assert.Null(await page.Session.GetTokenAsync());
+        await Task.Delay(1500);
+        Assert.Equal(0, changes);
+        var calls = page.Js.Calls.Count;
+
+        page.Js.TokenKind = "tokenAvailable";
+        var told = new TaskCompletionSource();
+        page.Session.Changed += () => told.TrySetResult();
+        await page.Storage.WriteAsync(TestSessions.Token("renewed"));
+        await told.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.Delay(1500);
+
+        Assert.Equal(1, changes);
+        Assert.Equal(calls, page.Js.Calls.Count);
+        Assert.Equal("renewed", (await page.Session.GetTokenAsync())?.RefreshToken);
+    }
+
+    [Fact]
+    public async Task A_sign_out_ends_the_wait_for_a_renewal()
+    {
+        var page = new Page();
+        await page.Storage.WriteAsync(TestSessions.Token("expired", seconds: -60));
+        page.Js.TokenKind = "temporarilyUnavailable";
+        await page.Session.GetTokenAsync();
+        var changes = 0;
+        page.Session.Changed += () => changes++;
+
+        await page.Storage.RemoveAsync();
+        await Task.Delay(1500);
+        await page.Storage.WriteAsync(TestSessions.Token("next user"));
+        await Task.Delay(1500);
+
+        Assert.Equal(0, changes);
+    }
+
+    [Fact]
     public async Task A_password_change_or_MFA_step_in_progress_is_returned_without_asking_Login_JS()
     {
         var page = new Page();
@@ -237,15 +285,43 @@ public sealed class IdentitySessionTests
 
     [Theory]
     [InlineData("signedIn", "/orders", "/orders", true)]
-    [InlineData("refused", null, "/", false)]
-    public async Task The_return_from_Identity_s_page_ends_at_the_return_address_or_the_start_page(string kind, string? returnUrl, string expected, bool forceLoad)
+    [InlineData("refused", null, "/", false, "noCode")]
+    [InlineData("refused", null, "/", false, "noPendingSignIn")]
+    public async Task The_return_from_Identity_s_page_ends_at_the_return_address_or_the_start_page(string kind, string? returnUrl, string expected, bool forceLoad, string? reason = null)
     {
         var page = new Page();
-        page.Js.Redirect = new { kind, returnUrl };
+        page.Js.Redirect = new { kind, returnUrl, reason };
 
-        await page.Service.GetTokenAsync();
+        Assert.Null(await page.Service.GetTokenAsync());
 
         Assert.Equal((expected, forceLoad), Assert.Single(page.Navigation.Visits));
+    }
+
+    [Theory]
+    [InlineData("refused", "invalidCode", "Sign-in could not be completed. Try again.")]
+    [InlineData("temporarilyUnavailable", null, "We couldn't reach the sign-in service. Try again.")]
+    [InlineData("exception", null, "Sign-in could not be completed. Try again.")]
+    public async Task A_code_that_gave_no_session_shows_a_message_and_goes_to_Identity_s_page_only_when_asked(string kind, string? reason, string message)
+    {
+        var page = new Page();
+        page.Js.Redirect = new { kind, reason };
+        if (kind == "exception") page.Js.FailingCalls.Add("shiftAuth.handleRedirect");
+        await using var context = new BunitContext();
+        context.Services.AddSingleton(page.Service);
+        context.Services.AddLocalization();
+        context.Services.AddTransient(services => new ShiftIdentityLocalizer(services, typeof(ShiftSoftwareLocalization.Identity.Resource)));
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("http://localhost/Auth/Token?AuthCode=abc&ReturnUrl=orders");
+
+        var shown = context.Render<Token>();
+
+        Assert.Equal(message, shown.Find("[role=alert] p").TextContent);
+        Assert.Empty(page.Navigation.Visits);
+        Assert.DoesNotContain(page.Js.Calls, call => call.Name == "shiftAuth.signInWithPage");
+
+        await shown.Find("button").ClickAsync(new());
+
+        var signIn = Assert.Single(page.Js.Calls, call => call.Name == "shiftAuth.signInWithPage");
+        Assert.Contains("\"/orders\"", JsonSerializer.Serialize(signIn.Args[0]));
     }
 
     private sealed class Page

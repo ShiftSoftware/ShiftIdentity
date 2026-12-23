@@ -37,6 +37,11 @@ export async function handleRedirect(context: Context, url?: string): Promise<Re
   const response = await postJson(context, v2(IdentityV2Routes.appCodeToken), body);
   if (isUnavailable(response.status)) return unavailable(response);
   await context.storage.removeItem(context.redirectKey);
+  // A host that answers unknown addresses with a page answers a POST there with 405.
+  if (response.status === 404 || response.status === 405) {
+    console.error('LoginJS: Identity answered ' + response.status + ' at ' + context.identityUrl + v2(IdentityV2Routes.appCodeToken) +
+      '. Upgrade the Identity host to ShiftIdentity 2026.12.8.1 or later, with its authority on, before this app.');
+  }
   // Any other answer leaves the app without a session. That includes a step that the account now owes (kind
   // "challenge"): signing in through the page again asks for the step.
   const answer = response.body as AuthOutcome | null;
