@@ -776,6 +776,7 @@ function appRequest() {
 }
 
 async function startAuthCode() {
+  endSessionOnRequest();
   const request = appRequest();
   if (!request.appId || !request.codeChallenge) {
     return showResult({ tone: 'danger', title: "We couldn't sign you in.", text: NOT_COMPLETED, action: 'Go to login', onAction: () => location.assign(pagePath('Identity/login')) });
@@ -787,6 +788,19 @@ async function startAuthCode() {
   return issueAppCode();
 }
 
+// The user signed out of the app that opened this page. Taken out of the address first: a reload, or the return from
+// Microsoft or Google, must not sign out the next user.
+function endSessionOnRequest() {
+  if ((queryValue('SignOut', 'signOut') ?? '').toLowerCase() !== 'true') return;
+  const address = new URL(location.href);
+  for (const name of ['SignOut', 'signOut']) {
+    address.searchParams.delete(name);
+    state.query.delete(name);
+  }
+  history.replaceState(history.state, '', address);
+  void state.client.signOut();
+}
+
 async function sessionExpired() {
   await showSignIn();
   notice('signIn', { text: SESSION_EXPIRED, tone: 'info', slot: 'info' });
@@ -794,6 +808,7 @@ async function sessionExpired() {
 
 async function issueAppCode() {
   showWorking('Signing in…');
+  state.appCodeUser = state.client.getUser()?.id;
   const result = await state.client.createAppCode(appRequest());
   if (result.kind === 'appCode') {
     state.appCode = result;
@@ -814,6 +829,9 @@ async function issueAppCode() {
 
 async function allowApp(event: Event) {
   await working(event.currentTarget as HTMLElement, async () => {
+    // The code belongs to the user who was signed in when the page opened. Another tab may have signed out since.
+    const token = await state.client.getToken();
+    if (token.kind === 'signInRequired' || state.client.getUser()?.id !== state.appCodeUser) return startAuthCode();
     location.assign(state.appCode!.callbackUrl);
     await cameBack();
   });

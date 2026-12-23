@@ -713,6 +713,9 @@ if (t.kind === 'tokenAvailable') {
           waits for the server three seconds at most, and no answer is an error.</p>
         <p>The server ends the session only when it replaces refresh tokens (<code>RotateRefreshTokens</code>). Without it
           there is no session to end, and the refresh token works until it expires.</p>
+        <p>Identity's page keeps a session of its own. The next <a href="#signInWithPage">signInWithPage</a> after a sign-out
+          makes the page end it and ask for the password. If your start page needs no sign-in, call it right after
+          <code>signOut</code>. Apps with a session of their own stay signed in.</p>
       </article>
 
       <article class="fn" id="dispose">

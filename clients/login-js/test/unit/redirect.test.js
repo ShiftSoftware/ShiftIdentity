@@ -25,6 +25,105 @@ test('signInWithPage refuses a return address on another site', async () => {
   }
 });
 
+test('after a sign-out, signInWithPage asks the page to end its session, until a sign-in through it is done', async () => {
+  const opened = [];
+  const storage = memoryStorage();
+  const { auth } = client({ [EXCHANGE]: [session()] }, { storage, navigate: (url) => { opened.push(new URL(url)); } });
+  await auth.signInWithPage();
+  await auth.signOut();
+  await auth.signInWithPage();
+  await auth.signInWithPage(); // The first page did not load.
+  assert.equal((await auth.handleRedirect('http://app.test/Auth/Token?AuthCode=abc')).kind, 'signedIn');
+  await auth.signInWithPage();
+  assert.deepEqual(opened.map((url) => url.searchParams.get('SignOut')), [null, 'true', 'true', null]);
+});
+
+test('a sign-in with the app\'s own form does not make the page forget the sign-out', async () => {
+  const opened = [];
+  const LOGIN = '/api/identity/v2/login';
+  const { auth, storage } = client({ [LOGIN]: [session()] }, { navigate: (url) => { opened.push(new URL(url)); } });
+  await auth.signOut();
+  await auth.signIn({ username: 'jane', password: 'pw' });
+  await auth.signInWithPage(); // With the form's session.
+  storage.removeItem('token'); // It ran out.
+  await auth.signInWithPage();
+  assert.deepEqual(opened.map((url) => url.searchParams.get('SignOut')), ['true', 'true']);
+});
+
+test('a page opened before the sign-out cannot bring the user back', async () => {
+  const { auth } = client({ [EXCHANGE]: [session()] }, { navigate: () => {} });
+  await auth.signInWithPage();
+  await auth.signOut();
+  assert.deepEqual(await auth.handleRedirect('http://app.test/Auth/Token?AuthCode=abc'), { kind: 'refused', reason: 'noPendingSignIn' });
+});
+
+test('apps that share the refresh cookie share the sign-out, and a session in one of them comes first', async (t) => {
+  const cookies = new Map();
+  globalThis.document = {
+    get cookie() { return [...cookies].map(([name, value]) => name + '=' + value).join('; '); },
+    set cookie(text) {
+      const [pair, ...rest] = text.split(';');
+      const [name, value] = pair.split('=');
+      assert.ok(rest.includes('domain=example.test'));
+      if (rest.includes('max-age=0')) cookies.delete(name); else cookies.set(name, value);
+    }
+  };
+  t.after(() => { delete globalThis.document; });
+  const opened = [];
+  const app = (appId) => client({ [EXCHANGE]: [session()] }, { appId, cookieDomain: 'example.test', visibility: { isVisible: () => true, onChange: () => () => {} }, refresh: { beforeExpiry: false }, navigate: (url) => { opened.push(new URL(url).searchParams.get('SignOut')); } }).auth;
+  const [hub, services] = [app('hub'), app('services')];
+
+  await hub.signOut();
+  await services.signInWithPage();
+  assert.equal((await services.handleRedirect('http://app.test/Auth/Token?AuthCode=abc')).kind, 'signedIn');
+  assert.deepEqual([...cookies.keys()], ['refresh-token']);
+  await hub.signOut();
+  cookies.set('refresh-token', 'of-an-app-from-before-this');
+  await services.signInWithPage();
+  cookies.delete('refresh-token');
+  await services.signInWithPage();
+  assert.deepEqual(opened, ['true', null, 'true']);
+
+  // Services has the page open when the user signs out of the hub.
+  assert.equal((await services.handleRedirect('http://app.test/Auth/Token?AuthCode=abc')).kind, 'signedIn');
+  cookies.clear();
+  await services.signInWithPage();
+  await hub.signOut();
+  assert.deepEqual(await services.handleRedirect('http://app.test/Auth/Token?AuthCode=abc'), { kind: 'refused', reason: 'noPendingSignIn' });
+  await services.signInWithPage();
+  assert.equal(opened.at(-1), 'true');
+});
+
+test('a client without an app leaves no marker', async () => {
+  const { auth, storage } = client({}, { appId: undefined });
+  await auth.signOut();
+  assert.equal(storage.items.size, 0);
+});
+
+test('an app that opens the page as soon as the user is gone still asks for it', async () => {
+  let opened;
+  const { auth } = client({ [EXCHANGE]: [session()] }, { navigate: (url) => { opened ??= new URL(url); } });
+  await auth.signInWithPage();
+  await auth.handleRedirect('http://app.test/Auth/Token?AuthCode=abc');
+  opened = undefined;
+  let page;
+  auth.onUserChange((user) => { if (!user) page = auth.signInWithPage(); });
+  await auth.signOut();
+  await page;
+  assert.equal(opened.searchParams.get('SignOut'), 'true');
+});
+
+test('a sign-out that cannot be written down still signs out', async () => {
+  const storage = memoryStorage();
+  const { auth } = client({ [EXCHANGE]: [session()] }, { storage, navigate: () => {} });
+  await auth.signInWithPage();
+  await auth.handleRedirect('http://app.test/Auth/Token?AuthCode=abc');
+  storage.setItem = () => { throw new Error('full'); };
+  await auth.signOut();
+  assert.equal(auth.getUser(), null);
+  assert.equal(storage.getItem('token'), null);
+});
+
 test('handleRedirect exchanges the code once and returns the return address', async () => {
   const storage = memoryStorage();
   const { auth, identity } = client({ [EXCHANGE]: [session()] }, { storage, navigate: () => {} });

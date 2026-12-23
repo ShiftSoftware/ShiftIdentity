@@ -58,6 +58,7 @@ const initial = () => ({
   link: null as { handle: string; purpose: string; maskedTarget?: string } | null,
   device: null as { userCode: string; clientName: string } | null,
   appCode: null as { appName: string; callbackUrl: string } | null,
+  appCodeUser: undefined as string | undefined,
   result: null as ResultScreen | null,
   username: ''
 });

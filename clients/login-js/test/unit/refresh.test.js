@@ -94,7 +94,7 @@ test('signing out during a refresh drops its answer', async () => {
   release(session());
 
   assert.deepEqual(await pending, { kind: 'signInRequired', reason: 'signedOut' });
-  assert.equal(storage.items.size, 0);
+  assert.deepEqual([...storage.items.keys()], ['loginjs.session.signedOut']);
 });
 
 test('renew refreshes a token that is still fresh', async () => {

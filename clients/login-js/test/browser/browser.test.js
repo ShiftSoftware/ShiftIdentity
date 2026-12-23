@@ -167,3 +167,80 @@ test('auth pages mounted in an app catch the return from Identity\'s page', asyn
   assert.ok(stored.accessToken);
   await context.close();
 });
+
+// An app that signs in through Identity's page, at the DevHost's test-client address.
+async function appContext() {
+  const context = await browser.newContext();
+  await context.route('https://client.invalid/**', (route) =>
+    route.fulfill({ status: 302, headers: { location: 'http://localhost:5300/Auth/Token' + new URL(route.request().url()).search + '&identity=' + IDENTITY } }));
+  return context;
+}
+
+async function openIdentity(page) {
+  await page.goto(PLAYGROUND);
+  await page.click('#page');
+  await page.waitForURL(/\/Identity\/Auth\/AuthCode\?AppId=/, { timeout: 30000 });
+  await page.waitForSelector('[data-screen=signIn].current, [data-screen=consent].current', { timeout: 30000 });
+  return page.locator('[data-screen].current').getAttribute('data-screen');
+}
+
+async function fillSignIn(page) {
+  await page.fill('[data-screen=signIn] input[name=username]', USERNAME);
+  await page.fill('[data-screen=signIn] input[name=password]', PASSWORD);
+  await page.click('[data-screen=signIn] button[type=submit]');
+  await page.waitForSelector('[data-screen=consent].current', { timeout: 30000 });
+}
+
+async function allow(page) {
+  await page.click('[data-action=allow]');
+  await page.waitForURL(/localhost:5300\/signed-in/, { timeout: 30000 });
+  await page.waitForFunction(() => document.getElementById('user').textContent !== 'null');
+}
+
+test('after the app signs out, Identity asks for the password again', async () => {
+  const context = await appContext();
+  const page = await context.newPage();
+  assert.equal(await openIdentity(page), 'signIn');
+  await fillSignIn(page);
+  await allow(page);
+  assert.equal(await openIdentity(page), 'consent', 'without a sign-out Identity still knows the user');
+  await allow(page);
+
+  await page.goto(PLAYGROUND);
+  await page.click('#sign-out');
+  await page.waitForFunction(() => document.getElementById('user').textContent === 'null');
+  assert.equal(await openIdentity(page), 'signIn');
+  assert.doesNotMatch(page.url(), /SignOut/i);
+  assert.equal(await page.evaluate(() => localStorage.getItem('token')), null);
+
+  await page.goBack();
+  await page.goForward();
+  await page.waitForSelector('[data-screen=signIn].current', { timeout: 30000 });
+
+  await fillSignIn(page);
+  await page.reload();
+  await page.waitForSelector('[data-screen=consent].current', { timeout: 30000 });
+  await allow(page);
+  assert.equal(await openIdentity(page), 'consent', 'the next sign-in does not sign out again');
+  await context.close();
+});
+
+test('an Allow page left open in another tab does not bring back the user who signed out', async () => {
+  const context = await appContext();
+  const page = await context.newPage();
+  await openIdentity(page);
+  await fillSignIn(page);
+  await allow(page);
+
+  const other = await context.newPage();
+  assert.equal(await openIdentity(other), 'consent');
+  await page.goto(PLAYGROUND);
+  await page.click('#sign-out');
+  await page.waitForFunction(() => document.getElementById('user').textContent === 'null');
+  assert.equal(await openIdentity(page), 'signIn');
+
+  await other.click('[data-action=allow]');
+  await other.waitForSelector('[data-screen=signIn].current', { timeout: 30000 });
+  assert.match(other.url(), /\/Identity\/Auth\/AuthCode/);
+  await context.close();
+});

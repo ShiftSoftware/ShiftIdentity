@@ -72,6 +72,12 @@ A session ends only when Identity refuses it at both `v2/refresh` and the older 
 
 `signOut` clears the session here and then ends it on the server, best effort, with a three second limit.
 
+Identity's page keeps a session of its own. After `signOut`, `signInWithPage` adds `SignOut=true` to the page's address until
+a sign-in through the page is done. The page then ends its own session and shows the sign-in form, so the next person cannot
+continue as the previous user. Until an app opens the page, Identity's session goes on: an app with a start page that needs
+no sign-in calls `signInWithPage` right after `signOut`. A page from before this ignores the value and shows Allow. Apps with
+a session of their own stay signed in; apps that share the refresh cookie share the sign-out.
+
 ## Without a browser
 
 The core uses no DOM, `location` or `localStorage` when you pass `storage` (its functions may return promises),
@@ -200,6 +206,7 @@ One file per job:
 | `src/app-code.ts` | `createAppCode`: the code Identity's sign-in page hands back to an app. |
 | `src/fetch.ts` | `auth.fetch`: a request with a fresh access token, renewed and sent again once when the API answers `401`. |
 | `src/token-dto-store.ts` | `tokenDtoStore`: keeps the session where ShiftIdentity's Blazor apps read it. |
+| `src/signed-out.ts` | The marker that a sign-out leaves for the next `signInWithPage`. |
 | `src/redirect.ts` | `signInWithPage` and `handleRedirect` (Identity's AuthCode page and the code exchange). |
 | `src/refresh.ts` | `getToken`: one refresh at a time, also between tabs, the second try for a lost answer, back-off, sign-out on refusal. |
 | `src/auto-refresh.ts` | The timers: before expiry and on an interval, only while visible. |

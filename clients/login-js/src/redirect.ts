@@ -5,9 +5,12 @@ import { isUnavailable, postJson, unavailable, v2 } from './http.ts';
 import { pageAddress } from './lib/browser.ts';
 import { sha512HexChallenge } from './lib/pkce.ts';
 import { refused, sessionFromToken } from './protocol.ts';
+import { clearSignedOut, signedOutHere } from './signed-out.ts';
 import type { RedirectResult } from './types.ts';
 
 const AUTH_CODE_PAGE = '/Identity/Auth/AuthCode';
+// After the saved verifier when the page was asked to end its session.
+const ASKED = ' SignOut';
 
 export async function signInWithPage(context: Context, options?: { returnUrl?: string }): Promise<void> {
   const returnUrl = options?.returnUrl ?? '/';
@@ -16,12 +19,14 @@ export async function signInWithPage(context: Context, options?: { returnUrl?: s
   }
   const appId = requireAppId(context);
   const verifier = context.crypto.randomUUID();
-  await context.storage.setItem(context.redirectKey, verifier);
+  const signedOut = await signedOutHere(context);
+  await context.storage.setItem(context.redirectKey, signedOut ? verifier + ASKED : verifier);
   const query = new URLSearchParams({
     AppId: appId,
     CodeChallenge: await sha512HexChallenge(context.crypto, verifier),
     ReturnUrl: returnUrl.slice(1)
   });
+  if (signedOut) query.set('SignOut', 'true');
   await context.navigate(context.pageUrl + AUTH_CODE_PAGE + '?' + query);
 }
 
@@ -29,9 +34,16 @@ export async function handleRedirect(context: Context, url?: string): Promise<Re
   const appId = requireAppId(context);
   const address = new URL(url ?? pageAddress());
   const code = address.searchParams.get('AuthCode');
-  const verifier = await context.storage.getItem(context.redirectKey);
+  const pending = await context.storage.getItem(context.redirectKey);
+  const asked = !!pending?.endsWith(ASKED);
+  const verifier = asked ? pending!.slice(0, -ASKED.length) : pending;
   if (!code) return { kind: 'refused', reason: 'noCode' };
   if (!verifier) return { kind: 'refused', reason: 'noPendingSignIn' };
+  // Another app that shares the sign-out has signed out since the page opened, so the code can be the previous user's.
+  if (!asked && await signedOutHere(context)) {
+    await context.storage.removeItem(context.redirectKey);
+    return { kind: 'refused', reason: 'noPendingSignIn' };
+  }
 
   const body: ExchangeAppCodeRequest = { appId, code, codeVerifier: verifier };
   const response = await postJson(context, v2(IdentityV2Routes.appCodeToken), body);
@@ -49,6 +61,7 @@ export async function handleRedirect(context: Context, url?: string): Promise<Re
   if (!session) return refused('invalidCode', response.body);
 
   context.startSession(session);
+  await clearSignedOut(context);
   const returnUrl = '/' + (address.searchParams.get('ReturnUrl') ?? '').replace(/^[\s/\\]+/, '');
   return { kind: 'signedIn', user: context.user.get()!, returnUrl };
 }
