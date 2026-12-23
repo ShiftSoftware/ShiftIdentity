@@ -60,7 +60,7 @@ public sealed class LocalizationTests
         var kurdish = await RefreshAsync(host, "ku-IQ");
         var russian = await RefreshAsync(host, "ru");
 
-        Assert.Equal((401, "Sign in again."), (english.Status, Title(english.Body)));
+        Assert.Equal((400, "Sign in again."), (english.Status, Title(english.Body)));
         Assert.Equal("سجّل الدخول مرة أخرى.", Title(arabic.Body));
         Assert.Equal("دووبارە بچۆ ژوورەوە.", Title(kurdish.Body));
         Assert.Equal("Войдите снова.", Title(russian.Body));

@@ -57,7 +57,7 @@ public sealed record Answer<T> : Answer
 
     public static Answer<T> SignedOut()
     {
-        return new() { Status = HttpStatusCode.Unauthorized, Title = "Sign in again." };
+        return new() { Status = HttpStatusCode.BadRequest, Code = "SessionUnknown", Title = "Sign in again." };
     }
 
     public static Answer<T> From(HttpStatusCode status, ShiftEntityResponse<T>? body)

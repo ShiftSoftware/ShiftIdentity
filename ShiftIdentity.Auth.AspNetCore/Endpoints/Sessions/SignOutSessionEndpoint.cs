@@ -7,7 +7,8 @@ using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Sessions;
 
 /// <summary>
-/// Signs out one device of the signed-in account. A session that has ended already, or is another account's, is not found.
+/// Signs out one device of the signed-in account. It answers a success also when the session had ended already or is not
+/// the account's: the account has no such device either way.
 /// </summary>
 /// <remarks>The steps, in order: <see cref="CheckAsync"/>, the account, the sign-out, <see cref="OnSignedOutAsync"/>.</remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
@@ -25,17 +26,17 @@ public class SignOutSessionEndpoint<TAccount, TSession> : AuthEndpoint<SignOutSe
 
         var account = await services.SignedInAccountAsync(context);
 
-        var signedOut = services.Decode(request.ID) is { } sessionID
-            && await services.Sessions.RevokeAsync(
-                account.ID,
-                sessionID,
-                SessionRevokeReason.SignedOutByAccount,
-                context.CancellationToken);
+        if (services.Decode(request.ID) is not { } sessionID)
+            throw context.Answers.Refuse(AuthResultCode.InvalidRequest);
 
-        if (!signedOut)
-            throw context.Answers.Refuse(AuthResultCode.NotFound);
+        var signedOut = await services.Sessions.RevokeAsync(
+            account.ID,
+            sessionID,
+            SessionRevokeReason.SignedOutByAccount,
+            context.CancellationToken);
 
-        await OnSignedOutAsync(request, account, context);
+        if (signedOut)
+            await OnSignedOutAsync(request, account, context);
 
         return new();
     }
@@ -43,6 +44,6 @@ public class SignOutSessionEndpoint<TAccount, TSession> : AuthEndpoint<SignOutSe
     /// <summary>The host's own check, before the account is read. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>
     protected virtual Task CheckAsync(SignOutSessionRequest request, AuthEndpointContext context) => Task.CompletedTask;
 
-    /// <summary>The host's own work after the device was signed out.</summary>
+    /// <summary>The host's own work after this call signed the device out.</summary>
     protected virtual Task OnSignedOutAsync(SignOutSessionRequest request, TAccount account, AuthEndpointContext context) => Task.CompletedTask;
 }

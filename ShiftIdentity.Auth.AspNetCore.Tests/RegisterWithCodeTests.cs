@@ -44,7 +44,7 @@ public sealed class RegisterWithCodeTests
         await host.RegisterUnprovenAsync();
 
         Assert.Equal([(Phone, false)], await host.IdentifiersAsync());
-        Assert.Equal((401, "InvalidCredentials"), (await host.SignInAsync()).Refusal);
+        Assert.Equal((400, "InvalidCredentials"), (await host.SignInAsync()).Refusal);
     }
 
     [Fact]
@@ -213,7 +213,7 @@ public sealed class RegisterWithCodeTests
         var code = await host.SendCodeAsync(outbox, purpose: 2);
 
         Assert.Equal(
-            (409, "IdentifierInUse", "Phone"),
+            (400, "IdentifierInUse", "Phone"),
             (await host.PostAsync("register", new { Phone, Password, Code = code })).FieldRefusal);
 
         Assert.Single(await host.CustomersAsync());

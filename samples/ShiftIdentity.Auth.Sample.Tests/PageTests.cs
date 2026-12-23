@@ -250,7 +250,7 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
 
         var answer = await Account.MeAsync();
 
-        Assert.Equal((HttpStatusCode.Unauthorized, "SessionEnded"), (answer.Status, answer.Code));
+        Assert.Equal((HttpStatusCode.BadRequest, "SessionEnded"), (answer.Status, answer.Code));
         Assert.Null(storage.Tokens);
         Assert.False(await SignedInAsync());
     }

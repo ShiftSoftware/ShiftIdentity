@@ -118,7 +118,7 @@ public sealed class HostSetupTests
 
         await using var host = await TestHost.StartAsync<VisitorDb, Visitor, VisitorSession>(options: o => o.Password.Enabled = false);
 
-        Assert.Equal(401, (await host.Client.GetJsonAsync("api/auth/me")).Status);
+        Assert.Equal(400, (await host.Client.GetJsonAsync("api/auth/me")).Status);
     }
 
     [Theory]

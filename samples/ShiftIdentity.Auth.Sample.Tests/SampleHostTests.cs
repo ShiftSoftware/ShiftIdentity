@@ -113,8 +113,8 @@ public sealed class SampleHostTests : IAsyncLifetime
 
         // Sign out: the session is over for both tokens.
         Assert.Equal(200, (await SendAsync(HttpMethod.Post, "sign-out", new { RefreshToken = refreshToken })).Status);
-        Assert.Equal((401, "SessionEnded"), (await SendAsync(HttpMethod.Post, "token/refresh", new { RefreshToken = refreshToken })).Refusal);
-        Assert.Equal((401, "SessionEnded"), (await SendAsync(HttpMethod.Get, "me", null, accessToken)).Refusal);
+        Assert.Equal((400, "SessionEnded"), (await SendAsync(HttpMethod.Post, "token/refresh", new { RefreshToken = refreshToken })).Refusal);
+        Assert.Equal((400, "SessionEnded"), (await SendAsync(HttpMethod.Get, "me", null, accessToken)).Refusal);
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class SampleHostTests : IAsyncLifetime
         var registered = await SendAsync(HttpMethod.Post, "register", new { Phone, Password });
 
         Assert.Equal((200, JsonValueKind.Null), (registered.Status, Member(registered.Entity, "Session").ValueKind));
-        Assert.Equal((401, "InvalidCredentials"), (await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Refusal);
+        Assert.Equal((400, "InvalidCredentials"), (await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Refusal);
 
         await SendAsync(HttpMethod.Post, "codes/send", new { Purpose = 1, Phone });
 
@@ -178,12 +178,12 @@ public sealed class SampleHostTests : IAsyncLifetime
         await RegisterAsync();
 
         // A forgotten password, set with a code.
-        Assert.Equal(200, (await SendAsync(HttpMethod.Post, "password/forgot", new { Phone })).Status);
+        Assert.Equal(202, (await SendAsync(HttpMethod.Post, "password/forgot", new { Phone })).Status);
         Assert.Equal(
             200,
             (await SendAsync(HttpMethod.Post, "password/reset", new { Phone, Code = host.Codes.Last, NewPassword = newPassword })).Status);
 
-        Assert.Equal((401, "InvalidCredentials"), (await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Refusal);
+        Assert.Equal((400, "InvalidCredentials"), (await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Refusal);
 
         // Two devices: the list says which one asks, and one signs the other out.
         var first = Member((await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password = newPassword })).Entity, "Session");
@@ -194,7 +194,7 @@ public sealed class SampleHostTests : IAsyncLifetime
 
         Assert.Equal(2, devices.Count);
         Assert.Equal(200, (await SendAsync(HttpMethod.Post, "sessions/sign-out", new { ID = Text(other, "ID") }, Text(first, "AccessToken"))).Status);
-        Assert.Equal(401, (await SendAsync(HttpMethod.Get, "me", null, Text(second, "AccessToken"))).Status);
+        Assert.Equal(400, (await SendAsync(HttpMethod.Get, "me", null, Text(second, "AccessToken"))).Status);
 
         // The password, changed by someone who knows it.
         Assert.Equal(
@@ -214,7 +214,7 @@ public sealed class SampleHostTests : IAsyncLifetime
             return (int)response.StatusCode;
         }
 
-        Assert.Equal(401, await StatusOf("api/account/token/refresh"));
+        Assert.Equal(400, await StatusOf("api/account/token/refresh"));
         Assert.Equal(200, await StatusOf("api/account/sign-out"));
 
         Assert.Equal(404, await StatusOf("api/account/refresh"));
@@ -293,7 +293,7 @@ public sealed class SampleHostTests : IAsyncLifetime
 
         var refused = await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password = "another long password" });
 
-        Assert.Equal((401, "InvalidCredentials"), refused.Refusal);
+        Assert.Equal((400, "InvalidCredentials"), refused.Refusal);
 
         var line = Assert.Single(host.Codes.Lines, x => x.StartsWith("A sign-in was refused"));
 
@@ -309,8 +309,8 @@ public sealed class SampleHostTests : IAsyncLifetime
         Assert.Equal(401, (await SendAsync(HttpMethod.Post, "sessions/sign-out-all", null)).Status);
         Assert.Equal(200, (await SendAsync(HttpMethod.Post, "sessions/sign-out-all", null, Text(first, "AccessToken"))).Status);
 
-        Assert.Equal(401, (await SendAsync(HttpMethod.Get, "me", null, Text(first, "AccessToken"))).Status);
-        Assert.Equal(401, (await SendAsync(HttpMethod.Post, "token/refresh", new { RefreshToken = Text(second, "RefreshToken") })).Status);
+        Assert.Equal(400, (await SendAsync(HttpMethod.Get, "me", null, Text(first, "AccessToken"))).Status);
+        Assert.Equal(400, (await SendAsync(HttpMethod.Post, "token/refresh", new { RefreshToken = Text(second, "RefreshToken") })).Status);
 
         // A device that was signed out does not act on the others with the access token it still has.
         var third = Member((await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Entity, "Session");
@@ -331,14 +331,14 @@ public sealed class SampleHostTests : IAsyncLifetime
     {
         await RegisterAsync();
 
-        Assert.Equal((409, "IdentifierInUse"), (await SendAsync(HttpMethod.Post, "register", new { Phone, Password })).Refusal);
+        Assert.Equal((400, "IdentifierInUse"), (await SendAsync(HttpMethod.Post, "register", new { Phone, Password })).Refusal);
         Assert.Equal((400, "IdentifierInvalid"), (await SendAsync(HttpMethod.Post, "register", new { Phone = "12", Password })).Refusal);
         Assert.Equal((400, "PasswordTooShort"), (await SendAsync(HttpMethod.Post, "register", new { Phone = "+9647501234568", Password = "short" })).Refusal);
 
-        Assert.Equal((401, "InvalidCredentials"), (await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password = "another long password" })).Refusal);
-        Assert.Equal((401, "InvalidCredentials"), (await SendAsync(HttpMethod.Post, "login", new { Identifier = "+9647501234569", Password })).Refusal);
+        Assert.Equal((400, "InvalidCredentials"), (await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password = "another long password" })).Refusal);
+        Assert.Equal((400, "InvalidCredentials"), (await SendAsync(HttpMethod.Post, "login", new { Identifier = "+9647501234569", Password })).Refusal);
 
-        Assert.Equal(401, (await SendAsync(HttpMethod.Get, "me", null)).Status);
+        Assert.Equal(400, (await SendAsync(HttpMethod.Get, "me", null)).Status);
 
         // The sample's own rule on its own field.
         Assert.Equal(400, (await SendAsync(HttpMethod.Post, "register", new { Phone = "+9647501234568", Password, City = new string('x', 101) })).Status);
@@ -380,6 +380,18 @@ public sealed class SampleHostTests : IAsyncLifetime
 
         Assert.Equal("Registers a customer, with their city and language.", register.GetProperty("summary").GetString());
         Assert.Equal("Account", register.GetProperty("tags")[0].GetString());
+
+        // Sending a code answers 202, and the others 200.
+        string SuccessOf(string path)
+        {
+            var responses = document.GetProperty("paths").GetProperty(path).GetProperty("post").GetProperty("responses");
+
+            return Assert.Single(responses.EnumerateObject(), x => x.Name.StartsWith('2')).Name;
+        }
+
+        Assert.Equal("200", SuccessOf("/api/account/login"));
+        Assert.Equal("202", SuccessOf("/api/account/codes/send"));
+        Assert.Equal("202", SuccessOf("/api/account/password/forgot"));
     }
 
     [Fact]
@@ -399,7 +411,7 @@ public sealed class SampleHostTests : IAsyncLifetime
 
     private async Task<string> SendCodeAsync()
     {
-        Assert.Equal(200, (await SendAsync(HttpMethod.Post, "codes/send", new { Purpose = 2, Phone })).Status);
+        Assert.Equal(202, (await SendAsync(HttpMethod.Post, "codes/send", new { Purpose = 2, Phone })).Status);
 
         return host.Codes.Last;
     }

@@ -33,6 +33,9 @@ internal sealed class AuthEndpointDescriptor
     /// <summary>Whether it takes a signed-in caller.</summary>
     public bool SignedIn { get; init; }
 
+    /// <summary>The status code of its success, for the OpenAPI document.</summary>
+    public int SuccessStatus { get; init; } = 200;
+
     /// <summary>Whether it is mapped only once the host replaced it: the package's class alone has nothing to do.</summary>
     public bool OnlyWhenReplaced { get; init; }
 

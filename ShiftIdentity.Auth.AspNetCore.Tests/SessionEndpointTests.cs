@@ -38,17 +38,17 @@ public sealed class SessionEndpointTests
         var id = list[0].Get("ID").GetString();
 
         Assert.Equal(200, (await host.PostAsync("sessions/sign-out", new { ID = id }, laptop.AccessToken)).Status);
-        Assert.Equal(401, (await host.GetAsync("me", phone.AccessToken)).Status);
-        Assert.Equal(401, (await host.PostAsync("refresh", new { phone.RefreshToken })).Status);
+        Assert.Equal(400, (await host.GetAsync("me", phone.AccessToken)).Status);
+        Assert.Equal(400, (await host.PostAsync("refresh", new { phone.RefreshToken })).Status);
         Assert.Equal(1, (await host.GetAsync("sessions", laptop.AccessToken)).Entity.GetArrayLength());
 
-        // It has ended already.
-        Assert.Equal((404, "NotFound"), (await host.PostAsync("sessions/sign-out", new { ID = id }, laptop.AccessToken)).Refusal);
-        Assert.Equal((404, "NotFound"), (await host.PostAsync("sessions/sign-out", new { ID = "nothing" }, laptop.AccessToken)).Refusal);
+        // It has ended already, so there is nothing left to do; a value that is no session ID is refused.
+        Assert.Equal(200, (await host.PostAsync("sessions/sign-out", new { ID = id }, laptop.AccessToken)).Status);
+        Assert.Equal((400, "InvalidRequest"), (await host.PostAsync("sessions/sign-out", new { ID = "nothing" }, laptop.AccessToken)).Refusal);
     }
 
     [Fact]
-    public async Task Another_account_s_device_is_not_found()
+    public async Task Another_account_s_device_stays_signed_in()
     {
         await using var host = await Flow.StartAsync(outbox);
 
@@ -57,7 +57,7 @@ public sealed class SessionEndpointTests
 
         var id = (await host.GetAsync("sessions", theirs.AccessToken)).Entity[0].Get("ID").GetString();
 
-        Assert.Equal((404, "NotFound"), (await host.PostAsync("sessions/sign-out", new { ID = id }, mine.AccessToken)).Refusal);
+        Assert.Equal(200, (await host.PostAsync("sessions/sign-out", new { ID = id }, mine.AccessToken)).Status);
         Assert.Equal(200, (await host.GetAsync("me", theirs.AccessToken)).Status);
     }
 
@@ -77,11 +77,11 @@ public sealed class SessionEndpointTests
 
         Assert.NotEqual(laptop.RefreshToken, refreshed);
         Assert.Equal(200, (await host.PostAsync("refresh", new { RefreshToken = refreshed })).Status);
-        Assert.Equal(401, (await host.PostAsync("refresh", new { phone.RefreshToken })).Status);
+        Assert.Equal(400, (await host.PostAsync("refresh", new { phone.RefreshToken })).Status);
 
         // An access token, or a token of nobody's, does not do it.
         Assert.Equal(
-            (401, "SessionUnknown"),
+            (400, "SessionUnknown"),
             (await host.PostAsync("sessions/sign-out-others", new { RefreshToken = laptop.AccessToken })).Refusal);
     }
 
@@ -102,8 +102,8 @@ public sealed class SessionEndpointTests
     {
         await using var host = await Flow.StartAsync(outbox);
 
-        Assert.Equal(401, (await host.GetAsync("sessions")).Status);
-        Assert.Equal(401, (await host.PostAsync("sessions/sign-out", new { ID = "1" })).Status);
+        Assert.Equal(400, (await host.GetAsync("sessions")).Status);
+        Assert.Equal(400, (await host.PostAsync("sessions/sign-out", new { ID = "1" })).Status);
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class SessionEndpointTests
         var id = (await host.GetAsync("sessions", device.AccessToken)).Entity[0].Get("ID").GetString()!;
 
         Assert.Equal(12, id.Length);
-        Assert.Equal((404, "NotFound"), (await host.PostAsync("sessions/sign-out", new { ID = "2" }, device.AccessToken)).Refusal);
+        Assert.Equal((400, "InvalidRequest"), (await host.PostAsync("sessions/sign-out", new { ID = "2" }, device.AccessToken)).Refusal);
         Assert.Equal(200, (await host.PostAsync("sessions/sign-out", new { ID = id }, device.AccessToken)).Status);
     }
 
@@ -153,6 +153,13 @@ public sealed class SessionEndpointTests
         await host.PostAsync("sessions/sign-out", new { ID = list[0].Get("ID").GetString() }, device.AccessToken);
 
         Assert.Equal(["check", "signed out"], log);
+
+        log.Clear();
+
+        // Once more: a success, and nothing was signed out for the host to act on.
+        await host.PostAsync("sessions/sign-out", new { ID = list[0].Get("ID").GetString() }, device.AccessToken);
+
+        Assert.Equal(["check"], log);
 
         log.Clear();
 

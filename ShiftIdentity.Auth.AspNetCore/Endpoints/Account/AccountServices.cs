@@ -327,7 +327,8 @@ internal sealed partial class AccountServices<TAccount, TSession>
         {
             try
             {
-                return hashIds.Decode(text, view);
+                // A text that is not one of the host's hash IDs decodes to 0, which no row has.
+                return hashIds.Decode(text, view) is > 0 and var decoded ? decoded : null;
             }
             catch (Exception exception) when (exception is FormatException or OverflowException)
             {

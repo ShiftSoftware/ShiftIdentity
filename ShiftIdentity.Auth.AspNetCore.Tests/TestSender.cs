@@ -147,7 +147,7 @@ internal static class Flow
     {
         var answer = await host.PostAsync("codes/send", new { Purpose = purpose, Phone = phone });
 
-        Assert.Equal(200, answer.Status);
+        Assert.Equal(202, answer.Status);
 
         return outbox.LastCode;
     }

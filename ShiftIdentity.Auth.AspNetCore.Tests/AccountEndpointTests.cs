@@ -71,8 +71,8 @@ public sealed class AccountEndpointTests
         var afterRefresh = await host.Client.PostJsonAsync("api/auth/refresh", new { RefreshToken = refreshToken });
         var afterMe = await host.Client.GetJsonAsync("api/auth/me", accessToken);
 
-        Assert.Equal((401, "SessionEnded"), (afterRefresh.Status, afterRefresh.Body.Code()));
-        Assert.Equal((401, "SessionEnded"), (afterMe.Status, afterMe.Body.Code()));
+        Assert.Equal((400, "SessionEnded"), (afterRefresh.Status, afterRefresh.Body.Code()));
+        Assert.Equal((400, "SessionEnded"), (afterMe.Status, afterMe.Body.Code()));
 
         // Signing out again is not an error.
         Assert.Equal(200, (await host.Client.PostJsonAsync("api/auth/logout", new { RefreshToken = refreshToken })).Status);
@@ -131,7 +131,7 @@ public sealed class AccountEndpointTests
 
         var (status, body) = await host.Client.PostJsonAsync("api/auth/register", new { Phone, Email = "new@example.com", Password });
 
-        Assert.Equal((409, "IdentifierInUse"), (status, body.Code()));
+        Assert.Equal((400, "IdentifierInUse"), (status, body.Code()));
         Assert.Equal(1, await host.WithAsync((TestDb db) => db.Customers.CountAsync(Ct)));
         Assert.Equal(1, await host.WithAsync((TestDb db) => db.Set<AuthIdentifier>().CountAsync(Ct)));
         Assert.Equal(1, await host.WithAsync((TestDb db) => db.Set<AuthSecurityState>().CountAsync(Ct)));
@@ -148,7 +148,7 @@ public sealed class AccountEndpointTests
 
         var (status, body) = await host.Client.PostJsonAsync("api/auth/register", new { Phone = "+9647501234568", Password });
 
-        Assert.Equal((429, "TooManyAttempts"), (status, body.Code()));
+        Assert.Equal((400, "TooManyAttempts"), (status, body.Code()));
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class AccountEndpointTests
 
         var refused = await SignInAsync(host, Phone);
 
-        Assert.Equal((401, "InvalidCredentials"), (refused.Status, refused.Body.Code()));
+        Assert.Equal((400, "InvalidCredentials"), (refused.Status, refused.Body.Code()));
 
         await host.WithAsync((TestDb db) => db.Set<AuthIdentifier>().ExecuteUpdateAsync(x => x.SetProperty(i => i.Verified, true), Ct));
 
@@ -185,10 +185,10 @@ public sealed class AccountEndpointTests
         var unknown = await SignInAsync(host, "+9647501234569");
         var withoutPassword = await SignInAsync(host, "+9647501234568");
 
-        Assert.Equal((401, "InvalidCredentials"), (wrong.Status, wrong.Body.Code()));
+        Assert.Equal((400, "InvalidCredentials"), (wrong.Status, wrong.Body.Code()));
         Assert.Equal(wrong.Body.ToString(), unknown.Body.ToString());
         Assert.Equal(wrong.Body.ToString(), withoutPassword.Body.ToString());
-        Assert.Equal((401, 401), (unknown.Status, withoutPassword.Status));
+        Assert.Equal((400, 400), (unknown.Status, withoutPassword.Status));
 
         // The same hashing work too. Without it, the answer takes a quarter of the time.
         var wrongTime = await FastestAsync(() => SignInAsync(host, Phone, "another long password"));
@@ -239,7 +239,7 @@ public sealed class AccountEndpointTests
         }
 
         // The right password too.
-        Assert.Equal(429, (await SignInAsync(host, Phone)).Status);
+        Assert.Equal(400, (await SignInAsync(host, Phone)).Status);
     }
 
     [Fact]
@@ -263,7 +263,7 @@ public sealed class AccountEndpointTests
 
         var refused = await SignInAsync(host, Phone);
 
-        Assert.Equal((429, "TooManyAttempts"), (refused.Status, refused.Body.Code()));
+        Assert.Equal((400, "TooManyAttempts"), (refused.Status, refused.Body.Code()));
     }
 
     [Fact]
@@ -280,10 +280,10 @@ public sealed class AccountEndpointTests
         var me = await host.Client.GetJsonAsync("api/auth/me", session.Get("AccessToken").GetString());
         var refresh = await host.Client.PostJsonAsync("api/auth/refresh", new { RefreshToken = session.Get("RefreshToken").GetString() });
 
-        Assert.Equal((403, "SignInNotAllowed"), (right.Status, right.Body.Code()));
-        Assert.Equal((401, "InvalidCredentials"), (wrong.Status, wrong.Body.Code()));
-        Assert.Equal((403, "SignInNotAllowed"), (me.Status, me.Body.Code()));
-        Assert.Equal((401, "SessionEnded"), (refresh.Status, refresh.Body.Code()));
+        Assert.Equal((400, "SignInNotAllowed"), (right.Status, right.Body.Code()));
+        Assert.Equal((400, "InvalidCredentials"), (wrong.Status, wrong.Body.Code()));
+        Assert.Equal((400, "SignInNotAllowed"), (me.Status, me.Body.Code()));
+        Assert.Equal((400, "SessionEnded"), (refresh.Status, refresh.Body.Code()));
     }
 
     [Fact]
@@ -305,12 +305,17 @@ public sealed class AccountEndpointTests
     {
         await using var host = await TestHost.StartAsync();
 
-        Assert.Equal(401, (await host.Client.GetJsonAsync("api/auth/me")).Status);
-        Assert.Equal(401, (await host.Client.GetJsonAsync("api/auth/me", "not.a.token")).Status);
+        Assert.Equal(400, (await host.Client.GetJsonAsync("api/auth/me")).Status);
+        Assert.Equal(400, (await host.Client.GetJsonAsync("api/auth/me", "not.a.token")).Status);
+
+        // Before the request is checked, so a caller without a token learns nothing else.
+        var change = await host.Client.PostJsonAsync("api/auth/password/change", new { });
+
+        Assert.Equal((400, "SessionUnknown"), (change.Status, change.Body.Code()));
 
         var refresh = await host.Client.PostJsonAsync("api/auth/refresh", new { RefreshToken = "not.a.token" });
 
-        Assert.Equal((401, "SessionUnknown"), (refresh.Status, refresh.Body.Code()));
+        Assert.Equal((400, "SessionUnknown"), (refresh.Status, refresh.Body.Code()));
     }
 
     [Fact]
@@ -320,8 +325,8 @@ public sealed class AccountEndpointTests
 
         Assert.Equal(404, (await host.Client.PostJsonAsync("api/auth/register", new { Phone, Password })).Status);
         Assert.Equal(404, (await SignInAsync(host, Phone)).Status);
-        Assert.Equal(401, (await host.Client.PostJsonAsync("api/auth/refresh", new { RefreshToken = "x" })).Status);
-        Assert.Equal(401, (await host.Client.GetJsonAsync("api/auth/me")).Status);
+        Assert.Equal(400, (await host.Client.PostJsonAsync("api/auth/refresh", new { RefreshToken = "x" })).Status);
+        Assert.Equal(400, (await host.Client.GetJsonAsync("api/auth/me")).Status);
     }
 
     [Fact]

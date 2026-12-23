@@ -97,7 +97,7 @@ public sealed class ProviderEndpointTests
     {
         await using var host = await StartAsync();
 
-        (int, string?) refused = (401, "ProviderTokenRefused");
+        (int, string?) refused = (400, "ProviderTokenRefused");
 
         Assert.Equal(refused, (await GoogleAsync(host, "person-1", Email, audience: "another-app")).Refusal);
         Assert.Equal(refused, (await PostAsync(host, "google", providers.Google("person-1", Email), "another-nonce")).Refusal);
@@ -133,8 +133,8 @@ public sealed class ProviderEndpointTests
 
         Assert.Equal(1, (await GoogleAsync(host, "person-1", Email)).Step);
         Assert.Single(await host.CustomersAsync());
-        Assert.Equal(401, (await host.GetAsync("me", stranger.AccessToken)).Status);
-        Assert.Equal((401, "InvalidCredentials"), (await host.SignInAsync(identifier: Email)).Refusal);
+        Assert.Equal(400, (await host.GetAsync("me", stranger.AccessToken)).Status);
+        Assert.Equal((400, "InvalidCredentials"), (await host.SignInAsync(identifier: Email)).Refusal);
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class ProviderEndpointTests
 
         await host.RegisterAsync(outbox, email: Email);
 
-        Assert.Equal((409, "IdentifierInUse"), (await GoogleAsync(host, "person-1", Email)).Refusal);
+        Assert.Equal((400, "IdentifierInUse"), (await GoogleAsync(host, "person-1", Email)).Refusal);
         Assert.Single(await host.CustomersAsync());
         Assert.Empty(await LinksAsync(host));
     }
@@ -174,7 +174,7 @@ public sealed class ProviderEndpointTests
     {
         await using var host = await StartAsync(o => o.Providers.CreateAccounts = false);
 
-        Assert.Equal((404, "NotFound"), (await GoogleAsync(host, "person-1", Email)).Refusal);
+        Assert.Equal((400, "NotFound"), (await GoogleAsync(host, "person-1", Email)).Refusal);
         Assert.Empty(await host.CustomersAsync());
 
         await host.PostAsync("codes/send", new { Purpose = 2, Email });
@@ -221,12 +221,12 @@ public sealed class ProviderEndpointTests
         await GoogleAsync(host, "person-1", Email);
         await host.ChangeAccountAsync(x => x.Blocked = true);
 
-        Assert.Equal((403, "SignInNotAllowed"), (await GoogleAsync(host, "person-1", Email)).Refusal);
+        Assert.Equal((400, "SignInNotAllowed"), (await GoogleAsync(host, "person-1", Email)).Refusal);
 
         // Deleted rows are hidden from the host's repository, and the person is still known.
         await host.ChangeAccountAsync(x => (x.Blocked, x.IsDeleted) = (false, true));
 
-        Assert.Equal((403, "SignInNotAllowed"), (await GoogleAsync(host, "person-1", Email)).Refusal);
+        Assert.Equal((400, "SignInNotAllowed"), (await GoogleAsync(host, "person-1", Email)).Refusal);
         Assert.Equal(1, await host.WithAsync((TestDb db) => db.Customers.IgnoreQueryFilters().CountAsync(Ct)));
     }
 
@@ -236,7 +236,7 @@ public sealed class ProviderEndpointTests
         await using var host = await StartAsync(o => o.Throttle.RegistrationsPerAddress = 1);
 
         Assert.Equal(200, (await GoogleAsync(host, "person-1", Email)).Status);
-        Assert.Equal((429, "TooManyAttempts"), (await GoogleAsync(host, "person-2", "second@example.com")).Refusal);
+        Assert.Equal((400, "TooManyAttempts"), (await GoogleAsync(host, "person-2", "second@example.com")).Refusal);
         Assert.Equal(200, (await GoogleAsync(host, "person-1", Email)).Status);
     }
 

@@ -75,12 +75,15 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
 
         RequireMaps(app.ServiceProvider, registration, endpoints);
 
-        var signedIn = new AuthorizationPolicyBuilder(registration.Scheme)
-            .RequireAuthenticatedUser()
+        // Reads the caller from the package's scheme and refuses nobody: the filter below does, in the endpoints' own answer.
+        // A policy the host adds to an endpoint is checked with the same caller.
+        var readCaller = new AuthorizationPolicyBuilder(registration.Scheme)
+            .RequireAssertion(_ => true)
             .Build();
 
         var group = app.MapGroup(options.Prefix);
 
+        group.AddEndpointFilter<RouteGroupBuilder, SignedInEndpointFilter>();
         group.AddEndpointFilter<RouteGroupBuilder, AuthValidationEndpointFilter>();
 
         foreach (var endpoint in endpoints)
@@ -93,7 +96,7 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
                 .Invoke(null, [group, endpoint, route])!;
 
             if (endpoint.SignedIn)
-                builder.RequireAuthorization(signedIn);
+                builder.RequireAuthorization(readCaller).WithMetadata(new SignedInEndpointMetadata());
 
             if (options.Conventions.TryGetValue(endpoint.Name, out var conventions))
             {
@@ -126,7 +129,7 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
 
         builder.WithMetadata(new ShiftAuthEndpointMetadata(endpoint.Name, endpoint.Group));
 
-        builder.Produces<ShiftEntityResponse<TResponse>>(StatusCodes.Status200OK);
+        builder.Produces<ShiftEntityResponse<TResponse>>(endpoint.SuccessStatus);
 
         return builder;
     }

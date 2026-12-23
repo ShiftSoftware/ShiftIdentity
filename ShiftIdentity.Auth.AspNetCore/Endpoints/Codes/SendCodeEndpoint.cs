@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
@@ -51,7 +52,8 @@ public class SendCodeEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequ
 
         await OnSentAsync(request, context);
 
-        return AuthEndpointResult<CodeSentResponse>.Ok(sent);
+        // 202: the request was taken. Whether a code went out is not said.
+        return AuthEndpointResult<CodeSentResponse>.Ok(sent, StatusCodes.Status202Accepted);
     }
 
     /// <summary>

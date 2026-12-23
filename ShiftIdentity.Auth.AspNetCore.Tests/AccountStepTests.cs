@@ -95,7 +95,7 @@ public sealed class AccountStepTests
 
         Assert.Equal(200, register.Status);
         Assert.Equal(JsonValueKind.Null, register.Body.Get("Entity").Get("Session").ValueKind);
-        Assert.Equal((403, "SignInNotAllowed"), (signIn.Status, signIn.Body.Code()));
+        Assert.Equal((400, "SignInNotAllowed"), (signIn.Status, signIn.Body.Code()));
     }
 
     [Fact]

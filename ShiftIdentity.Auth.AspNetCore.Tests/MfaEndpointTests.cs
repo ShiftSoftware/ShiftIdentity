@@ -125,8 +125,8 @@ public sealed class MfaEndpointTests
 
         var secret = await EnableAsync(host, token);
 
-        Assert.Equal((401, "SessionEnded"), (await RefreshAsync(host, other)).Refusal);
-        Assert.Equal((401, "SessionEnded"), (await GetAsync(host, "me", other.Get("AccessToken").GetString()!)).Refusal);
+        Assert.Equal((400, "SessionEnded"), (await RefreshAsync(host, other)).Refusal);
+        Assert.Equal((400, "SessionEnded"), (await GetAsync(host, "me", other.Get("AccessToken").GetString()!)).Refusal);
 
         var refreshed = await RefreshAsync(host, mine);
 
@@ -141,7 +141,7 @@ public sealed class MfaEndpointTests
         clock.Advance(30);
 
         Assert.Equal(200, (await PostAsync(host, "mfa/turn-off", new { Code = Code(secret) }, token)).Status);
-        Assert.Equal((401, "SessionEnded"), (await GetAsync(host, "me", third)).Refusal);
+        Assert.Equal((400, "SessionEnded"), (await GetAsync(host, "me", third)).Refusal);
         Assert.Equal(200, (await GetAsync(host, "me", token)).Status);
     }
 
@@ -183,9 +183,9 @@ public sealed class MfaEndpointTests
         }
 
         // A right code does not help now, and neither does the password.
-        Assert.Equal((429, "TooManyAttempts"), (await PostAsync(host, "mfa/turn-off", new { Code = Code(secret) }, token)).Refusal);
-        Assert.Equal((429, "TooManyAttempts"), (await PostAsync(host, "mfa/setup", new { Code = Code(secret) }, token)).Refusal);
-        Assert.Equal((429, "TooManyAttempts"), (await SignInAsync(host)).Refusal);
+        Assert.Equal((400, "TooManyAttempts"), (await PostAsync(host, "mfa/turn-off", new { Code = Code(secret) }, token)).Refusal);
+        Assert.Equal((400, "TooManyAttempts"), (await PostAsync(host, "mfa/setup", new { Code = Code(secret) }, token)).Refusal);
+        Assert.Equal((400, "TooManyAttempts"), (await SignInAsync(host)).Refusal);
         Assert.Equal(10, (await StateAsync(host)).FailedProofs);
     }
 
@@ -304,8 +304,8 @@ public sealed class MfaEndpointTests
         clock.Advance(30);
 
         // Before the code is looked at, so a wrong one is not counted and a right one is not used.
-        Assert.Equal((403, "SignInNotAllowed"), (await PostAsync(host, "login/mfa", new { Pending = pending, Code = WrongCode(secret) })).Refusal);
-        Assert.Equal((403, "SignInNotAllowed"), (await TrySignInAsync(host, pending, secret)).Refusal);
+        Assert.Equal((400, "SignInNotAllowed"), (await PostAsync(host, "login/mfa", new { Pending = pending, Code = WrongCode(secret) })).Refusal);
+        Assert.Equal((400, "SignInNotAllowed"), (await TrySignInAsync(host, pending, secret)).Refusal);
         Assert.Equal(0, (await StateAsync(host)).FailedProofs);
     }
 
@@ -314,10 +314,10 @@ public sealed class MfaEndpointTests
     {
         await using var host = await StartAsync();
 
-        Assert.Equal(401, (await host.Client.GetJsonAsync("api/auth/mfa")).Status);
-        Assert.Equal(401, (await host.Client.PostJsonAsync("api/auth/mfa/setup", new { Password })).Status);
-        Assert.Equal(401, (await host.Client.PostJsonAsync("api/auth/mfa/activate", new { Pending = "x", Code = "1" })).Status);
-        Assert.Equal(401, (await host.Client.PostJsonAsync("api/auth/mfa/turn-off", new { Code = "1" })).Status);
+        Assert.Equal(400, (await host.Client.GetJsonAsync("api/auth/mfa")).Status);
+        Assert.Equal(400, (await host.Client.PostJsonAsync("api/auth/mfa/setup", new { Password })).Status);
+        Assert.Equal(400, (await host.Client.PostJsonAsync("api/auth/mfa/activate", new { Pending = "x", Code = "1" })).Status);
+        Assert.Equal(400, (await host.Client.PostJsonAsync("api/auth/mfa/turn-off", new { Code = "1" })).Status);
 
         // And a step without its values.
         Assert.Equal(400, (await host.Client.PostJsonAsync("api/auth/login/mfa", new { })).Status);
@@ -381,7 +381,7 @@ public sealed class MfaEndpointTests
 
         await EnableAsync(host, await RegisterAsync(host));
 
-        Assert.Equal((403, "SignInNotAllowed"), (await SignInAsync(host)).Refusal);
+        Assert.Equal((400, "SignInNotAllowed"), (await SignInAsync(host)).Refusal);
     }
 
     [Fact]

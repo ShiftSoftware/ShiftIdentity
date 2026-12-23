@@ -30,7 +30,7 @@ public sealed class PasswordEndpointTests
 
         var device = await host.RegisterAsync(outbox);
 
-        Assert.Equal(200, (await host.PostAsync("password/forgot", new { Phone })).Status);
+        Assert.Equal(202, (await host.PostAsync("password/forgot", new { Phone })).Status);
         Assert.Equal(("reset-password", Phone), (outbox.Sent[^1].Purpose, outbox.Sent[^1].To));
 
         var code = outbox.LastCode;
@@ -41,8 +41,8 @@ public sealed class PasswordEndpointTests
 
         Assert.Equal(200, (await host.PostAsync("password/reset", new { Phone, Code = code, NewPassword })).Status);
 
-        Assert.Equal(401, (await host.GetAsync("me", device.AccessToken)).Status);
-        Assert.Equal((401, "InvalidCredentials"), (await host.SignInAsync()).Refusal);
+        Assert.Equal(400, (await host.GetAsync("me", device.AccessToken)).Status);
+        Assert.Equal((400, "InvalidCredentials"), (await host.SignInAsync()).Refusal);
         Assert.Equal(1, (await host.SignInAsync(NewPassword)).Step);
 
         Assert.Equal((400, "CodeNotSent"), (await host.PostAsync("password/reset", new { Phone, Code = code, NewPassword })).Refusal);
@@ -53,7 +53,7 @@ public sealed class PasswordEndpointTests
     {
         await using var host = await Flow.StartAsync(outbox);
 
-        Assert.Equal(200, (await host.PostAsync("password/forgot", new { Phone })).Status);
+        Assert.Equal(202, (await host.PostAsync("password/forgot", new { Phone })).Status);
         Assert.Empty(outbox.Sent);
         Assert.Equal((400, "CodeWrong"), (await host.PostAsync("password/reset", new { Phone, Code = "123456", NewPassword })).Refusal);
     }
@@ -98,7 +98,7 @@ public sealed class PasswordEndpointTests
 
         await host.RegisterUnprovenAsync();
 
-        Assert.Equal(401, (await host.SignInAsync()).Status);
+        Assert.Equal(400, (await host.SignInAsync()).Status);
 
         await ResetAsync(host, NewPassword);
 
@@ -114,7 +114,7 @@ public sealed class PasswordEndpointTests
         await host.RegisterAsync(outbox);
         await host.ChangeAccountAsync(x => (x.PasswordHash, x.Salt) = ([], []));
 
-        Assert.Equal(401, (await host.SignInAsync()).Status);
+        Assert.Equal(400, (await host.SignInAsync()).Status);
 
         await ResetAsync(host, NewPassword);
 
@@ -179,7 +179,7 @@ public sealed class PasswordEndpointTests
 
         Assert.False((await host.StateAsync()).HasAuthenticator);
         Assert.Equal(1, (await host.SignInAsync(NewPassword)).Step);
-        Assert.Equal(401, (await host.GetAsync("me", stranger.AccessToken)).Status);
+        Assert.Equal(400, (await host.GetAsync("me", stranger.AccessToken)).Status);
     }
 
     // ── Change ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -196,10 +196,10 @@ public sealed class PasswordEndpointTests
 
         Assert.Equal(200, (await host.GetAsync("me", device.AccessToken)).Status);
         Assert.Equal(200, (await host.PostAsync("refresh", new { device.RefreshToken })).Status);
-        Assert.Equal(401, (await host.GetAsync("me", other.AccessToken)).Status);
-        Assert.Equal(401, (await host.PostAsync("refresh", new { other.RefreshToken })).Status);
+        Assert.Equal(400, (await host.GetAsync("me", other.AccessToken)).Status);
+        Assert.Equal(400, (await host.PostAsync("refresh", new { other.RefreshToken })).Status);
 
-        Assert.Equal((401, "InvalidCredentials"), (await host.SignInAsync()).Refusal);
+        Assert.Equal((400, "InvalidCredentials"), (await host.SignInAsync()).Refusal);
         Assert.Equal(1, (await host.SignInAsync(NewPassword)).Step);
     }
 
@@ -221,10 +221,10 @@ public sealed class PasswordEndpointTests
         for (var i = 1; i <= 10; i++)
             await ChangeAsync(host, device, "not my password", NewPassword);
 
-        Assert.Equal((429, "TooManyAttempts"), (await ChangeAsync(host, device, Password, NewPassword)).Refusal);
+        Assert.Equal((400, "TooManyAttempts"), (await ChangeAsync(host, device, Password, NewPassword)).Refusal);
         Assert.Equal(200, (await host.GetAsync("me", device.AccessToken)).Status);
 
-        Assert.Equal(401, (await host.PostAsync("password/change", new { CurrentPassword = Password, NewPassword })).Status);
+        Assert.Equal(400, (await host.PostAsync("password/change", new { CurrentPassword = Password, NewPassword })).Status);
     }
 
     [Fact]
@@ -302,7 +302,7 @@ public sealed class PasswordEndpointTests
 
         Assert.Equal((200, 1), (signedIn.Status, signedIn.Step));
         Assert.Equal(200, (await host.GetAsync("me", signedIn.Session.AccessToken)).Status);
-        Assert.Equal(401, (await host.GetAsync("me", old.AccessToken)).Status);
+        Assert.Equal(400, (await host.GetAsync("me", old.AccessToken)).Status);
         Assert.Equal(1, (await host.SignInAsync(NewPassword)).Step);
 
         // The value set one password.
@@ -350,7 +350,7 @@ public sealed class PasswordEndpointTests
 
         await host.ChangeAccountAsync(x => x.Blocked = true);
 
-        Assert.Equal((403, "SignInNotAllowed"), (await host.PostAsync("login/password", new { step.Pending, NewPassword })).Refusal);
+        Assert.Equal((400, "SignInNotAllowed"), (await host.PostAsync("login/password", new { step.Pending, NewPassword })).Refusal);
         Assert.True((await host.CustomersAsync())[0].RequireChangePassword);
     }
 

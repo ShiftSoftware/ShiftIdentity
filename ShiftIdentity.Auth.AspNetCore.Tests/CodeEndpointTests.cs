@@ -30,7 +30,7 @@ public sealed class CodeEndpointTests
 
         var sent = await host.PostAsync("codes/send", new { Purpose = 1, Phone = "+9647501234567" });
 
-        Assert.Equal(200, sent.Status);
+        Assert.Equal(202, sent.Status);
         Assert.True(sent.Entity.Get("ExpiresAt").GetDateTimeOffset() > DateTimeOffset.UtcNow);
         Assert.Equal(("sign-in", Phone), (outbox.Sent[^1].Purpose, outbox.Sent[^1].To));
 
@@ -72,7 +72,7 @@ public sealed class CodeEndpointTests
         var known = await host.PostAsync("codes/send", new { Purpose = 1, Phone });
         var unknown = await host.PostAsync("codes/send", new { Purpose = 1, Phone = Flow.OtherPhone });
 
-        Assert.Equal((200, 200), (known.Status, unknown.Status));
+        Assert.Equal((202, 202), (known.Status, unknown.Status));
         Assert.Equal(
             known.Entity.EnumerateObject().Select(x => (x.Name, x.Value.ValueKind)),
             unknown.Entity.EnumerateObject().Select(x => (x.Name, x.Value.ValueKind)));
@@ -125,15 +125,15 @@ public sealed class CodeEndpointTests
         outbox.Delivers = true;
 
         // A send that failed costs no wait.
-        Assert.Equal(200, (await host.PostAsync("codes/send", new { Purpose = 2, Phone })).Status);
+        Assert.Equal(202, (await host.PostAsync("codes/send", new { Purpose = 2, Phone })).Status);
 
         var tooSoon = await host.PostAsync("codes/send", new { Purpose = 2, Phone });
 
-        Assert.Equal((429, "ResendTooSoon"), tooSoon.Refusal);
+        Assert.Equal((400, "ResendTooSoon"), tooSoon.Refusal);
         Assert.True(tooSoon.Body.Get("Additional").Get("ResendAfter").GetDateTimeOffset() > DateTimeOffset.UtcNow);
 
-        Assert.Equal(200, (await host.PostAsync("codes/send", new { Purpose = 2, Email })).Status);
-        Assert.Equal((429, "TooManySends"), (await host.PostAsync("codes/send", new { Purpose = 2, Email })).Refusal);
+        Assert.Equal(202, (await host.PostAsync("codes/send", new { Purpose = 2, Email })).Status);
+        Assert.Equal((400, "TooManySends"), (await host.PostAsync("codes/send", new { Purpose = 2, Email })).Refusal);
     }
 
     [Fact]
@@ -152,9 +152,9 @@ public sealed class CodeEndpointTests
         Assert.Equal(200, (await host.GetAsync("me", owner.Session.AccessToken)).Status);
         Assert.Equal([(Phone, true)], await host.IdentifiersAsync());
 
-        Assert.Equal(401, (await host.GetAsync("me", stranger.AccessToken)).Status);
-        Assert.Equal(401, (await host.PostAsync("refresh", new { stranger.RefreshToken })).Status);
-        Assert.Equal((401, "InvalidCredentials"), (await host.SignInAsync()).Refusal);
+        Assert.Equal(400, (await host.GetAsync("me", stranger.AccessToken)).Status);
+        Assert.Equal(400, (await host.PostAsync("refresh", new { stranger.RefreshToken })).Status);
+        Assert.Equal((400, "InvalidCredentials"), (await host.SignInAsync()).Refusal);
         Assert.Empty((await host.CustomersAsync())[0].PasswordHash);
     }
 
@@ -168,8 +168,8 @@ public sealed class CodeEndpointTests
         outbox.Sent.Clear();
 
         // The email was typed and never proven: its holder may be a stranger to this account.
-        Assert.Equal(200, (await host.PostAsync("codes/send", new { Purpose = 1, Email })).Status);
-        Assert.Equal(200, (await host.PostAsync("password/forgot", new { Email })).Status);
+        Assert.Equal(202, (await host.PostAsync("codes/send", new { Purpose = 1, Email })).Status);
+        Assert.Equal(202, (await host.PostAsync("password/forgot", new { Email })).Status);
         Assert.Empty(outbox.Sent);
 
         // With nothing proven, the email reaches it.
@@ -205,7 +205,7 @@ public sealed class CodeEndpointTests
         var code = await host.SendCodeAsync(outbox);
 
         Assert.Equal((400, "CodeWrong"), (await host.PostAsync("login/code", new { Phone, Code = outbox.WrongCode })).Refusal);
-        Assert.Equal((403, "SignInNotAllowed"), (await host.PostAsync("login/code", new { Phone, Code = code })).Refusal);
+        Assert.Equal((400, "SignInNotAllowed"), (await host.PostAsync("login/code", new { Phone, Code = code })).Refusal);
     }
 
     [Fact]

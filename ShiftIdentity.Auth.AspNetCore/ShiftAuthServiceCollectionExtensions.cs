@@ -271,7 +271,10 @@ public static class ShiftAuthServiceCollectionExtensions
         where TSession : AuthSession<TSession>, new()
     {
         endpoints.Add(new(AuthEndpoints.SendCode, AuthEndpointGroups.Codes, HttpMethods.Post, "codes/send",
-            typeof(SendCodeEndpoint<TAccount, TSession>)));
+            typeof(SendCodeEndpoint<TAccount, TSession>))
+        {
+            SuccessStatus = StatusCodes.Status202Accepted,
+        });
 
         endpoints.Add(new(AuthEndpoints.SignInCode, AuthEndpointGroups.Codes, HttpMethods.Post, "login/code",
             typeof(CodeSignInEndpoint<TAccount, TSession>)));
@@ -284,7 +287,10 @@ public static class ShiftAuthServiceCollectionExtensions
         if (withCodes)
         {
             endpoints.Add(new(AuthEndpoints.ForgotPassword, AuthEndpointGroups.Password, HttpMethods.Post, "password/forgot",
-                typeof(ForgotPasswordEndpoint<TAccount, TSession>)));
+                typeof(ForgotPasswordEndpoint<TAccount, TSession>))
+            {
+                SuccessStatus = StatusCodes.Status202Accepted,
+            });
 
             endpoints.Add(new(AuthEndpoints.ResetPassword, AuthEndpointGroups.Password, HttpMethods.Post, "password/reset",
                 typeof(ResetPasswordEndpoint<TAccount, TSession>)));

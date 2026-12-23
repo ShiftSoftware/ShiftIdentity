@@ -203,7 +203,8 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
     }
 
     // A call with the access token. The API can refuse one before its time, because the session has ended: a refresh then
-    // either gets a new one or finds out that there is no session any more.
+    // either gets a new one or finds out that there is no session any more. The ready-made endpoints say so with a code,
+    // and the sample's own endpoint with ASP.NET Core's 401.
     private async Task<Answer<T>> SignedInAsync<T>(HttpMethod method, string route, object? body = null)
     {
         var tokens = await TokensAsync();
@@ -213,7 +214,7 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
 
         var answer = await SendAsync<T>(method, route, body, current.AccessToken);
 
-        if (answer.Status != HttpStatusCode.Unauthorized)
+        if (answer.Status != HttpStatusCode.Unauthorized && !SaysSignInAgain(answer))
             return answer;
 
         tokens = await TokensAsync(refused: current.AccessToken);
@@ -252,11 +253,13 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
             await storage.WriteAsync(renewed);
 
         // Only this says the session is over. When the API is busy or cannot be reached, the same token works later.
-        if (answer.Status == HttpStatusCode.Unauthorized)
+        if (SaysSignInAgain(answer))
             await EndAsync();
 
         return answer;
     }
+
+    private static bool SaysSignInAgain(Answer answer) => answer.Code is "SessionUnknown" or "SessionEnded";
 
     private static bool IsGood(SessionTokens tokens, string? refused)
     {
