@@ -168,16 +168,19 @@ public sealed class MfaEndpointTests
     }
 
     [Fact]
-    public async Task A_hosts_own_flow_turns_it_off_with_the_authenticator_of_its_keys()
+    public async Task A_hosts_own_flow_takes_the_code_of_a_sign_in_and_of_the_turn_off()
     {
         await using var host = await StartAsync(services: x => x.AddScoped<AuthAuthenticatorFlow, HeldFlow>());
 
         var (secret, session) = await host.EnableMfaAsync(await RegisterAsync(host), clock.Now);
 
+        var step = await host.SignInAsync();
+
         clock.Advance(30);
 
         HeldFlow.Held = true;
 
+        Assert.Equal((400, "TooManyAttempts"), (await host.ContinueAsync("login/mfa", step, new { Code = Code(secret) })).Refusal);
         Assert.Equal((400, "TooManyAttempts"), (await host.PostAsync("mfa/turn-off", new { Code = Code(secret) }, session.AccessToken)).Refusal);
 
         HeldFlow.Held = false;

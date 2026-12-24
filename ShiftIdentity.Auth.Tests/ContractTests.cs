@@ -106,7 +106,8 @@ public sealed class ContractTests
         AssertCodes(AuthResultCodes.Of, AuthSignInStatus.SignedIn);
         AssertCodes(AuthResultCodes.Of, AuthRefreshStatus.Refreshed);
         AssertCodes(AuthResultCodes.Of, AuthSignOutOthersStatus.SignedOutOthers);
-        AssertCodes(AuthResultCodes.Of, AuthTurnOffStatus.TurnedOff);
+        AssertCodes(AuthResultCodes.Of, AuthAuthenticatorStatus.Accepted);
+        AssertCodes(AuthResultCodes.Of, AuthPasswordLoginStatus.Proven);
         AssertCodes(AuthResultCodes.Of, AuthIdentifierSetResult.Set);
 
         Assert.All(Enum.GetValues<AuthPasswordFailure>(), x => Assert.True(Enum.IsDefined(AuthResultCodes.Of(x))));

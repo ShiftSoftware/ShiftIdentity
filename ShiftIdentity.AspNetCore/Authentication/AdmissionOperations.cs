@@ -213,12 +213,8 @@ internal static class AdmissionOperations
 
         var now = services.Clock.GetUtcNow();
 
-        if (!services.Authenticator.Accept(unit.Security, code, MfaMaterial.Policy(unit)))
-        {
-            FailedAttempt(services, unit, now, "InvalidMfa", op);
-
-            return Refuse(AuthenticationFailure.InvalidProof);
-        }
+        if (new Services.IdentityAuthenticatorFlow(services, unit, now, op).AcceptCode(code) is { } refusal)
+            return refusal;
 
         op.MfaProvenAt = now;
         unit.Audit("MfaCompleted", now, op.ID);
@@ -230,11 +226,20 @@ internal static class AdmissionOperations
         IdentityAdmissionServices services,
         IdentitySecurityTransaction unit,
         DateTimeOffset now,
-        string outcome,
-        AuthenticationOperation? operation = null)
+        string outcome)
     {
-        var op = operation ?? unit.Operation!;
+        var op = unit.Operation!;
 
+        CountAttempt(op, now);
+
+        services.ProofBudget.Fail(unit.Security);
+
+        unit.Audit(outcome, now, op.ID);
+    }
+
+    /// <summary>Counts a wrong proof on its operation; the fifth locks it. The user's own count is apart.</summary>
+    internal static void CountAttempt(AuthenticationOperation op, DateTimeOffset now)
+    {
         op.FailedAttempts++;
 
         if (op.FailedAttempts >= 5)
@@ -243,10 +248,6 @@ internal static class AdmissionOperations
             op.CompletedAt = now;
             ClearPreparedSecrets(op);
         }
-
-        services.ProofBudget.Fail(unit.Security);
-
-        unit.Audit(outcome, now, op.ID);
     }
 
     internal static void Finish(AuthenticationOperation op, DateTimeOffset now, bool cancelled = false)

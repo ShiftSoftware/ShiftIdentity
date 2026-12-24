@@ -189,8 +189,8 @@ public sealed class AuthPasswordSignIn
 
     /// <summary>
     /// Checks the password against the account as the host read it, outside its lock, and prepares a new hash when the
-    /// stored one is of an older form. An account without a password (an empty hash) is a wrong password, with the same
-    /// hashing work.
+    /// stored one is of an older form. An account without a password (an empty hash) is a wrong password. Both, and a wrong
+    /// password on an older hash, take the same hashing work.
     /// </summary>
     public AuthPasswordCheck Check(IPasswordAuthAccount account, string? password)
     {
@@ -201,9 +201,13 @@ public sealed class AuthPasswordSignIn
 
         var valid = AuthPasswordHash.Verify(password, account.Salt, account.PasswordHash);
 
-        var upgrade = valid && AuthPasswordHash.NeedsUpgrade(account.PasswordHash)
-            ? AuthPasswordHash.Create(password!)
-            : null;
+        var old = AuthPasswordHash.NeedsUpgrade(account.PasswordHash);
+        var upgrade = valid && old ? AuthPasswordHash.Create(password!) : null;
+
+        // An old hash is fast to check. Without this work a wrong password would be answered sooner than for an account that
+        // does not exist.
+        if (old && !valid)
+            AuthPasswordHash.Spend(password);
 
         return new(
             account.ID,

@@ -195,12 +195,26 @@ public static class AuthResultCodes
         _ => throw Unknown(status),
     };
 
-    public static AuthResultCode? Of(AuthTurnOffStatus status) => status switch
+    public static AuthResultCode? Of(AuthAuthenticatorStatus status) => status switch
     {
-        AuthTurnOffStatus.TurnedOff => null,
-        AuthTurnOffStatus.NotEnrolled => AuthResultCode.Conflict,
-        AuthTurnOffStatus.TooManyAttempts => AuthResultCode.TooManyAttempts,
-        AuthTurnOffStatus.WrongCode => AuthResultCode.CodeWrong,
+        AuthAuthenticatorStatus.Accepted => null,
+        AuthAuthenticatorStatus.NotEnrolled => AuthResultCode.Conflict,
+        AuthAuthenticatorStatus.TooManyAttempts => AuthResultCode.TooManyAttempts,
+        AuthAuthenticatorStatus.WrongCode => AuthResultCode.CodeWrong,
+        _ => throw Unknown(status),
+    };
+
+    /// <remarks><see cref="AuthPasswordLoginStatus.Refused"/> is a rule of the host's own, which has its own answer.</remarks>
+    public static AuthResultCode? Of(AuthPasswordLoginStatus status) => status switch
+    {
+        AuthPasswordLoginStatus.Proven => null,
+        AuthPasswordLoginStatus.Throttled => AuthResultCode.TooManyAttempts,
+        AuthPasswordLoginStatus.NoAccount => AuthResultCode.InvalidCredentials,
+        AuthPasswordLoginStatus.WrongPassword => AuthResultCode.InvalidCredentials,
+        AuthPasswordLoginStatus.CannotSignIn => AuthResultCode.SignInNotAllowed,
+        AuthPasswordLoginStatus.TooManyAttempts => AuthResultCode.TooManyAttempts,
+        AuthPasswordLoginStatus.Stale => AuthResultCode.Conflict,
+        AuthPasswordLoginStatus.Refused => AuthResultCode.SignInNotAllowed,
         _ => throw Unknown(status),
     };
 

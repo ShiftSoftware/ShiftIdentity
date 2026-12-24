@@ -12,7 +12,7 @@ using Xunit;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Tests;
 
-public sealed class PasswordSignInTests : IAsyncLifetime
+public sealed partial class PasswordSignInTests : IAsyncLifetime
 {
     private const string Password = "a long and correct password";
 

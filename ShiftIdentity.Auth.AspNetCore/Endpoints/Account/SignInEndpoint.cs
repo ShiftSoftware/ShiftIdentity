@@ -4,7 +4,6 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
-using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
@@ -41,9 +40,7 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
 
         await CheckAsync(request, context);
 
-        var (account, check) = await FindAsync(request, services, context);
-
-        var state = await AdmitAsync(account, check, services, context.CancellationToken);
+        var (account, state) = await ProveAsync(request, services, context);
 
         // Before every answer, so no later step starts for an account the host refuses.
         if (!await CanSignInAsync(account, context))
@@ -82,69 +79,26 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
     /// </summary>
     protected virtual Task OnSignedInAsync(TRequest request, TAccount account, TSession session, AuthEndpointContext context) => Task.CompletedTask;
 
-    private static async Task<(TAccount Account, AuthPasswordCheck Check)> FindAsync(
+    // The account whose password was right, and the security state it was right for.
+    private static async Task<(TAccount Account, AuthSecurityState State)> ProveAsync(
         TRequest request,
         AccountServices<TAccount, TSession> services,
         AuthEndpointContext context)
     {
+        var flow = new AccountPasswordLoginFlow<TAccount, TSession>(services);
         var username = request.Username.Trim();
 
-        var start = await services.PasswordSignIn.FindAsync(
+        var status = await flow.ProveAsync(
             KindOf(username),
             username,
+            request.Password,
             AccountServices<TAccount, TSession>.AddressOf(context),
             context.CancellationToken);
 
-        if (start.Status == AuthPasswordSignInStatus.Throttled)
-            throw context.Answers.Refuse(AuthResultCode.TooManyAttempts);
+        if (AuthResultCodes.Of(status) is { } refusal)
+            throw context.Answers.Refuse(refusal);
 
-        var account = start.AccountID is { } accountID
-            ? await services.Store.FindAsync(accountID, context.CancellationToken)
-            : null;
-
-        if (account is null)
-        {
-            AuthPasswordSignIn.CheckNoAccount(request.Password);
-
-            throw context.Answers.Refuse(AuthResultCode.InvalidCredentials);
-        }
-
-        // The slow hash, before the lock.
-        return (account, services.PasswordSignIn.Check((IPasswordAuthAccount)account, request.Password));
-    }
-
-    // Decides on the account as it is under the lock, and saves the count of a wrong password before refusing it.
-    // Returns the security state the password was right for.
-    private static async Task<AuthSecurityState> AdmitAsync(
-        TAccount account,
-        AuthPasswordCheck check,
-        AccountServices<TAccount, TSession> services,
-        CancellationToken cancellationToken)
-    {
-        await using var transaction = await services.Db.Database.BeginTransactionAsync(cancellationToken);
-
-        var state = await services.LockAsync(account, cancellationToken)
-            ?? throw services.Answers.Refuse(AuthResultCode.InvalidCredentials);
-
-        var withPassword = (IPasswordAuthAccount)account;
-        var admission = services.PasswordSignIn.Admit(check, withPassword, state);
-
-        if (admission == AuthPasswordAdmission.Proven)
-        {
-            services.PasswordSignIn.Upgrade(check, withPassword);
-
-            // The count is cleared by a sign-in that is complete. Cleared by the password alone, whoever knows it could try
-            // codes without end.
-            if (services.IsComplete(account, state))
-                services.Budget.Clear(state);
-        }
-
-        await services.CommitAsync(transaction, state, cancellationToken);
-
-        if (AuthResultCodes.Of(admission) is { } refusal)
-            throw services.Answers.Refuse(refusal);
-
-        return state;
+        return flow.Proven;
     }
 
     // An email has an @. A phone has digits and the signs numbers are written with. Anything else is a username, which a

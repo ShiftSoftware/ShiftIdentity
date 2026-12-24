@@ -3,11 +3,11 @@ using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Flows;
 
-/// <summary>What <see cref="AuthAuthenticatorFlow.TurnOff"/> did.</summary>
-public enum AuthTurnOffStatus
+/// <summary>What <see cref="AuthAuthenticatorFlow"/> did with a code.</summary>
+public enum AuthAuthenticatorStatus
 {
-    /// <summary>The authenticator is removed and the security version raised.</summary>
-    TurnedOff = 1,
+    /// <summary>The code is right and used up now, and what it was for is done.</summary>
+    Accepted = 1,
 
     /// <summary>The account has no authenticator; another device may have turned it off already.</summary>
     NotEnrolled = 2,
@@ -20,9 +20,9 @@ public enum AuthTurnOffStatus
 }
 
 /// <summary>
-/// An account turning off its own authenticator with a code of it, for every kind of host. ShiftIdentity's own sign-in and
-/// the ready-made endpoints both run it. Whether an account has one is on its state
-/// (<see cref="IAuthenticatorState.ProtectedTotpSecret"/>).
+/// A code of an account's authenticator, for every kind of host: taken at a sign-in or another step, or to turn the
+/// authenticator off. ShiftIdentity's own sign-in and the ready-made endpoints both run it. Whether an account has one is on
+/// its state (<see cref="IAuthenticatorState.ProtectedTotpSecret"/>).
 /// </summary>
 /// <remarks>
 /// The host calls it on the locked state, in its own transaction, and saves the state whatever the answer is: a wrong code
@@ -42,6 +42,41 @@ public class AuthAuthenticatorFlow
         this.budget = budget;
     }
 
+    /// <summary>Takes a code. A right one works once; a wrong one is counted.</summary>
+    /// <param name="state">The account's state, locked.</param>
+    /// <param name="code">The code the person typed.</param>
+    /// <param name="policy">How the host's codes are made.</param>
+    /// <param name="completes">
+    /// Whether the code completes what the account asked for, which clears the count of wrong proofs; false while a further
+    /// step is owed.
+    /// </param>
+    /// <exception cref="System.Security.Cryptography.CryptographicException">The account's secret cannot be opened.</exception>
+    public AuthAuthenticatorStatus AcceptCode(IAuthenticatorState state, string? code, AuthTotpPolicy policy, bool completes)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(policy);
+
+        if (state.ProtectedTotpSecret is null)
+            return AuthAuthenticatorStatus.NotEnrolled;
+
+        if (HasUsedAttempts(state))
+            return AuthAuthenticatorStatus.TooManyAttempts;
+
+        if (!authenticator.Accept(state, code, policy))
+        {
+            budget.Fail(state);
+
+            OnWrongCode(state);
+
+            return AuthAuthenticatorStatus.WrongCode;
+        }
+
+        if (completes)
+            ClearAttempts(state);
+
+        return AuthAuthenticatorStatus.Accepted;
+    }
+
     /// <summary>
     /// Removes the authenticator for a right code and raises the security version, which signs the account out everywhere.
     /// The host then gives the device that asked a new session.
@@ -50,32 +85,18 @@ public class AuthAuthenticatorFlow
     /// <param name="code">The code the person typed.</param>
     /// <param name="policy">How the host's codes are made.</param>
     /// <exception cref="System.Security.Cryptography.CryptographicException">The account's secret cannot be opened.</exception>
-    public AuthTurnOffStatus TurnOff(IAuthenticatorState state, string? code, AuthTotpPolicy policy)
+    public AuthAuthenticatorStatus TurnOff(IAuthenticatorState state, string? code, AuthTotpPolicy policy)
     {
-        ArgumentNullException.ThrowIfNull(state);
-        ArgumentNullException.ThrowIfNull(policy);
+        var status = AcceptCode(state, code, policy, completes: true);
 
-        if (state.ProtectedTotpSecret is null)
-            return AuthTurnOffStatus.NotEnrolled;
+        if (status != AuthAuthenticatorStatus.Accepted)
+            return status;
 
-        if (HasUsedAttempts(state))
-            return AuthTurnOffStatus.TooManyAttempts;
-
-        if (!authenticator.Accept(state, code, policy))
-        {
-            budget.Fail(state);
-
-            OnWrongCode(state);
-
-            return AuthTurnOffStatus.WrongCode;
-        }
-
-        ClearAttempts(state);
         Remove(state);
 
         state.SecurityVersion = checked(state.SecurityVersion + 1);
 
-        return AuthTurnOffStatus.TurnedOff;
+        return status;
     }
 
     /// <summary>Whether the account has no attempt left, so its code is refused unchecked.</summary>
@@ -86,7 +107,7 @@ public class AuthAuthenticatorFlow
     {
     }
 
-    /// <summary>Clears the count of wrong proofs after a right code. A host that clears it with the new session does nothing here.</summary>
+    /// <summary>Clears the count of wrong proofs after a code that completes. A host that clears it with the new session does nothing here.</summary>
     protected virtual void ClearAttempts(IAuthenticatorState state) => budget.Clear(state);
 
     /// <summary>Removes the authenticator, and whatever else the host keeps with it.</summary>

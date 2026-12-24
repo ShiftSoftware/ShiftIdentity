@@ -8,25 +8,38 @@ using static ShiftSoftware.ShiftIdentity.AspNetCore.Authentication.AdmissionRule
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 
 /// <summary>
-/// The shared turn-off of a user's own authenticator with what is the authority's own: a locked user, the audit row of a
-/// wrong code, and a recovery that ends with the authenticator. One is made for each request, inside the user's admission.
+/// The shared use of a user's authenticator with what is the authority's own: a locked user, the audit row of a wrong code,
+/// its count on the operation it is for, and a recovery that ends with the authenticator. One is made for each request,
+/// inside the user's admission.
 /// </summary>
-internal sealed class IdentityAuthenticatorFlow(IdentityAdmissionServices services, IdentitySecurityTransaction unit, DateTimeOffset now)
+/// <param name="services">The authority's services.</param>
+/// <param name="unit">The admission.</param>
+/// <param name="now">The time of the admission.</param>
+/// <param name="operation">The operation the code is a step of; null when a signed-in user turns the authenticator off.</param>
+internal sealed class IdentityAuthenticatorFlow(
+    IdentityAdmissionServices services,
+    IdentitySecurityTransaction unit,
+    DateTimeOffset now,
+    AuthenticationOperation? operation = null)
     : AuthAuthenticatorFlow(services.Authenticator, services.ProofBudget)
 {
+    /// <summary>Takes a code of the authenticator, and answers the refusal or null. The new session clears the count.</summary>
+    internal AuthenticationRefused? AcceptCode(string code) =>
+        RefusalOf(AcceptCode(unit.Security, code, MfaMaterial.Policy(unit), completes: false));
+
     /// <summary>Turns it off, and answers the refusal or null.</summary>
-    internal AuthenticationRefused? TurnOff(string code) => TurnOff(unit.Security, code, MfaMaterial.Policy(unit)) switch
-    {
-        AuthTurnOffStatus.TurnedOff => null,
-        AuthTurnOffStatus.NotEnrolled => Refuse(AuthenticationFailure.StaleOperation),
-        AuthTurnOffStatus.TooManyAttempts => Refuse(AuthenticationFailure.AttemptsExhausted),
-        _ => Refuse(AuthenticationFailure.InvalidProof),
-    };
+    internal AuthenticationRefused? TurnOff(string code) => RefusalOf(TurnOff(unit.Security, code, MfaMaterial.Policy(unit)));
 
     protected override bool HasUsedAttempts(IAuthenticatorState state) =>
         base.HasUsedAttempts(state) || unit.User.LockDownUntil > now.UtcDateTime;
 
-    protected override void OnWrongCode(IAuthenticatorState state) => unit.Audit("InvalidMfa", now);
+    protected override void OnWrongCode(IAuthenticatorState state)
+    {
+        if (operation is not null)
+            AdmissionOperations.CountAttempt(operation, now);
+
+        unit.Audit("InvalidMfa", now, operation?.ID);
+    }
 
     // The new session clears the count. A user who owes another step gets none, and keeps it.
     protected override void ClearAttempts(IAuthenticatorState state)
@@ -34,4 +47,12 @@ internal sealed class IdentityAuthenticatorFlow(IdentityAdmissionServices servic
     }
 
     protected override void Remove(IAuthenticatorState state) => AccountSecurityService.ApplyMfaTurnOff(unit, now);
+
+    private static AuthenticationRefused? RefusalOf(AuthAuthenticatorStatus status) => status switch
+    {
+        AuthAuthenticatorStatus.Accepted => null,
+        AuthAuthenticatorStatus.NotEnrolled => Refuse(AuthenticationFailure.StaleOperation),
+        AuthAuthenticatorStatus.TooManyAttempts => Refuse(AuthenticationFailure.AttemptsExhausted),
+        _ => Refuse(AuthenticationFailure.InvalidProof),
+    };
 }

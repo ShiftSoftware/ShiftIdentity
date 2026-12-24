@@ -10,6 +10,7 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Providers;
 using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
@@ -198,20 +199,9 @@ internal sealed partial class AccountServices<TAccount, TSession>
     /// <param name="clearBudget">Whether a right code clears the count; false while the sign-in is not complete.</param>
     public AuthResultCode? AcceptCode(AuthSecurityState state, string code, bool clearBudget = true)
     {
-        if (Budget.IsExhausted(state))
-            return AuthResultCode.TooManyAttempts;
+        var flow = provider.GetRequiredService<AuthAuthenticatorFlow>();
 
-        if (!Mfa!.Authenticator.Accept(state, code, Mfa.Policy))
-        {
-            Budget.Fail(state);
-
-            return AuthResultCode.CodeWrong;
-        }
-
-        if (clearBudget)
-            Budget.Clear(state);
-
-        return null;
+        return AuthResultCodes.Of(flow.AcceptCode(state, code, Mfa!.Policy, completes: clearBudget));
     }
 
     /// <summary>

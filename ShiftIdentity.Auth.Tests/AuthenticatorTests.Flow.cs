@@ -26,16 +26,16 @@ public sealed partial class AuthenticatorTests
         var flow = new AuthAuthenticatorFlow(Authenticator(), Budget());
         var state = Enrolled();
 
-        Assert.Equal(AuthTurnOffStatus.WrongCode, flow.TurnOff(state, Code(Secret, TimeSpan.FromMinutes(5)), Policy));
-        Assert.Equal(AuthTurnOffStatus.WrongCode, flow.TurnOff(state, null, Policy));
+        Assert.Equal(AuthAuthenticatorStatus.WrongCode, flow.TurnOff(state, Code(Secret, TimeSpan.FromMinutes(5)), Policy));
+        Assert.Equal(AuthAuthenticatorStatus.WrongCode, flow.TurnOff(state, null, Policy));
         Assert.Equal((2, 1L, 1L, true), (state.FailedProofs, state.SecurityVersion, state.FactorGeneration, state.ProtectedTotpSecret is not null));
 
-        Assert.Equal(AuthTurnOffStatus.TurnedOff, flow.TurnOff(state, Code(Secret), Policy));
+        Assert.Equal(AuthAuthenticatorStatus.Accepted, flow.TurnOff(state, Code(Secret), Policy));
         Assert.Equal((0, null, 2L, 2L), (state.FailedProofs, state.FailureWindowStart, state.SecurityVersion, state.FactorGeneration));
         Assert.Equal((null, null, 0), (state.ProtectedTotpSecret, state.LastAcceptedTotpStep, state.TotpProtectionVersion));
 
         // There is none now, which costs nothing.
-        Assert.Equal(AuthTurnOffStatus.NotEnrolled, flow.TurnOff(state, Code(Secret), Policy));
+        Assert.Equal(AuthAuthenticatorStatus.NotEnrolled, flow.TurnOff(state, Code(Secret), Policy));
         Assert.Equal((0, 2L, 2L), (state.FailedProofs, state.SecurityVersion, state.FactorGeneration));
     }
 
@@ -46,7 +46,7 @@ public sealed partial class AuthenticatorTests
         var code = Code(Secret);
 
         Assert.True(Authenticator().Accept(state, code, Policy));
-        Assert.Equal(AuthTurnOffStatus.WrongCode, new AuthAuthenticatorFlow(Authenticator(), Budget()).TurnOff(state, code, Policy));
+        Assert.Equal(AuthAuthenticatorStatus.WrongCode, new AuthAuthenticatorFlow(Authenticator(), Budget()).TurnOff(state, code, Policy));
         Assert.Equal((1, 1L), (state.FailedProofs, state.SecurityVersion));
     }
 
@@ -57,16 +57,36 @@ public sealed partial class AuthenticatorTests
         var state = Enrolled();
 
         for (var i = 0; i < 10; i++)
-            Assert.Equal(AuthTurnOffStatus.WrongCode, flow.TurnOff(state, "wrong", Policy));
+            Assert.Equal(AuthAuthenticatorStatus.WrongCode, flow.TurnOff(state, "wrong", Policy));
 
         var used = state.LastAcceptedTotpStep;
 
-        Assert.Equal(AuthTurnOffStatus.TooManyAttempts, flow.TurnOff(state, Code(Secret), Policy));
+        Assert.Equal(AuthAuthenticatorStatus.TooManyAttempts, flow.TurnOff(state, Code(Secret), Policy));
         Assert.Equal((10, used), (state.FailedProofs, state.LastAcceptedTotpStep));
 
         clock.Advance(TimeSpan.FromMinutes(15));
 
-        Assert.Equal(AuthTurnOffStatus.TurnedOff, flow.TurnOff(state, Code(Secret), Policy));
+        Assert.Equal(AuthAuthenticatorStatus.Accepted, flow.TurnOff(state, Code(Secret), Policy));
+    }
+
+    [Fact]
+    public void A_code_works_once_and_clears_the_count_only_when_it_completes()
+    {
+        var flow = new AuthAuthenticatorFlow(Authenticator(), Budget());
+        var state = Enrolled();
+
+        Assert.Equal(AuthAuthenticatorStatus.WrongCode, flow.AcceptCode(state, "wrong", Policy, completes: true));
+        Assert.Equal(AuthAuthenticatorStatus.Accepted, flow.AcceptCode(state, Code(Secret), Policy, completes: false));
+        Assert.Equal(1, state.FailedProofs);
+
+        Assert.Equal(AuthAuthenticatorStatus.WrongCode, flow.AcceptCode(state, Code(Secret), Policy, completes: true));
+        Assert.Equal(2, state.FailedProofs);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        // The authenticator and the sessions stay.
+        Assert.Equal(AuthAuthenticatorStatus.Accepted, flow.AcceptCode(state, Code(Secret), Policy, completes: true));
+        Assert.Equal((0, 1L, 1L, true), (state.FailedProofs, state.SecurityVersion, state.FactorGeneration, state.ProtectedTotpSecret is not null));
     }
 
     [Fact]
@@ -85,7 +105,7 @@ public sealed partial class AuthenticatorTests
         flow.Locked = true;
         state = Enrolled();
 
-        Assert.Equal(AuthTurnOffStatus.TooManyAttempts, flow.TurnOff(state, Code(Secret), Policy));
+        Assert.Equal(AuthAuthenticatorStatus.TooManyAttempts, flow.TurnOff(state, Code(Secret), Policy));
         Assert.NotNull(state.ProtectedTotpSecret);
     }
 

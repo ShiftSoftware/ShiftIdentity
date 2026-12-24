@@ -1,5 +1,3 @@
-using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
-using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using static ShiftSoftware.ShiftIdentity.AspNetCore.Authentication.AdmissionRules;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
@@ -42,75 +40,12 @@ public partial class AuthService
             if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge))
                 return Refuse(AuthenticationFailure.InvalidRequest);
 
-            // ShiftIdentity sets no attempt limits on sign-in, so the start is found or not.
-            var start = await services.PasswordSignIn.FindAsync(AuthIdentifierKind.Username, request.Username, null, ct);
+            var flow = new IdentityPasswordLoginFlow(
+                services,
+                startedAt,
+                (unit, provenAt, _) => ContinuePasswordLoginAsync(services, unit, request.CodeChallenge, startedAt, provenAt, ct));
 
-            if (start.AccountID is not { } userID)
-                return Refuse(AuthenticationFailure.InvalidProof);
-
-            var snapshot = await services.Store.ReadProofAsync(userID, services.Client, ct);
-
-            if (snapshot is null)
-                return Refuse(AuthenticationFailure.InvalidProof);
-
-            var check = services.PasswordSignIn.Check(snapshot.User, request.Password);
-
-            var provenAt = services.Clock.GetUtcNow();
-
-            services.Observe?.Invoke("PasswordProof");
-
-            return await services.Store.AdmitAsync<AuthOutcome>(snapshot.User.ID, null, services.Client, async unit =>
-            {
-                var now = services.Clock.GetUtcNow();
-
-                var refusal = CommonRefusal(services, unit, snapshot.Security.SecurityVersion, snapshot.Policy.Revision);
-
-                if (refusal is not null)
-                    return refusal;
-
-                if (snapshot.Security.FactorGeneration != unit.Security.FactorGeneration)
-                    return Refuse(AuthenticationFailure.StaleOperation);
-
-                // The counter the direct issuer (an Azure Functions login) keeps is ShiftIdentity's own lock.
-                var lockedDown = unit.User.LockDownUntil is { } lockedUntil && lockedUntil > now.UtcDateTime;
-
-                var admission = services.PasswordSignIn.Admit(check, unit.User, unit.Security, lockedDown);
-
-                switch (admission)
-                {
-                    case AuthPasswordAdmission.Stale:
-                        return Refuse(AuthenticationFailure.StaleOperation);
-
-                    case AuthPasswordAdmission.CannotSignIn:
-                        return Refuse(AuthenticationFailure.AccountUnavailable);
-
-                    case AuthPasswordAdmission.Exhausted:
-                        return Refuse(AuthenticationFailure.AttemptsExhausted);
-
-                    case AuthPasswordAdmission.WrongPassword:
-                        unit.Audit("InvalidPassword", now);
-
-                        return Refuse(AuthenticationFailure.InvalidProof);
-                }
-
-                if (now >= startedAt.AddMinutes(5))
-                    return Refuse(AuthenticationFailure.Expired);
-
-                // Only after a correct password, so the refusal never says which usernames are held to a tenant.
-                if (SignInMethodRefusal(services, unit.User, null, null) is { } method)
-                    return method;
-
-                // A correct password clears the counter the direct issuer (an Azure Functions login) keeps on the same
-                // account, and records the sign-in, also before a further step.
-                unit.User.LoginAttempts = 0;
-                unit.User.LockDownUntil = null;
-                unit.User.UserLog ??= new Data.Entities.UserLog();
-                unit.User.UserLog.LastSeen = now;
-
-                services.PasswordSignIn.Upgrade(check, unit.User);
-
-                return await ContinuePasswordLoginAsync(services, unit, request.CodeChallenge, startedAt, provenAt, ct);
-            }, ct);
+            return await flow.RunAsync(request.Username, request.Password, ct);
         });
 
     // All local restrictions use the locked staged policy/factor state.
