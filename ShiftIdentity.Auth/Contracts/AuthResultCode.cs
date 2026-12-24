@@ -6,9 +6,9 @@ using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 namespace ShiftSoftware.ShiftIdentity.Auth.Contracts;
 
 /// <summary>
-/// Why a request was refused, as a fixed name a program reads instead of the message text. The endpoints write the
-/// name (<c>InvalidCredentials</c>) into the answer; the names are the contract, and a name is never reused for
-/// another meaning. New codes are added at the end.
+/// Exactly why a request was refused, as a fixed name a program reads instead of the message text. The endpoints write the
+/// name (<c>InvalidCredentials</c>) as <see cref="RefusedAnswer.Reason"/>, beside its kind
+/// (<see cref="AuthFailureCode"/>). A name is never reused for another meaning, and new ones are added at the end.
 /// </summary>
 public enum AuthResultCode
 {
@@ -82,7 +82,7 @@ public enum AuthResultCode
     /// <summary>A store the request needs could not be read or written; nothing changed.</summary>
     Unavailable = 24,
 
-    /// <summary>The pending value has expired, or the account changed since it was given: start again.</summary>
+    /// <summary>The time for the steps has passed: start again.</summary>
     StepExpired = 25,
 
     /// <summary>
@@ -93,6 +93,18 @@ public enum AuthResultCode
 
     /// <summary>The ID token is not one the provider issued to this host for this sign-in, or it has expired: sign in there again.</summary>
     ProviderTokenRefused = 27,
+
+    /// <summary>The handle is not one that works for this step, or the verifier is not its own: start again.</summary>
+    StepUnknown = 28,
+
+    /// <summary>The session ended because the account's security changed (a new password, another authenticator): sign in again.</summary>
+    SessionOutdated = 29,
+
+    /// <summary>The account's security changed since the handle was given: start again.</summary>
+    StepOutdated = 30,
+
+    /// <summary>The account owes a step that is taken at a sign-in: sign in again.</summary>
+    ReauthenticationRequired = 31,
 }
 
 /// <summary>The code for each refusal the package's services answer; null for an answer that is not a refusal.</summary>
@@ -165,12 +177,20 @@ public static class AuthResultCodes
         _ => throw Unknown(status),
     };
 
+    /// <summary>The refusal of a session that ended for <paramref name="reason"/>.</summary>
+    public static AuthResultCode OfEnded(SessionRevokeReason? reason) => reason switch
+    {
+        SessionRevokeReason.AccountUnavailable => AuthResultCode.SignInNotAllowed,
+        SessionRevokeReason.SecurityVersionChanged => AuthResultCode.SessionOutdated,
+        _ => AuthResultCode.SessionEnded,
+    };
+
     public static AuthResultCode? Of(AuthSignOutOthersStatus status) => status switch
     {
         AuthSignOutOthersStatus.SignedOutOthers => null,
         AuthSignOutOthersStatus.UnknownToken => AuthResultCode.SessionUnknown,
         AuthSignOutOthersStatus.Ended => AuthResultCode.SessionEnded,
-        AuthSignOutOthersStatus.Held => AuthResultCode.SessionHeld,
+        AuthSignOutOthersStatus.Held => AuthResultCode.ReauthenticationRequired,
         _ => throw Unknown(status),
     };
 

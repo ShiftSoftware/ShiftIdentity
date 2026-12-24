@@ -32,7 +32,6 @@ internal static class AuthoritySignInEndpoints
         group.MapAuthEndpointSet(Set, options =>
         {
             options.Prefix = "";
-            options.AnswerFormat = new AuthOutcomeFormat();
 
             // Devices are stored only while refresh tokens rotate.
             options.Groups[AuthEndpointGroups.Sessions] = sessionRoutes;
@@ -40,14 +39,6 @@ internal static class AuthoritySignInEndpoints
 
             options.Configure(AuthEndpoints.SignInMfa, x => x.RequireAuthorization("IdentityLoginContinuation"));
         });
-    }
-
-    /// <summary>The outcome itself as the body, its <c>kind</c> saying which one it is.</summary>
-    private sealed class AuthOutcomeFormat : IAuthAnswerFormat
-    {
-        public IResult Write<T>(AuthEndpointResult<T> result) => Results.Json<T>(result.Body.Entity!, statusCode: result.StatusCode);
-
-        public Type? BodyOf(Type response) => null;
     }
 }
 

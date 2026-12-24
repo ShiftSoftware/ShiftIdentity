@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
+using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
@@ -18,21 +20,22 @@ public class SignInEndpoint<TAccount, TSession> : SignInEndpoint<TAccount, TSess
 /// </summary>
 /// <remarks>
 /// The steps, in order: <see cref="CheckAsync"/>, the attempt limits, the password, <see cref="CanSignInAsync"/>, the
-/// session, <see cref="OnSignedInAsync"/>. An account with an authenticator gets no session here: the answer is
-/// <see cref="SignInStep.Mfa"/> with a pending value, and <see cref="MfaSignInEndpoint{TAccount, TSession, TRequest}"/>
-/// takes its code. One that owes a new password is answered <see cref="SignInStep.ChangePassword"/> the same way, and
-/// <see cref="NewPasswordSignInEndpoint{TAccount, TSession, TRequest}"/> sets it.
+/// session, <see cref="OnSignedInAsync"/>. An account that owes a new password gets no session here: the answer is the step
+/// <see cref="AuthOperationStep.PasswordChange"/> with a handle, and
+/// <see cref="ChangePasswordCompleteEndpoint{TAccount, TSession, TRequest}"/> takes the password. One with an authenticator is
+/// answered <see cref="AuthOperationStep.ExistingMfa"/> the same way, and
+/// <see cref="MfaSignInEndpoint{TAccount, TSession, TRequest}"/> takes its code.
 /// </remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
 /// <typeparam name="TRequest">The request: the package's, or the host's with its own fields.</typeparam>
-public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequest, SignInResponse>
+public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequest, SignInAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
     where TRequest : SignInRequest
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<SignInResponse>> HandleAsync(TRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(TRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 
@@ -46,18 +49,19 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
         if (!await CanSignInAsync(account, context))
             throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
-        if (services.NextStep(account, state, request.DeviceID) is { } step)
-            return AuthEndpointResult<SignInResponse>.Ok(step);
+        if (services.NextStep(account, state, request.CodeChallenge, request.DeviceID) is { } step)
+            return AuthEndpointResult<SignInAnswer>.Ok(step);
 
-        var (session, tokens) = await services.StartSessionAsync(account, request.DeviceID, state.SecurityVersion, context.CancellationToken);
+        var (session, answer) = await services.StartSessionAsync(
+            account,
+            request.DeviceID,
+            state.SecurityVersion,
+            null,
+            context.CancellationToken);
 
         await OnSignedInAsync(request, account, session, context);
 
-        return AuthEndpointResult<SignInResponse>.Ok(new()
-        {
-            Step = SignInStep.SignedIn,
-            Session = tokens,
-        });
+        return AuthEndpointResult<SignInAnswer>.Ok(answer);
     }
 
     /// <summary>
@@ -83,9 +87,11 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
         AccountServices<TAccount, TSession> services,
         AuthEndpointContext context)
     {
+        var username = request.Username.Trim();
+
         var start = await services.PasswordSignIn.FindAsync(
-            KindOf(request.Identifier),
-            request.Identifier,
+            KindOf(username),
+            username,
             AccountServices<TAccount, TSession>.AddressOf(context),
             context.CancellationToken);
 
@@ -134,10 +140,6 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
         }
 
         await services.CommitAsync(transaction, state, cancellationToken);
-
-        // That an account is blocked is for someone who knows its password.
-        if (admission == AuthPasswordAdmission.CannotSignIn && !check.Valid)
-            throw services.Answers.Refuse(AuthResultCode.InvalidCredentials);
 
         if (AuthResultCodes.Of(admission) is { } refusal)
             throw services.Answers.Refuse(refusal);

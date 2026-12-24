@@ -28,13 +28,13 @@ public class CodeSignInEndpoint<TAccount, TSession> : CodeSignInEndpoint<TAccoun
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
 /// <typeparam name="TRequest">The request: the package's, or the host's with its own fields.</typeparam>
-public class CodeSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequest, SignInResponse>
+public class CodeSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequest, SignInAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
     where TRequest : CodeSignInRequest
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<SignInResponse>> HandleAsync(TRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(TRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 
@@ -48,18 +48,19 @@ public class CodeSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRe
         if (!await CanSignInAsync(account, context))
             throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
-        if (services.NextStep(account, state, request.DeviceID) is { } step)
-            return AuthEndpointResult<SignInResponse>.Ok(step);
+        if (services.NextStep(account, state, request.CodeChallenge, request.DeviceID) is { } step)
+            return AuthEndpointResult<SignInAnswer>.Ok(step);
 
-        var (session, tokens) = await services.StartSessionAsync(account, request.DeviceID, state.SecurityVersion, context.CancellationToken);
+        var (session, answer) = await services.StartSessionAsync(
+            account,
+            request.DeviceID,
+            state.SecurityVersion,
+            null,
+            context.CancellationToken);
 
         await OnSignedInAsync(request, account, session, context);
 
-        return AuthEndpointResult<SignInResponse>.Ok(new()
-        {
-            Step = SignInStep.SignedIn,
-            Session = tokens,
-        });
+        return AuthEndpointResult<SignInAnswer>.Ok(answer);
     }
 
     /// <summary>

@@ -17,12 +17,12 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
 /// </remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
-public class ResetPasswordEndpoint<TAccount, TSession> : AuthEndpoint<ResetPasswordRequest, AuthNoResponse>
+public class ResetPasswordEndpoint<TAccount, TSession> : AuthEndpoint<ResetPasswordRequest, ReturnToLoginAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<AuthNoResponse>> HandleAsync(ResetPasswordRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<ReturnToLoginAnswer>> HandleAsync(ResetPasswordRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 
@@ -43,7 +43,7 @@ public class ResetPasswordEndpoint<TAccount, TSession> : AuthEndpoint<ResetPassw
 
         await OnResetAsync(request, account, context);
 
-        return new();
+        return AuthEndpointResult<ReturnToLoginAnswer>.Ok(new());
     }
 
     /// <summary>

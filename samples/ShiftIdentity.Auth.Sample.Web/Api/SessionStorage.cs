@@ -6,10 +6,10 @@ namespace ShiftIdentity.Auth.Sample.Web.Api;
 /// <summary>Where this device keeps its session.</summary>
 public interface ISessionStorage
 {
-    ValueTask<SessionTokens?> ReadAsync();
+    ValueTask<StoredTokens?> ReadAsync();
 
     /// <summary>Keeps the tokens, or forgets them when given none.</summary>
-    ValueTask WriteAsync(SessionTokens? tokens);
+    ValueTask WriteAsync(StoredTokens? tokens);
 
     /// <summary>This device's own ID, made once: the device list shows it, and a new sign-in here replaces the old one.</summary>
     ValueTask<string> DeviceIDAsync();
@@ -32,9 +32,9 @@ public sealed class BrowserSessionStorage(ILocalStorageService storage, IJSRunti
 
     private Task<IJSObjectReference>? script;
 
-    public ValueTask<SessionTokens?> ReadAsync() => storage.GetItemAsync<SessionTokens>(SessionKey);
+    public ValueTask<StoredTokens?> ReadAsync() => storage.GetItemAsync<StoredTokens>(SessionKey);
 
-    public ValueTask WriteAsync(SessionTokens? tokens)
+    public ValueTask WriteAsync(StoredTokens? tokens)
     {
         return tokens is null
             ? storage.RemoveItemAsync(SessionKey)

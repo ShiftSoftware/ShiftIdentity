@@ -1,63 +1,65 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 
 /// <summary><see cref="MfaSignInEndpoint{TAccount, TSession, TRequest}"/> with the package's own request.</summary>
-public class MfaSignInEndpoint<TAccount, TSession> : MfaSignInEndpoint<TAccount, TSession, MfaSignInRequest>
+public class MfaSignInEndpoint<TAccount, TSession> : MfaSignInEndpoint<TAccount, TSession, MfaCodeRequest>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new();
 
 /// <summary>
-/// Finishes a sign-in that answered <see cref="SignInStep.Mfa"/>, with a code of the account's authenticator. Each code
-/// signs in once, and a wrong one counts against the account like a wrong password.
+/// Finishes a sign-in that answered <see cref="AuthOperationStep.ExistingMfa"/>, with a code of the account's authenticator.
+/// Each code signs in once, and a wrong one counts against the account like a wrong password.
 /// </summary>
 /// <remarks>
-/// The steps, in order: <see cref="CheckAsync"/>, the pending sign-in and the code, <see cref="CanSignInAsync"/>, the
-/// session, <see cref="OnSignedInAsync"/>.
+/// The steps, in order: <see cref="CheckAsync"/>, the operation and the code, <see cref="CanSignInAsync"/>, the session,
+/// <see cref="OnSignedInAsync"/>.
 /// </remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
 /// <typeparam name="TRequest">The request: the package's, or the host's with its own fields.</typeparam>
-public class MfaSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequest, SignInResponse>
+public class MfaSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequest, SignInAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
-    where TRequest : MfaSignInRequest
+    where TRequest : MfaCodeRequest
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<SignInResponse>> HandleAsync(TRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(TRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
-        var pending = services.Mfa!.Steps.ReadSignIn(request.Pending)
-            ?? throw context.Answers.Refuse(AuthResultCode.StepExpired);
+        var operation = services.ReadOperation(context, request, AuthOperationStep.ExistingMfa);
+        var (account, _) = await services.OperationAccountAsync(operation, context.CancellationToken);
 
-        var account = await services.Store.FindAsync(pending.AccountID, context.CancellationToken)
-            ?? throw context.Answers.Refuse(AuthResultCode.StepExpired);
-
-        var state = await AdmitAsync(request.Code, account, pending, services, context.CancellationToken);
+        var state = await services.TakeStepAsync(
+            operation,
+            account,
+            state => services.AcceptCode(state, request.Code),
+            context.CancellationToken);
 
         if (!await CanSignInAsync(account, context))
             throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
-        if (services.NextStep(account, state, pending.DeviceID, requireMfa: false) is { } step)
-            return AuthEndpointResult<SignInResponse>.Ok(step);
+        // Asked for since the password was checked: the next sign-in starts with it.
+        if (services.OwesPassword(account, operation.Provider))
+            return AuthEndpointResult<SignInAnswer>.Ok(new() { Challenge = services.OwedPasswordStep() });
 
-        var (session, tokens) = await services.StartSessionAsync(account, pending.DeviceID, pending.SecurityVersion, context.CancellationToken);
+        var (session, answer) = await services.StartSessionAsync(
+            account,
+            operation.DeviceID,
+            state.SecurityVersion,
+            operation.Provider,
+            context.CancellationToken);
 
         await OnSignedInAsync(request, account, session, context);
 
-        return AuthEndpointResult<SignInResponse>.Ok(new()
-        {
-            Step = SignInStep.SignedIn,
-            Session = tokens,
-        });
+        return AuthEndpointResult<SignInAnswer>.Ok(answer);
     }
 
     /// <summary>
@@ -74,42 +76,4 @@ public class MfaSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReq
 
     /// <summary>The host's own work after the session was saved.</summary>
     protected virtual Task OnSignedInAsync(TRequest request, TAccount account, TSession session, AuthEndpointContext context) => Task.CompletedTask;
-
-    // Decides on the account as it is under the lock, and saves the count of a wrong code before refusing it.
-    // Returns the security state the proofs were right for.
-    private static async Task<AuthSecurityState> AdmitAsync(
-        string code,
-        TAccount account,
-        AuthPendingSignIn pending,
-        AccountServices<TAccount, TSession> services,
-        CancellationToken cancellationToken)
-    {
-        await using var transaction = await services.Db.Database.BeginTransactionAsync(cancellationToken);
-
-        var state = await services.LockAsync(account, cancellationToken);
-
-        // The password or the authenticator changed since the password was checked.
-        if (state is null
-            || !state.HasAuthenticator
-            || state.SecurityVersion != pending.SecurityVersion
-            || state.FactorGeneration != pending.FactorGeneration)
-        {
-            throw services.Answers.Refuse(AuthResultCode.StepExpired);
-        }
-
-        if (!account.CanSignIn)
-            throw services.Answers.Refuse(AuthResultCode.SignInNotAllowed);
-
-        var refusal = services.AcceptCode(state, code, clearBudget: services.IsComplete(account, state, requireMfa: false));
-
-        await services.CommitAsync(transaction, state, cancellationToken);
-
-        if (refusal == AuthResultCode.CodeWrong)
-            throw services.Answers.Refuse(AuthResultCode.CodeWrong, nameof(MfaSignInRequest.Code));
-
-        if (refusal is { } other)
-            throw services.Answers.Refuse(other);
-
-        return state;
-    }
 }

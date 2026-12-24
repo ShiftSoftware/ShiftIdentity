@@ -11,6 +11,7 @@ using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
+using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.Throttling;
@@ -27,6 +28,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
     where TSession : AuthSession<TSession>, new()
 {
     private const string RegistrationScope = "register-address";
+    private const string ProviderClaim = "idp";
 
     private readonly IServiceProvider provider;
     private readonly ShiftAuthRegistration registration;
@@ -47,6 +49,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
         AuthProofBudget budget,
         AuthThrottle throttle,
         AuthThrottleSecret throttleSecret,
+        AuthOperations operations,
         AuthAnswers answers)
     {
         this.provider = provider;
@@ -54,6 +57,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
         this.throttle = throttle;
         this.throttleSecret = throttleSecret;
         Answers = answers;
+        Operations = operations;
 
         Db = (DbContext)provider.GetRequiredService(registration.DbContextType);
         Options = options;
@@ -69,6 +73,9 @@ internal sealed partial class AccountServices<TAccount, TSession>
 
     /// <summary>The package's refusals, said in the request's language.</summary>
     public AuthAnswers Answers { get; }
+
+    /// <summary>The handles that carry a caller from one request to the next.</summary>
+    public AuthOperations Operations { get; }
 
     public DbContext Db { get; }
 
@@ -99,9 +106,6 @@ internal sealed partial class AccountServices<TAccount, TSession>
     /// <summary>The sign-in providers; null while the host has none on.</summary>
     public ProviderServices? Providers => provider.GetService<ProviderServices>();
 
-    /// <summary>The values that carry a sign-in to its new password.</summary>
-    public AuthPendingSteps NewPasswordSteps => provider.GetRequiredService<NewPasswordServices>().Steps;
-
     // Asked for only when a host extended a type: without that there is nothing to map and the host may have no mapper.
     public IMapper Mapper => provider.GetRequiredService<IMapper>();
 
@@ -129,15 +133,16 @@ internal sealed partial class AccountServices<TAccount, TSession>
         if (context.User.AccountID() is not { } accountID || context.User.SessionID() is not { } sessionID)
             throw Answers.Refuse(AuthResultCode.SessionUnknown);
 
-        // The access token outlives a sign-out by its lifetime, so the session itself is asked.
-        if (!await Sessions.IsLiveAsync(accountID, sessionID, context.CancellationToken))
-            throw Answers.Refuse(AuthResultCode.SessionEnded);
+        var account = await Store.FindAsync(accountID, context.CancellationToken);
 
-        var account = await Store.FindAsync(accountID, context.CancellationToken)
-            ?? throw Answers.Refuse(AuthResultCode.SessionUnknown);
-
-        if (!account.CanSignIn)
+        if (account is not { CanSignIn: true })
             throw Answers.Refuse(AuthResultCode.SignInNotAllowed);
+
+        // The access token outlives a sign-out by its lifetime, so the session itself is asked.
+        var session = await Sessions.ReadStateAsync(accountID, sessionID, context.CancellationToken);
+
+        if (!session.Live)
+            throw Answers.Refuse(await EndedAsync(accountID, session.Reason, context.CancellationToken));
 
         return account;
     }
@@ -210,15 +215,15 @@ internal sealed partial class AccountServices<TAccount, TSession>
     }
 
     /// <summary>
-    /// Runs a change of the account's security for one of its sessions, and saves it. One that raises the security version
-    /// signs out every other session. A refusal is thrown after what it counted was saved.
+    /// Runs a change of the account's security for one of its sessions, and saves it. It raises the security version, which
+    /// signs out every device, and the one asking gets a new session. A refusal is thrown after what it counted was saved.
     /// </summary>
     /// <param name="account">The account.</param>
-    /// <param name="sessionID">The session asking, which stays signed in.</param>
+    /// <param name="sessionID">The session asking.</param>
     /// <param name="change">Changes the locked state and answers null, or the refusal. It may run more than once.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <remarks>The account is read again under the lock, so the change may be on it too.</remarks>
-    public async Task ChangeSecurityAsync(
+    public async Task<(TSession Session, SignInAnswer Answer)> ChangeSecurityAsync(
         TAccount account,
         long sessionID,
         Func<AuthSecurityState, AuthResultCode?> change,
@@ -226,34 +231,31 @@ internal sealed partial class AccountServices<TAccount, TSession>
     {
         AuthResultCode? refusal = null;
 
-        var live = await Sessions.ChangeSecurityAsync(
+        var result = await Sessions.ChangeSecurityAsync(
             account.ID,
             sessionID,
             async token =>
             {
                 var state = await LockAsync(account, token)
-                    ?? throw Answers.Refuse(AuthResultCode.SessionUnknown);
+                    ?? throw Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
                 refusal = change(state);
 
                 await SaveAsync(account, state, token);
             },
+            SessionHooks(provider: null),
             cancellationToken);
 
-        if (!live)
-            throw Answers.Refuse(AuthResultCode.SessionEnded);
+        if (!result.Live)
+            throw Answers.Refuse(await EndedAsync(account.ID, result.Reason, cancellationToken));
 
-        if (refusal is not { } code)
-            return;
+        if (refusal is { } code)
+            throw RefuseProof(code);
 
-        // The requests that end here name the same thing the same way.
-        throw code switch
-        {
-            AuthResultCode.CodeWrong => Answers.Refuse(code, nameof(MfaActivateRequest.Code)),
-            AuthResultCode.PasswordWrong => Answers.Refuse(code, nameof(ChangePasswordRequest.CurrentPassword)),
-            AuthResultCode.PasswordSameAsCurrent => Answers.Refuse(code, nameof(ChangePasswordRequest.NewPassword)),
-            _ => Answers.Refuse(code),
-        };
+        // A change that raised no version leaves the session as it is, and has no new tokens to answer.
+        var tokens = result.Tokens ?? throw new InvalidOperationException("The change did not raise the security version.");
+
+        return (result.Session!, new() { Session = await TokensOfAsync(account, tokens, cancellationToken) });
     }
 
     private async Task SaveAsync(TAccount? account, AuthSecurityState state, CancellationToken cancellationToken)
@@ -266,15 +268,16 @@ internal sealed partial class AccountServices<TAccount, TSession>
 
     /// <summary>
     /// A session for an account whose proofs were right. <paramref name="securityVersion"/> is the account's version they
-    /// were right for.
+    /// were right for, and <paramref name="provider"/> the provider that proved the person, if one did.
     /// </summary>
-    public async Task<(TSession Session, SessionResponse Tokens)> StartSessionAsync(
+    public async Task<(TSession Session, SignInAnswer Answer)> StartSessionAsync(
         TAccount account,
         string? deviceID,
         long securityVersion,
+        AuthProvider? provider,
         CancellationToken cancellationToken)
     {
-        var result = await Sessions.SignInAsync(account, deviceID, cancellationToken);
+        var result = await Sessions.SignInAsync(account, deviceID, SessionHooks(provider), cancellationToken);
 
         if (AuthResultCodes.Of(result.Status) is { } refusal)
             throw Answers.Refuse(refusal);
@@ -290,7 +293,53 @@ internal sealed partial class AccountServices<TAccount, TSession>
             throw Answers.Refuse(AuthResultCode.Conflict);
         }
 
-        return (session, SessionResponse.From(result.Tokens!));
+        return (session, new() { Session = await TokensOfAsync(account, result.Tokens!, cancellationToken) });
+    }
+
+    /// <summary>A session's tokens as they are answered, with the account a screen shows.</summary>
+    public async Task<SessionTokens> TokensOfAsync(TAccount account, AuthTokens tokens, CancellationToken cancellationToken)
+    {
+        var now = Operations.Now;
+
+        return new()
+        {
+            Token = tokens.AccessToken,
+            TokenLifeTimeInSeconds = SecondsUntil(tokens.AccessTokenExpiresAt),
+            RefreshToken = tokens.RefreshToken,
+            RefreshTokenLifeTimeInSeconds = tokens.RefreshTokenExpiresAt is { } end ? SecondsUntil(end) : null,
+            UserData = await UserOfAsync(account, cancellationToken),
+        };
+
+        long SecondsUntil(DateTimeOffset at) => (long)Math.Round((at - now).TotalSeconds);
+    }
+
+    private async Task<SessionUser> UserOfAsync(TAccount account, CancellationToken cancellationToken)
+    {
+        var identifiers = await Identifiers.ListAsync(account.ID, cancellationToken);
+
+        var email = (account as IEmailAuthAccount)?.Email;
+        var phone = (account as IPhoneAuthAccount)?.Phone;
+
+        var user = new SessionUser
+        {
+            ID = Encode(account.ID),
+            Username = identifiers.FirstOrDefault(x => x.Kind == AuthIdentifierKind.Username)?.Key ?? email ?? phone ?? "",
+        };
+
+        if (!string.IsNullOrEmpty(email))
+            user.Emails = [new(email, IsVerified(AuthIdentifierKind.Email, email))];
+
+        if (!string.IsNullOrEmpty(phone))
+            user.Phones = [new(phone, IsVerified(AuthIdentifierKind.Phone, phone))];
+
+        return Options.UserData?.Invoke(account, user) ?? user;
+
+        bool IsVerified(AuthIdentifierKind kind, string value)
+        {
+            var key = Keys.Normalize(kind, value);
+
+            return identifiers.Any(x => x.Kind == kind && x.Key == key && x.Verified);
+        }
     }
 
     /// <summary>The answer for the account: the host's extra fields from its map, then the package's own from the interfaces.</summary>
@@ -309,39 +358,16 @@ internal sealed partial class AccountServices<TAccount, TSession>
     }
 
     /// <summary>
-    /// An ID in an answer, as the host encodes the account's everywhere else: by the view DTO of its repository. A session's
-    /// is encoded the same way.
+    /// The account's ID in an answer, as the host encodes it everywhere else: by the view DTO of its repository.
     /// </summary>
-    public string Encode(long id)
+    private string Encode(long id)
     {
         if (registration.AccountStore.ViewType is { } view && provider.GetService<IHashIdService>() is { } hashIds)
             return hashIds.Encode(id, view);
 
         return id.ToString(CultureInfo.InvariantCulture);
     }
-
-    /// <summary>The ID that <see cref="Encode"/> made a text of, or null when it made no such text.</summary>
-    public long? Decode(string text)
-    {
-        if (registration.AccountStore.ViewType is { } view && provider.GetService<IHashIdService>() is { } hashIds)
-        {
-            try
-            {
-                // A text that is not one of the host's hash IDs decodes to 0, which no row has.
-                return hashIds.Decode(text, view) is > 0 and var decoded ? decoded : null;
-            }
-            catch (Exception exception) when (exception is FormatException or OverflowException)
-            {
-                return null;
-            }
-        }
-
-        return long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
-    }
 }
-
-/// <summary>The steps of a sign-in that ends with a new password. Registered only while passwords are on.</summary>
-internal sealed record NewPasswordServices(AuthPendingSteps Steps);
 
 /// <summary>The key the throttle's values are hashed with.</summary>
 internal sealed record AuthThrottleSecret(byte[] Value);

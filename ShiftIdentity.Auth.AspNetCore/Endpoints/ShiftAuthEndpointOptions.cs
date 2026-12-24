@@ -23,12 +23,10 @@ public sealed class ShiftAuthEndpointOptions
     /// </summary>
     /// <remarks>
     /// A sign-in can answer a next step: keep <see cref="AuthEndpoints.SignInMfa"/> while accounts have an authenticator, and
-    /// <see cref="AuthEndpoints.SignInNewPassword"/> while a password can be set to be changed.
+    /// <see cref="AuthEndpoints.ChangePasswordComplete"/> and <see cref="AuthEndpoints.ChangePasswordMfa"/> while a password can
+    /// be set to be changed.
     /// </remarks>
     public AuthSwitches Endpoints { get; } = new();
-
-    /// <summary>How the answers are written; in ShiftEntity's response unless set.</summary>
-    public IAuthAnswerFormat AnswerFormat { get; set; } = new ShiftEntityAnswerFormat();
 
     internal Dictionary<string, List<Action<RouteHandlerBuilder>>> Conventions { get; } = new(StringComparer.OrdinalIgnoreCase);
 

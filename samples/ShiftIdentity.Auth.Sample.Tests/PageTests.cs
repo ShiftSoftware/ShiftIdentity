@@ -70,7 +70,7 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
         await SubmitAsync(page);
         page.WaitForAssertion(() => Assert.Contains("Password is required.", page.Markup));
 
-        await TypeAsync(page, "Identifier", Phone);
+        await TypeAsync(page, "Username", Phone);
         await TypeAsync(page, "Password", "another long password");
 
         await SubmitAsync(page);
@@ -89,24 +89,21 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
     {
         await RegisterAsync();
 
-        var setup = (await Account.SetUpMfaAsync(Password, code: null)).Entity!;
-        var app = new Totp(Base32Encoding.ToBytes(setup.ManualKey));
-
-        Assert.True((await Account.ActivateMfaAsync(setup.Pending, app.ComputeTotp())).Entity!.Enabled);
+        var app = await SetUpAuthenticatorAsync();
 
         await Account.SignOutAsync();
         await host.ForgetLastMfaCodeAsync();
 
         var page = Render<SignIn>();
 
-        await TypeAsync(page, "Identifier", Phone);
+        await TypeAsync(page, "Username", Phone);
         await TypeAsync(page, "Password", Password);
         await SubmitAsync(page);
 
         page.WaitForAssertion(() => Assert.Equal("Your authenticator", page.Find("h1").TextContent));
         Assert.Null(storage.Tokens);
 
-        await TypeAsync(page, "Code", "12");
+        await TypeAsync(page, "Code", "000000");
         await SubmitAsync(page);
         page.WaitForAssertion(() => Assert.Contains("The code is wrong.", page.Markup));
 
@@ -124,7 +121,7 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
 
         var page = Render<SignIn>();
 
-        await TypeAsync(page, "Identifier", Phone);
+        await TypeAsync(page, "Username", Phone);
         await TypeAsync(page, "Password", Password);
         await SubmitAsync(page);
 
@@ -150,7 +147,7 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
 
         var page = Render<SignIn>();
 
-        await TypeAsync(page, "Identifier", Phone);
+        await TypeAsync(page, "Username", Phone);
         await TypeAsync(page, "Password", Password);
         await SubmitAsync(page);
 
@@ -222,6 +219,114 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_password_is_changed_with_a_code_of_the_authenticator_and_this_device_stays_signed_in()
+    {
+        const string newPassword = "a short walk by the sea";
+
+        await RegisterAsync();
+
+        var app = await SetUpAuthenticatorAsync();
+        var before = storage.Tokens;
+
+        await host.ForgetLastMfaCodeAsync();
+
+        var page = Render<ChangePassword>();
+
+        await TypeAsync(page, "CurrentPassword", "another long password");
+        await TypeAsync(page, "NewPassword", Password);
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("The password is wrong.", page.Markup));
+
+        await TypeAsync(page, "CurrentPassword", Password);
+        await SubmitAsync(page);
+        page.WaitForElement("#PasswordCode");
+
+        // The code is right, and the new password is not: the next press goes on from there.
+        await TypeAsync(page, "PasswordCode", app.ComputeTotp());
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("The new password is the current one.", page.Markup));
+
+        await TypeAsync(page, "NewPassword", newPassword);
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Equal("", page.Find("#NewPassword").GetAttribute("value") ?? ""));
+
+        Assert.NotEqual(before, storage.Tokens);
+        Assert.True((await Account.MeAsync()).Succeeded);
+        Assert.Equal(StepKind.Authenticator, (await Account.SignInAsync(Phone, newPassword)).Body?.Challenge?.Step);
+    }
+
+    [Fact]
+    public async Task The_authenticator_is_set_up_replaced_and_turned_off()
+    {
+        await RegisterAsync();
+
+        var page = Render<Authenticator>();
+
+        page.WaitForElement("#Password");
+        await TypeAsync(page, "Password", "another long password");
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("The password is wrong.", page.Markup));
+
+        await TypeAsync(page, "Password", Password);
+        await SubmitAsync(page);
+
+        var app = Shown(page);
+
+        await TypeAsync(page, "Code", app.ComputeTotp());
+        await SubmitAsync(page);
+        page.WaitForElement(".turn-off");
+
+        // Another one in its place, with a code of the first.
+        await host.ForgetLastMfaCodeAsync();
+        await TypeAsync(page, "Code", app.ComputeTotp());
+        await SubmitAsync(page);
+
+        app = Shown(page);
+
+        await TypeAsync(page, "Code", app.ComputeTotp());
+        await SubmitAsync(page);
+        page.WaitForElement(".turn-off");
+
+        await host.ForgetLastMfaCodeAsync();
+        await TypeAsync(page, "Code", app.ComputeTotp());
+        await page.InvokeAsync(() => page.Find(".turn-off").Click());
+        page.WaitForElement("#Password");
+
+        Assert.False((await Account.MfaStatusAsync()).Body!.Enrolled);
+    }
+
+    // The authenticator app, with the key that the page shows.
+    private static Totp Shown(IRenderedComponent<IComponent> page)
+    {
+        return new(Base32Encoding.ToBytes(page.WaitForElement(".manual-key").TextContent));
+    }
+
+    [Fact]
+    public async Task The_devices_are_listed_and_the_others_signed_out()
+    {
+        await RegisterAsync();
+
+        var other = storage.Tokens!;
+
+        storage.DeviceID = "another-device";
+
+        await Account.SignInAsync(Phone, Password);
+
+        var page = Render<Devices>();
+
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".device").Count));
+
+        await page.InvokeAsync(() => page.Find(".sign-out-others").Click());
+        page.WaitForAssertion(() => Assert.Single(page.FindAll(".device")));
+        Assert.True((await Account.MeAsync()).Succeeded);
+
+        storage.Tokens = other;
+
+        Assert.False((await Account.MeAsync()).Succeeded);
+        Assert.Null(storage.Tokens);
+    }
+
+    [Fact]
     public async Task Tokens_that_ran_out_are_renewed_once_for_calls_made_together()
     {
         await RegisterAsync();
@@ -250,7 +355,7 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
 
         var answer = await Account.MeAsync();
 
-        Assert.Equal((HttpStatusCode.BadRequest, "SessionEnded"), (answer.Status, answer.Code));
+        Assert.Equal((HttpStatusCode.BadRequest, "SessionEnded"), (answer.Status, answer.Reason));
         Assert.Null(storage.Tokens);
         Assert.False(await SignedInAsync());
     }
@@ -311,8 +416,19 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
 
         var answer = await Account.RegisterAsync(new(Phone, null, Password, host.Codes.Last, "Erbil", "ku"));
 
-        Assert.NotNull(answer.Entity?.Session);
-        Assert.Equal(answer.Entity.Session, storage.Tokens);
+        Assert.NotNull(answer.Body?.Session);
+        Assert.Equal(answer.Body.Session.RefreshToken, storage.Tokens?.RefreshToken);
+    }
+
+    private async Task<Totp> SetUpAuthenticatorAsync()
+    {
+        var step = (await Account.SetUpMfaAsync(Password)).Body!.Challenge!;
+        var app = new Totp(Base32Encoding.ToBytes(step.NewAuthenticator!.Secret));
+
+        Assert.True((await Account.ConfirmMfaAsync(step, app.ComputeTotp())).Succeeded);
+        Assert.True((await Account.MfaStatusAsync()).Body!.Enrolled);
+
+        return app;
     }
 
     // As an administrator does after giving the customer a password of their own.
@@ -366,18 +482,20 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
     {
         private readonly SemaphoreSlim gate = new(1);
 
-        public SessionTokens? Tokens { get; set; }
+        public StoredTokens? Tokens { get; set; }
 
-        public ValueTask<SessionTokens?> ReadAsync() => new(Tokens);
+        public ValueTask<StoredTokens?> ReadAsync() => new(Tokens);
 
-        public ValueTask WriteAsync(SessionTokens? tokens)
+        public ValueTask WriteAsync(StoredTokens? tokens)
         {
             Tokens = tokens;
 
             return ValueTask.CompletedTask;
         }
 
-        public ValueTask<string> DeviceIDAsync() => new("test-device");
+        public string DeviceID { get; set; } = "test-device";
+
+        public ValueTask<string> DeviceIDAsync() => new(DeviceID);
 
         public async Task<T> LockedAsync<T>(Func<Task<T>> work)
         {

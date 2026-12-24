@@ -18,6 +18,10 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.1" />
     <ProjectReference Include="..\ShiftIdentity.Auth.AspNetCore\ShiftIdentity.Auth.AspNetCore.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The sign-in contract. ShiftIdentity.Tests builds it too, for ShiftIdentity's own server. -->
+    <Content Include="Contract\sign-in-contract.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
   <!-- ShiftMapper with its generator, as every host has it: the maps of the endpoints over the tests' own types are
        generated here. -->
   <ItemGroup>

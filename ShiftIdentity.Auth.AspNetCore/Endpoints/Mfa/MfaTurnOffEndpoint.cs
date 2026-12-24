@@ -8,41 +8,37 @@ using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 
 /// <summary>
-/// Removes the signed-in account's authenticator, with a code of it. This device stays signed in and every other one signs
-/// in again. An account without an authenticator is answered as it is, and nothing changes.
+/// Removes the signed-in account's authenticator, with a code of it. This device gets a new session and every other one signs
+/// in again. An account without an authenticator is refused with <see cref="AuthResultCode.Conflict"/>.
 /// </summary>
 /// <remarks>The steps, in order: <see cref="CheckAsync"/>, the account, the code, <see cref="OnTurnedOffAsync"/>.</remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
-public class MfaTurnOffEndpoint<TAccount, TSession> : AuthEndpoint<MfaTurnOffRequest, MfaStatusResponse>
+public class MfaTurnOffEndpoint<TAccount, TSession> : AuthEndpoint<MfaTurnOffRequest, MfaChangeAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<MfaStatusResponse>> HandleAsync(MfaTurnOffRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<MfaChangeAnswer>> HandleAsync(MfaTurnOffRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
         var account = await services.SignedInAccountAsync(context);
-        var turnedOff = false;
 
-        await services.ChangeSecurityAsync(
+        if (services.OwesPassword(account))
+            return AuthEndpointResult<MfaChangeAnswer>.Ok(new() { Challenge = services.OwedPasswordStep() });
+
+        var (_, answer) = await services.ChangeSecurityAsync(
             account,
             context.User.SessionID()!.Value,
-            state =>
-            {
-                turnedOff = state.HasAuthenticator;
-
-                return turnedOff ? TurnOff(request, state, services) : null;
-            },
+            state => TurnOff(request, state, services),
             context.CancellationToken);
 
-        if (turnedOff)
-            await OnTurnedOffAsync(account, context);
+        await OnTurnedOffAsync(account, context);
 
-        return AuthEndpointResult<MfaStatusResponse>.Ok(new() { Enabled = false });
+        return AuthEndpointResult<MfaChangeAnswer>.Ok(new() { Continuation = answer });
     }
 
     /// <summary>The host's own check, before the account is read. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>
@@ -53,6 +49,10 @@ public class MfaTurnOffEndpoint<TAccount, TSession> : AuthEndpoint<MfaTurnOffReq
 
     private static AuthResultCode? TurnOff(MfaTurnOffRequest request, AuthSecurityState state, AccountServices<TAccount, TSession> services)
     {
+        // Another device may have turned it off already.
+        if (!state.HasAuthenticator)
+            return AuthResultCode.Conflict;
+
         if (services.AcceptCode(state, request.Code) is { } refusal)
             return refusal;
 

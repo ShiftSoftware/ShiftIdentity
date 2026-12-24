@@ -24,15 +24,14 @@ public sealed class EndpointMappingTests
     }
 
     [Fact]
-    public async Task An_endpoint_answers_under_the_default_prefix_in_ShiftEntity_response()
+    public async Task An_endpoint_answers_under_the_default_prefix_with_its_answer_as_the_body()
     {
         await using var host = await TestHost.StartAsync(Echo);
 
         var (status, body) = await host.Client.PostJsonAsync("api/auth/echo", new { Text = "hello" });
 
         Assert.Equal(200, status);
-        Assert.Equal("hello", body.Get("Entity").Get("Text").GetString());
-        Assert.Equal(System.Text.Json.JsonValueKind.Null, body.Get("Message").ValueKind);
+        Assert.Equal("hello", body.Get("Text").GetString());
     }
 
     [Fact]
@@ -91,7 +90,7 @@ public sealed class EndpointMappingTests
 
         Assert.Equal(401, (await host.Client.PostJsonAsync("api/auth/register", account)).Status);
         Assert.Equal(200, (await host.Client.SendJsonAsync(HttpMethod.Post, "api/auth/register", account, "staff")).Status);
-        Assert.Equal(200, (await host.Client.PostJsonAsync("api/auth/login", new { Identifier = account.Phone, account.Password })).Status);
+        Assert.Equal(200, (await host.Client.PostJsonAsync("api/auth/login", new { Username = account.Phone, account.Password, CodeChallenge = Proof.Challenge })).Status);
     }
 
     [Fact]
@@ -103,32 +102,16 @@ public sealed class EndpointMappingTests
                 .Add<WhoEndpoint>("Who", "Mine", "GET", "who", signedIn: true),
             map: o => o.Routes["Unrelated"] = "own");
 
-        Assert.Equal("unrelated", (await host.Client.GetJsonAsync("api/auth/own")).Body.Get("Entity").GetString());
+        Assert.Equal("unrelated", (await host.Client.GetJsonAsync("api/auth/own")).Body.GetString());
 
         var nobody = await host.Client.GetJsonAsync("api/auth/who");
 
         Assert.Equal((400, "SessionUnknown"), (nobody.Status, nobody.Body.Code()));
 
         var registered = await host.Client.PostJsonAsync("api/auth/register", new { Phone = "+9647501234567", Password = "a long walk by the river" });
-        var token = registered.Body.Get("Entity").Get("Session").Get("AccessToken").GetString();
+        var token = registered.Body.Get("Session").Get("Token").GetString();
 
-        Assert.Equal(1, (await host.Client.GetJsonAsync("api/auth/who", token)).Body.Get("Entity").GetInt64());
-    }
-
-    [Fact]
-    public async Task The_host_can_write_every_answer_its_own_way()
-    {
-        await using var host = await TestHost.StartAsync(Echo, map: o => o.AnswerFormat = new PlainFormat());
-
-        var success = await host.Client.PostJsonAsync("api/auth/echo", new { Text = "hello" });
-        var invalid = await host.Client.PostJsonAsync("api/auth/echo", new { Text = "" });
-        var refused = await host.Client.PostJsonAsync("api/auth/refresh", new { RefreshToken = "x" });
-        var nobody = await host.Client.GetJsonAsync("api/auth/me");
-
-        Assert.Equal((200, "hello"), (success.Status, success.Body.Get("ok").Get("Text").GetString()));
-        Assert.Equal((400, "Model Validation Error"), (invalid.Status, invalid.Body.Get("no").GetString()));
-        Assert.Equal((400, "Sign in again."), (refused.Status, refused.Body.Get("no").GetString()));
-        Assert.Equal((400, "Sign in again."), (nobody.Status, nobody.Body.Get("no").GetString()));
+        Assert.Equal(1, (await host.Client.GetJsonAsync("api/auth/who", token)).Body.GetInt64());
     }
 
     [Fact]
@@ -174,7 +157,7 @@ public sealed class EndpointMappingTests
 
         var (_, body) = await host.Client.PostJsonAsync("api/auth/echo", new { Text = "hello" });
 
-        Assert.Equal("HELLO", body.Get("Entity").Get("Text").GetString());
+        Assert.Equal("HELLO", body.Get("Text").GetString());
     }
 
     [Fact]
@@ -186,7 +169,7 @@ public sealed class EndpointMappingTests
 
         var (_, body) = await host.Client.PostJsonAsync("api/auth/echo", new { Text = "hello", Suffix = "!" });
 
-        Assert.Equal("hello!", body.Get("Entity").Get("Text").GetString());
+        Assert.Equal("hello!", body.Get("Text").GetString());
     }
 
     [Fact]
@@ -217,7 +200,7 @@ public sealed class EndpointMappingTests
 
         Assert.Equal(403, status);
         Assert.Equal("This account cannot sign in.", body.Get("Message").Get("Title").GetString());
-        Assert.Equal("SignInNotAllowed", body.Get("Additional").Get("Code").GetString());
+        Assert.Equal("SignInNotAllowed", body.Code());
     }
 
     [Fact]
@@ -229,7 +212,7 @@ public sealed class EndpointMappingTests
 
         Assert.Equal(429, status);
         Assert.Equal("Too many attempts.", body.Get("Message").Get("Title").GetString());
-        Assert.Equal("TooManyAttempts", body.Get("Additional").Get("Code").GetString());
+        Assert.Equal("TooManyAttempts", body.Code());
     }
 
     [Fact]
@@ -289,7 +272,7 @@ public sealed class EndpointMappingTests
             "api/auth/register",
             new { Phone = "+964 750 123 4567", Password = "a long walk by the river" });
 
-        var token = registered.Body.Get("Entity").Get("Session").Get("AccessToken").GetString();
+        var token = registered.Body.Get("Session").Get("Token").GetString();
 
         Assert.Equal(1, (await host.Client.GetJsonAsync("api/auth/who", token)).Body.GetInt64());
     }

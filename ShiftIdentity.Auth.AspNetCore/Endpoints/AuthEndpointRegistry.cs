@@ -1,3 +1,5 @@
+using ShiftSoftware.ShiftIdentity.Auth.Operations;
+
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 
 /// <summary>One ready-made endpoint: its name, its group, its method and default route, and the class that handles it.</summary>
@@ -32,6 +34,9 @@ internal sealed class AuthEndpointDescriptor
 
     /// <summary>Whether it takes a signed-in caller.</summary>
     public bool SignedIn { get; init; }
+
+    /// <summary>What the handle it takes may be for; empty on an endpoint that takes none.</summary>
+    public IReadOnlyList<AuthOperationPurpose> Continues { get; init; } = [];
 
     /// <summary>The status code of its success, for the OpenAPI document.</summary>
     public int SuccessStatus { get; init; } = 200;

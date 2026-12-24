@@ -33,7 +33,7 @@ public sealed class RegisterWithCodeTests
 
         var signedIn = await host.SignInAsync();
 
-        Assert.Equal((200, 1), (signedIn.Status, signedIn.Step));
+        Assert.Equal((200, "session"), (signedIn.Status, signedIn.Kind));
     }
 
     [Fact]
@@ -80,9 +80,9 @@ public sealed class RegisterWithCodeTests
         Assert.Equal(404, (await host.SignInAsync()).Status);
 
         // It comes back with another code.
-        var again = await host.PostAsync("login/code", new { Phone, Code = await host.SendCodeAsync(outbox) });
+        var again = await host.CodeSignInAsync(await host.SendCodeAsync(outbox));
 
-        Assert.Equal((200, 1, true), (again.Status, again.Step, again.HasSession));
+        Assert.Equal((200, "session", true), (again.Status, again.Kind, again.HasSession));
     }
 
     [Fact]

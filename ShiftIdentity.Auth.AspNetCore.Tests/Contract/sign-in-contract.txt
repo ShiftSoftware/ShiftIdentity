@@ -1,0 +1,285 @@
+REFUSALS
+
+POST login: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST login: no code challenge -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST login: a code challenge that is not one -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST login: a wrong password -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 1, PasswordFailure: null}
+POST login: nobody -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 1, PasswordFailure: null}
+POST refresh: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST refresh: a wrong token -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST logout: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST logout: a wrong token -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "devicesSignedOut", Count: 0}
+GET mfa: nobody signed in -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+GET mfa: a wrong token -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+GET sessions: nobody signed in -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+GET sessions: a wrong token -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST mfa/start: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST mfa/start: nobody signed in -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST mfa/start: a wrong token -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST mfa/turn-off: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST mfa/turn-off: nobody signed in -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST mfa/turn-off: a wrong token -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST password-change: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST password-change: nobody signed in -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST password-change: a wrong token -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST sessions/sign-out: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST sessions/sign-out: nobody signed in -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST sessions/sign-out: a wrong token -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST sessions/sign-out-others: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST sessions/sign-out-others: nobody signed in -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST sessions/sign-out-others: a wrong token -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST login/mfa: no handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST login/mfa: a wrong handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST operations/cancel: no handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST operations/cancel: a wrong handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST mfa/password: no handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST mfa/password: a wrong handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST mfa/existing: no handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST mfa/existing: a wrong handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST mfa/confirm: no handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST mfa/confirm: a wrong handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST password-change/password: no handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST password-change/password: a wrong handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST password-change/mfa: no handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST password-change/mfa: a wrong handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST password-change/complete: no handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST password-change/complete: a wrong handle -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+
+SESSIONS
+
+POST login: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST login: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+GET mfa: no authenticator -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "authenticatorStatus", Enrolled: false, RecoveryRequired: false, Mandatory: false, MicrosoftOnly: false}
+GET sessions: two devices -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "signedInDevices", Devices: [{ID: <number>, App: <text>, Provider: null, Browser: null, OperatingSystem: null, SignedInAt: <time>, LastSeenAt: <time>, Current: false}, {ID: <number>, App: <text>, Provider: null, Browser: null, OperatingSystem: null, SignedInAt: <time>, LastSeenAt: <time>, Current: true}]}
+POST sessions/sign-out: no such device -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "devicesSignedOut", Count: 0}
+POST sessions/sign-out: the other one -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "devicesSignedOut", Count: 1}
+POST sessions/sign-out: once more -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "devicesSignedOut", Count: 0}
+POST refresh: the signed-out device -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST login: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST sessions/sign-out-others: a wrong refresh token -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST sessions/sign-out-others: the others -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST refresh: renewed -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+GET sessions: one device -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "signedInDevices", Devices: [{ID: <number>, App: <text>, Provider: null, Browser: null, OperatingSystem: null, SignedInAt: <time>, LastSeenAt: <time>, Current: true}]}
+
+A NEW PASSWORD
+
+POST login: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST login: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST password-change: started -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 5, Handle: <text>, ExpiresAt: <time>, Purpose: 4, NewAuthenticator: null, Provider: null}}
+POST password-change/password: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST password-change/password: no verifier -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST password-change/password: another verifier -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST password-change/complete: the step after it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST login/mfa: a handle of a password change -> 403 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST password-change/password: a wrong password -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 1, PasswordFailure: null}
+POST password-change/password: the password -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 1, Handle: <text>, ExpiresAt: <time>, Purpose: 4, NewAuthenticator: null, Provider: null}}
+POST password-change/complete: too short -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 9, PasswordFailure: 0}
+POST password-change/complete: the same -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 9, PasswordFailure: 4}
+POST password-change/complete: changed -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "passwordChanged", Continuation: {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}}
+POST login: the old password -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 1, PasswordFailure: null}
+GET mfa: a token from before -> 409 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 3, PasswordFailure: null}
+POST refresh: a token from before -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+GET mfa: another device -> 409 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 3, PasswordFailure: null}
+POST refresh: another device -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST refresh: another device, once more -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+GET mfa: the new token -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "authenticatorStatus", Enrolled: false, RecoveryRequired: false, Mandatory: false, MicrosoftOnly: false}
+POST password-change: started, to give it up -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 5, Handle: <text>, ExpiresAt: <time>, Purpose: 4, NewAuthenticator: null, Provider: null}}
+POST operations/cancel: another verifier -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST operations/cancel: given up -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "cancelled"}
+
+AN AUTHENTICATOR
+
+POST login: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST mfa/start: another one, without one -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST mfa/turn-off: without one -> 409 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 3, PasswordFailure: null}
+POST mfa/start: started -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 5, Handle: <text>, ExpiresAt: <time>, Purpose: 3, NewAuthenticator: null, Provider: null}}
+POST mfa/password: a wrong password -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 1, PasswordFailure: null}
+POST mfa/existing: a handle of a first authenticator -> 403 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST mfa/password: the password -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 3, Handle: <text>, ExpiresAt: <time>, Purpose: 3, NewAuthenticator: {Secret: <text>, Uri: <text>, Svg: <text>}, Provider: null}}
+POST mfa/confirm: a code that is not one -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST mfa/confirm: a wrong code -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 1, PasswordFailure: null}
+POST mfa/confirm: the first code -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "mfaChanged", Continuation: {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}, PasswordAlsoChanged: false}
+GET mfa: with one -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "authenticatorStatus", Enrolled: true, RecoveryRequired: false, Mandatory: false, MicrosoftOnly: false}
+POST mfa/start: a first one, with one -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST login: the password -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 0, Handle: <text>, ExpiresAt: <time>, Purpose: 1, NewAuthenticator: null, Provider: null}}
+POST login/mfa: a code that is not one -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST login/mfa: a wrong code -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 1, PasswordFailure: null}
+POST login/mfa: another verifier -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST password-change/mfa: a handle of a sign-in -> 403 [Cache-Control: no-store] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST login/mfa: the code -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST password-change: started, with an authenticator -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 5, Handle: <text>, ExpiresAt: <time>, Purpose: 4, NewAuthenticator: null, Provider: null}}
+POST password-change/password: the password, with an authenticator -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 0, Handle: <text>, ExpiresAt: <time>, Purpose: 4, NewAuthenticator: null, Provider: null}}
+POST password-change/mfa: a wrong code -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 1, PasswordFailure: null}
+POST password-change/mfa: the code -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 1, Handle: <text>, ExpiresAt: <time>, Purpose: 4, NewAuthenticator: null, Provider: null}}
+POST password-change/complete: changed, with an authenticator -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "passwordChanged", Continuation: {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}}
+POST mfa/start: another one -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 0, Handle: <text>, ExpiresAt: <time>, Purpose: 5, NewAuthenticator: null, Provider: null}}
+POST mfa/existing: a wrong code -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 1, PasswordFailure: null}
+POST mfa/existing: the code -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 3, Handle: <text>, ExpiresAt: <time>, Purpose: 5, NewAuthenticator: {Secret: <text>, Uri: <text>, Svg: <text>}, Provider: null}}
+POST mfa/confirm: the first code of the other -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "mfaChanged", Continuation: {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}, PasswordAlsoChanged: false}
+POST mfa/turn-off: a wrong code -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 1, PasswordFailure: null}
+POST mfa/turn-off: the code -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "mfaChanged", Continuation: {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}, PasswordAlsoChanged: false}
+
+A PASSWORD THAT MUST BE CHANGED
+
+POST login: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST mfa/start: signed in already -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 1, Handle: null, ExpiresAt: <time>, Purpose: 1, NewAuthenticator: null, Provider: null}}
+POST refresh: signed in already -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 1, Handle: null, ExpiresAt: <time>, Purpose: 1, NewAuthenticator: null, Provider: null}}
+POST login: the password -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 1, Handle: <text>, ExpiresAt: <time>, Purpose: 4, NewAuthenticator: null, Provider: null}}
+POST password-change/complete: too short -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 9, PasswordFailure: 0}
+POST password-change/complete: changed -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "passwordChanged", Continuation: {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}}
+POST login: the new password -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+
+AN ACCOUNT THAT IS STOPPED
+
+POST login: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST password-change: started -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 5, Handle: <text>, ExpiresAt: <time>, Purpose: 4, NewAuthenticator: null, Provider: null}}
+POST login: the password -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 6, PasswordFailure: null}
+POST login: a wrong password -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 6, PasswordFailure: null}
+POST refresh: signed in already -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 6, PasswordFailure: null}
+POST refresh: signed in already, once more -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+GET mfa: signed in already -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 6, PasswordFailure: null}
+POST password-change/password: started already -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 6, PasswordFailure: null}
+
+SIGNING OUT
+
+POST login: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST logout: signed out -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "devicesSignedOut", Count: 1}
+POST logout: once more -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "devicesSignedOut", Count: 0}
+POST refresh: the signed-out device -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+
+A STEP THAT WAITED TOO LONG
+
+POST login: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST password-change: started -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "challenge", Challenge: {Step: 5, Handle: <text>, ExpiresAt: <time>, Purpose: 4, NewAuthenticator: null, Provider: null}}
+POST password-change/password: too late -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 4, PasswordFailure: null}

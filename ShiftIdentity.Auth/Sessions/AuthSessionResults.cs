@@ -118,11 +118,17 @@ public enum AuthRefreshStatus
 }
 
 /// <summary>The result of a refresh.</summary>
+/// <param name="Status">What the call did.</param>
+/// <param name="Session">The session, when the token belongs to one.</param>
+/// <param name="Tokens">The new tokens, when the session goes on.</param>
+/// <param name="Reason">Why the session has ended.</param>
+/// <param name="EndedBefore">Whether the session had ended already, and not by this refresh.</param>
 public sealed record AuthRefreshResult<TSession>(
     AuthRefreshStatus Status,
     TSession? Session = null,
     AuthTokens? Tokens = null,
-    SessionRevokeReason? Reason = null)
+    SessionRevokeReason? Reason = null,
+    bool EndedBefore = false)
     where TSession : AuthSession<TSession>;
 
 /// <summary>What signing out the other devices did.</summary>
@@ -153,6 +159,23 @@ public sealed record AuthSignOutOthersResult<TSession>(
     AuthTokens? Tokens = null,
     int SignedOut = 0,
     SessionRevokeReason? Reason = null)
+    where TSession : AuthSession<TSession>;
+
+/// <summary>Whether a session is live, and why not.</summary>
+/// <param name="Live">Whether it is.</param>
+/// <param name="Reason">Why it ended, or ends at its next refresh; null when it is live, and when the account has no such session.</param>
+public readonly record struct AuthSessionState(bool Live, SessionRevokeReason? Reason = null);
+
+/// <summary>What a change of the account's security did to the session that asked for it.</summary>
+/// <param name="Live">False when the session was no longer live, and nothing changed.</param>
+/// <param name="Reason">Why it was not live.</param>
+/// <param name="Session">The session that goes on: a new one when the change raised the security version, else the one that asked.</param>
+/// <param name="Tokens">The new session's tokens; null when the one that asked goes on.</param>
+public sealed record AuthSecurityChangeResult<TSession>(
+    bool Live,
+    SessionRevokeReason? Reason = null,
+    TSession? Session = null,
+    AuthTokens? Tokens = null)
     where TSession : AuthSession<TSession>;
 
 /// <summary>The session table could not be read or written; nothing was changed.</summary>

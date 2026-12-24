@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftEntity.Model;
 using ShiftSoftware.ShiftEntity.Model.Validation;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
+using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 
@@ -10,8 +11,8 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Localization;
 
 /// <summary>
 /// Checks the DataAnnotations of every <see cref="IShiftEntityValidatable"/> argument, as ShiftEntity's validation filter
-/// does and in the same answer, but in the request's language: 400 with "Model Validation Error", and under it one
-/// message per field, its <c>For</c> the field's name and its title the field's name in that language.
+/// does, but in the request's language and in a <see cref="RefusedAnswer"/>: 400 with "Model Validation Error" as its message,
+/// and under it one message per field, its <c>For</c> the field's name and its title the field's name in that language.
 /// </summary>
 /// <remarks>
 /// The checks run as <see cref="Validator"/> runs them: each property, <see cref="RequiredAttribute"/> first and the
@@ -20,7 +21,7 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Localization;
 /// say their texts from the package's resource with the field's name; a text the host wrote on an attribute, or one an
 /// attribute the package does not know gives, is looked up as it was written.
 /// </remarks>
-internal sealed class AuthValidationEndpointFilter(IAuthAnswerFormat format) : IEndpointFilter
+internal sealed class AuthValidationEndpointFilter : IEndpointFilter
 {
     public const string Title = "Model Validation Error";
 
@@ -38,24 +39,26 @@ internal sealed class AuthValidationEndpointFilter(IAuthAnswerFormat format) : I
             if (errors.Count == 0)
                 continue;
 
-            var response = new ShiftEntityResponse<object>
+            var message = new Message
             {
-                Message = new Message
-                {
-                    Title = texts[Title],
-                    SubMessages = errors
-                        .GroupBy(x => x.Member)
-                        .Select(x => new Message
-                        {
-                            Title = x.First().Field,
-                            For = x.Key,
-                            SubMessages = x.Select(e => new Message { Title = e.Text }).ToList(),
-                        })
-                        .ToList(),
-                },
+                Title = texts[Title],
+                SubMessages = errors
+                    .GroupBy(x => x.Member)
+                    .Select(x => new Message
+                    {
+                        Title = x.First().Field,
+                        For = x.Key,
+                        SubMessages = x.Select(e => new Message { Title = e.Text }).ToList(),
+                    })
+                    .ToList(),
             };
 
-            return format.Write(new AuthEndpointResult<object> { StatusCode = StatusCodes.Status400BadRequest, Body = response });
+            var refusal = new ShiftEntityException(
+                message,
+                StatusCodes.Status400BadRequest,
+                AuthFailure.Additional(AuthResultCode.InvalidRequest));
+
+            return AuthEndpointResult<object>.Refused(refusal).ToHttp();
         }
 
         return await next(context);
@@ -139,6 +142,7 @@ internal sealed class AuthValidationEndpointFilter(IAuthAnswerFormat format) : I
             StringLengthAttribute x => texts["{0} can be at most {1} characters long.", field, x.MaximumLength],
             EmailAddressAttribute => texts["{0} is not a valid email address.", field],
             PhoneAttribute => texts["{0} is not a valid phone number.", field],
+            RegularExpressionAttribute => texts["{0} is not valid.", field],
             RangeAttribute x => texts["{0} must be between {1} and {2}.", field, x.Minimum, x.Maximum],
             _ => texts[result.ErrorMessage ?? ""],
         };

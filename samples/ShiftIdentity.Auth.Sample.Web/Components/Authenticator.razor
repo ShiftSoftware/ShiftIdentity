@@ -4,19 +4,19 @@
 <MudPaper Class="pa-6 authenticator">
     <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-3">Authenticator app</MudText>
 
-    <AnswerAlert Answer="answer" Fields="@(["Password", "Code"])" />
+    <AnswerAlert Answer="answer" Fields="@(["CurrentPassword", "Code"])" />
 
-    @if (setup is not null)
+    @if (Setup is { } setup)
     {
         <MudText Typo="Typo.body2" Class="mb-3">Scan this with your authenticator app, then enter the first code it shows.</MudText>
 
-        <div class="qr-code mb-3">@((MarkupString)setup.QrCodeSvg)</div>
+        <div class="qr-code mb-3">@((MarkupString)setup.Svg)</div>
 
         <MudText Typo="Typo.body2" Class="mb-3">
-            On this device? <MudLink Href="@setup.Uri" Typo="Typo.body2">Open the app</MudLink>, or type this key into it: <code class="manual-key">@setup.ManualKey</code>
+            On this device? <MudLink Href="@setup.Uri" Typo="Typo.body2">Open the app</MudLink>, or type this key into it: <code class="manual-key">@setup.Secret</code>
         </MudText>
 
-        <form @key="setup" @onsubmit="ActivateAsync">
+        <form @key="setup" @onsubmit="ConfirmAsync">
             <Field Name="Code" Label="Code" @bind-Value="code" Answer="answer" AutoComplete="one-time-code" />
             <SubmitButton Busy="busy" FullWidth="false">Turn on</SubmitButton>
             <MudButton OnClick="Cancel">Cancel</MudButton>
@@ -37,7 +37,7 @@
         <MudText Typo="Typo.body2" Class="mb-3">It is off. With it on, a stolen password alone does not sign in.</MudText>
 
         <form @onsubmit="SetUpAsync">
-            <Field Name="Password" Label="Your password" Type="InputType.Password" @bind-Value="password" Answer="answer" AutoComplete="current-password" />
+            <Field Name="Password" Names="@(["CurrentPassword"])" Label="Your password" Type="InputType.Password" @bind-Value="password" Answer="answer" AutoComplete="current-password" />
             <SubmitButton Busy="busy" FullWidth="false">Set up</SubmitButton>
         </form>
     }
@@ -46,7 +46,9 @@
 @code {
     // Not known until the API has answered.
     private bool? enabled;
-    private MfaSetup? setup;
+
+    // The step that waits for the new authenticator's first code.
+    private NextStep? step;
 
     private string password = "";
     private string code = "";
@@ -54,12 +56,14 @@
     private Answer? answer;
     private bool busy;
 
+    private NewAuthenticator? Setup => step?.NewAuthenticator;
+
     protected override async Task OnInitializedAsync()
     {
         var result = await Account.MfaStatusAsync();
 
         answer = result;
-        enabled = result.Entity?.Enabled;
+        enabled = result.Body?.Enrolled;
     }
 
     private async Task SetUpAsync()
@@ -67,33 +71,33 @@
         busy = true;
 
         var result = enabled == true
-            ? await Account.SetUpMfaAsync(password: null, code)
-            : await Account.SetUpMfaAsync(password, code: null);
+            ? await Account.ReplaceMfaAsync(code)
+            : await Account.SetUpMfaAsync(password);
 
         busy = false;
         answer = result;
 
-        if (result.Entity is not { } started)
+        if (result.Body?.Challenge is not { } started)
             return;
 
-        setup = started;
+        step = started;
         password = "";
         code = "";
     }
 
-    private async Task ActivateAsync()
+    private async Task ConfirmAsync()
     {
-        if (await ChangeAsync(Account.ActivateMfaAsync(setup!.Pending, code)))
+        if (await ChangeAsync(Account.ConfirmMfaAsync(step!, code), turnsOn: true))
             Messages.Success("Your authenticator is on. Your other devices are signed out.");
     }
 
     private async Task TurnOffAsync()
     {
-        if (await ChangeAsync(Account.TurnOffMfaAsync(code)))
+        if (await ChangeAsync(Account.TurnOffMfaAsync(code), turnsOn: false))
             Messages.Success("Your authenticator is off. Your other devices are signed out.");
     }
 
-    private async Task<bool> ChangeAsync(Task<Answer<MfaStatus>> request)
+    private async Task<bool> ChangeAsync(Task<Answer<Progress>> request, bool turnsOn)
     {
         busy = true;
 
@@ -103,14 +107,14 @@
         answer = result;
 
         // The setup took too long, or the account changed meanwhile: it starts again.
-        if (result.Code == "StepExpired")
-            setup = null;
+        if (result.SaysStartAgain)
+            step = null;
 
-        if (result.Entity is not { } status)
+        if (!result.Succeeded)
             return false;
 
-        enabled = status.Enabled;
-        setup = null;
+        enabled = turnsOn;
+        step = null;
         code = "";
 
         return true;
@@ -118,7 +122,7 @@
 
     private void Cancel()
     {
-        setup = null;
+        step = null;
         answer = null;
         code = "";
     }

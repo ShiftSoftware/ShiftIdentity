@@ -1,6 +1,5 @@
 using ShiftSoftware.ShiftEntity.Model;
 using System.Net;
-using System.Text.Json;
 
 namespace ShiftIdentity.Auth.Sample.Web.Api;
 
@@ -16,13 +15,19 @@ public record Answer
     public string Title { get; init; } = "";
 
     /// <summary>Why it was refused, as a fixed name for the program.</summary>
-    public string? Code { get; init; }
+    public string? Reason { get; init; }
 
     /// <summary>What is wrong with each field of the request, by the field's name.</summary>
     public IReadOnlyDictionary<string, string> Errors { get; init; } = new Dictionary<string, string>();
 
     /// <summary>When a new code can be asked for, on a refusal to send one.</summary>
     public DateTimeOffset? ResendAfter { get; init; }
+
+    /// <summary>The session is over: only a new sign-in helps.</summary>
+    public bool SaysSignInAgain => Reason is "SessionUnknown" or "SessionEnded" or "SessionOutdated";
+
+    /// <summary>The steps took too long, or the account changed meanwhile: they start again from the first.</summary>
+    public bool SaysStartAgain => Status == HttpStatusCode.Unauthorized || Reason is "StepUnknown" or "StepExpired" or "StepOutdated";
 
     /// <summary>What is wrong with the first of these fields that has an error.</summary>
     public string? ErrorOf(params string[] fields)
@@ -31,22 +36,45 @@ public record Answer
     }
 }
 
+/// <summary>A refusal, as the API writes it.</summary>
+public record Refusal(string? Reason, Message? Message, DateTimeOffset? ResendAfter);
+
 /// <inheritdoc />
 /// <typeparam name="T">What a success carries.</typeparam>
 public sealed record Answer<T> : Answer
+    where T : class
 {
-    public T? Entity { get; init; }
+    public T? Body { get; init; }
 
     /// <summary>The same refusal, as the answer to another request.</summary>
     public Answer<TOther> Refused<TOther>()
+        where TOther : class
     {
         return new()
         {
             Status = Status,
             Title = Title,
-            Code = Code,
+            Reason = Reason,
             Errors = Errors,
             ResendAfter = ResendAfter,
+        };
+    }
+
+    public static Answer<T> Good(HttpStatusCode status, T body)
+    {
+        return new() { Status = status, Succeeded = true, Body = body };
+    }
+
+    /// <summary>A refusal; without a body it did not come from the API, but from something in front of it.</summary>
+    public static Answer<T> Bad(HttpStatusCode status, Refusal? refusal)
+    {
+        return new()
+        {
+            Status = status,
+            Title = refusal?.Message?.Title ?? "Something went wrong. Try again.",
+            Reason = refusal?.Reason,
+            Errors = ErrorsIn(refusal?.Message),
+            ResendAfter = refusal?.ResendAfter,
         };
     }
 
@@ -57,29 +85,7 @@ public sealed record Answer<T> : Answer
 
     public static Answer<T> SignedOut()
     {
-        return new() { Status = HttpStatusCode.BadRequest, Code = "SessionUnknown", Title = "Sign in again." };
-    }
-
-    public static Answer<T> From(HttpStatusCode status, ShiftEntityResponse<T>? body)
-    {
-        // A page of something in front of the API is no answer of the API, whatever its status.
-        var succeeded = (int)status is >= 200 and < 300 && body is not null;
-
-        return new()
-        {
-            Status = status,
-            Succeeded = succeeded,
-            Entity = body is null ? default : body.Entity,
-            Title = body?.Message?.Title ?? (succeeded ? "" : "Something went wrong. Try again."),
-            Code = Additional(body, "Code")?.GetString(),
-            Errors = ErrorsIn(body?.Message),
-            ResendAfter = Additional(body, "ResendAfter")?.GetDateTimeOffset(),
-        };
-    }
-
-    private static JsonElement? Additional(ShiftEntityResponse? body, string key)
-    {
-        return body?.Additional?.GetValueOrDefault(key) as JsonElement?;
+        return new() { Status = HttpStatusCode.BadRequest, Reason = "SessionUnknown", Title = "Sign in again." };
     }
 
     // A message about a field names it in For, and has the text in a message below it.

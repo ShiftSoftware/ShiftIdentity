@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using System.Security.Claims;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
@@ -17,6 +18,9 @@ public sealed class AuthEndpointContext
 
     /// <summary>The signed-in caller; an anonymous principal on the sign-in endpoints.</summary>
     public ClaimsPrincipal User => HttpContext.User;
+
+    /// <summary>What the request's handle continues; null on an endpoint that takes none.</summary>
+    public AuthOperation? Operation => HttpContext.Features.Get<AuthOperation>();
 
     /// <summary>The request's services.</summary>
     public IServiceProvider Services => HttpContext.RequestServices;

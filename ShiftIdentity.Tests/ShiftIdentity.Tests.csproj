@@ -24,6 +24,9 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Sqlite\v2-wire.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The sign-in contract that this server and the endpoints of ShiftIdentity.Auth.AspNetCore share. -->
+    <Compile Include="..\ShiftIdentity.Auth.AspNetCore.Tests\Contract\SignInContract.cs" Link="Contract\SignInContract.cs" />
+    <Content Include="..\ShiftIdentity.Auth.AspNetCore.Tests\Contract\sign-in-contract.txt" Link="Contract\sign-in-contract.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- The SQL-backed and real-clock tests build on the fixtures in this project. -->

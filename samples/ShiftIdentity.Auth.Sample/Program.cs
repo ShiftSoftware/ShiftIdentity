@@ -105,13 +105,8 @@ var auth = app.MapShiftAuthEndpoints<Customer, CustomerSession>(o =>
     o.Configure(AuthEndpoints.Register, x => x.WithSummary("Registers a customer, with their city and language."));
 });
 
-// What holds for every endpoint goes on their group: here, that no browser or proxy keeps an answer with tokens in it.
-auth.WithTags("Account").AddEndpointFilter(async (context, next) =>
-{
-    context.HttpContext.Response.Headers.CacheControl = "no-store";
-
-    return await next(context);
-});
+// What holds for every endpoint goes on their group: a tag here, and a filter or a policy of the host's the same way.
+auth.WithTags("Account");
 
 // Every other address is a page of the UI, which finds it itself. One under api is not: it is an endpoint that is not there.
 app.Map("/api/{**path}", () => Results.NotFound()).ExcludeFromDescription();

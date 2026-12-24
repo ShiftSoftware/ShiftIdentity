@@ -38,12 +38,12 @@ else if (answer is null)
             Messages.Success("Saved.");
     }
 
-    private void Show(Answer<CustomerProfile> result)
+    private void Show(Answer<Me> result)
     {
         answer = result;
 
         // After a refusal, what the customer typed stays in the form.
-        if (result.Entity is not { } saved)
+        if (result.Body?.Account is not { } saved)
             return;
 
         profile = saved;

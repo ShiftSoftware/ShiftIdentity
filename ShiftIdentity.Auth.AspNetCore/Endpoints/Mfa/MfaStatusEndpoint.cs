@@ -10,12 +10,12 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 /// <remarks>The steps, in order: <see cref="CheckAsync"/>, the account.</remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
-public class MfaStatusEndpoint<TAccount, TSession> : AuthEndpoint<AuthNoRequest, MfaStatusResponse>
+public class MfaStatusEndpoint<TAccount, TSession> : AuthEndpoint<AuthNoRequest, MfaStatusAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<MfaStatusResponse>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<MfaStatusAnswer>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 
@@ -24,7 +24,7 @@ public class MfaStatusEndpoint<TAccount, TSession> : AuthEndpoint<AuthNoRequest,
         var account = await services.SignedInAccountAsync(context);
         var state = await services.Security.ReadAsync(account.ID, context.CancellationToken);
 
-        return AuthEndpointResult<MfaStatusResponse>.Ok(new() { Enabled = state.HasAuthenticator });
+        return AuthEndpointResult<MfaStatusAnswer>.Ok(new() { Enrolled = state.HasAuthenticator });
     }
 
     /// <summary>The host's own check, before the account is read. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>

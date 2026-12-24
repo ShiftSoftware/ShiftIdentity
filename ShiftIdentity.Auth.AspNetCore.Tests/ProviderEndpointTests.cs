@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using OtpNet;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Providers;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
@@ -39,8 +38,8 @@ public sealed class ProviderEndpointTests
 
         var first = await GoogleAsync(host, "person-1", Email);
 
-        Assert.Equal((200, 1), (first.Status, first.Step));
-        Assert.Equal(Email, (await host.GetAsync("me", first.Session.AccessToken)).Entity.Get("Email").GetString());
+        Assert.Equal((200, "session"), (first.Status, first.Kind));
+        Assert.Equal(Email, (await host.GetAsync("me", first.Session.AccessToken)).Body.Get("Account").Get("Email").GetString());
 
         var customer = Assert.Single(await host.CustomersAsync());
 
@@ -48,7 +47,7 @@ public sealed class ProviderEndpointTests
         Assert.Equal([(Email.ToUpperInvariant(), true)], await host.IdentifiersAsync());
 
         // By who the person is at Google, not by the email, which may change there.
-        Assert.Equal(1, (await GoogleAsync(host, "person-1", "moved@example.com")).Step);
+        Assert.Equal("session", (await GoogleAsync(host, "person-1", "moved@example.com")).Kind);
         Assert.Single(await host.CustomersAsync());
         Assert.Single(await LinksAsync(host));
 
@@ -65,7 +64,7 @@ public sealed class ProviderEndpointTests
 
         var answer = await MicrosoftAsync(host, MicrosoftLogin.ConsumerTenant, Email);
 
-        Assert.Equal((200, 1), (answer.Status, answer.Step));
+        Assert.Equal((200, "session"), (answer.Status, answer.Kind));
         Assert.Single(await host.CustomersAsync());
         Assert.Equal([AuthProvider.Google, AuthProvider.Microsoft], (await LinksAsync(host)).Select(x => x.Provider));
     }
@@ -80,7 +79,7 @@ public sealed class ProviderEndpointTests
         // An administrator of any Microsoft directory can write any address on a user.
         var answer = await MicrosoftAsync(host, "8f0b6a1c-6f5c-4a43-9b3e-1f2a3b4c5d6e", Email);
 
-        Assert.Equal((200, 1), (answer.Status, answer.Step));
+        Assert.Equal((200, "session"), (answer.Status, answer.Kind));
 
         var customers = await host.CustomersAsync();
 
@@ -88,7 +87,7 @@ public sealed class ProviderEndpointTests
         Assert.Null((await LinksAsync(host))[1].Email);
 
         // Nor does an unverified one at Google.
-        Assert.Equal(1, (await GoogleAsync(host, "person-2", Email, verified: false)).Step);
+        Assert.Equal("session", (await GoogleAsync(host, "person-2", Email, verified: false)).Kind);
         Assert.Equal(3, (await host.CustomersAsync()).Count);
     }
 
@@ -107,7 +106,7 @@ public sealed class ProviderEndpointTests
         Assert.Equal(400, (await host.PostAsync("providers/google", new { IdToken = "x" })).Status);
         Assert.Empty(await host.CustomersAsync());
 
-        Assert.Equal(1, (await GoogleAsync(host, "person-1", Email, audience: App)).Step);
+        Assert.Equal("session", (await GoogleAsync(host, "person-1", Email, audience: App)).Kind);
     }
 
     [Fact]
@@ -121,7 +120,7 @@ public sealed class ProviderEndpointTests
 
         providers.Down = false;
 
-        Assert.Equal(1, (await GoogleAsync(host, "person-1", Email)).Step);
+        Assert.Equal("session", (await GoogleAsync(host, "person-1", Email)).Kind);
     }
 
     [Fact]
@@ -131,9 +130,9 @@ public sealed class ProviderEndpointTests
 
         var stranger = (await host.PostAsync("register", new { Email, Password })).Session;
 
-        Assert.Equal(1, (await GoogleAsync(host, "person-1", Email)).Step);
+        Assert.Equal("session", (await GoogleAsync(host, "person-1", Email)).Kind);
         Assert.Single(await host.CustomersAsync());
-        Assert.Equal(400, (await host.GetAsync("me", stranger.AccessToken)).Status);
+        Assert.Equal(409, (await host.GetAsync("me", stranger.AccessToken)).Status);
         Assert.Equal((400, "InvalidCredentials"), (await host.SignInAsync(identifier: Email)).Refusal);
     }
 
@@ -180,10 +179,10 @@ public sealed class ProviderEndpointTests
         await host.PostAsync("codes/send", new { Purpose = 2, Email });
         await host.PostAsync("register", new { Email, Password, Code = outbox.LastCode });
 
-        Assert.Equal(1, (await GoogleAsync(host, "person-1", Email)).Step);
+        Assert.Equal("session", (await GoogleAsync(host, "person-1", Email)).Kind);
 
         // The email was proven, so the password is the person's own and stays.
-        Assert.Equal(1, (await host.SignInAsync(identifier: Email)).Step);
+        Assert.Equal("session", (await host.SignInAsync(identifier: Email)).Kind);
     }
 
     [Theory]
@@ -203,14 +202,12 @@ public sealed class ProviderEndpointTests
         await host.PostAsync("codes/send", new { Purpose = 2, Email });
 
         var device = (await host.PostAsync("register", new { Email, Password, Code = outbox.LastCode })).Session;
-        var setup = await host.PostAsync("mfa/setup", new { Password }, device.AccessToken);
-        var code = new Totp(Base32Encoding.ToBytes(setup.Entity.Get("ManualKey").GetString())).ComputeTotp(DateTime.UtcNow);
 
-        await host.PostAsync("mfa/activate", new { setup.Pending, Code = code }, device.AccessToken);
+        await host.EnableMfaAsync(device.AccessToken);
 
         var answer = await GoogleAsync(host, "person-1", Email);
 
-        Assert.Equal((200, requireMfa ? 2 : 1, !requireMfa), (answer.Status, answer.Step, answer.HasSession));
+        Assert.Equal((200, requireMfa ? "challenge" : "session"), (answer.Status, answer.Kind));
     }
 
     [Fact]
@@ -317,7 +314,7 @@ public sealed class ProviderEndpointTests
 
     private static Task<Answer> PostAsync(TestHost host, string provider, string token, string nonce)
     {
-        return host.PostAsync("providers/" + provider, new { IdToken = token, Nonce = nonce });
+        return host.PostAsync("providers/" + provider, new { IdToken = token, Nonce = nonce, CodeChallenge = Proof.Challenge });
     }
 
     private static Task<List<AuthProviderLink>> LinksAsync(TestHost host)

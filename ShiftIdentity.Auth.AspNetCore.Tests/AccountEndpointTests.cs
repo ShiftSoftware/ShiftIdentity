@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftEntity.EFCore;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
+using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Throttling;
 using System.Diagnostics;
 using System.Text.Json;
@@ -27,12 +28,12 @@ public sealed class AccountEndpointTests
 
         Assert.Equal(200, status);
 
-        return body.Get("Entity");
+        return body;
     }
 
     private static Task<(int Status, JsonElement Body)> SignInAsync(TestHost host, string identifier, string password = Password)
     {
-        return host.Client.PostJsonAsync("api/auth/login", new { Identifier = identifier, Password = password });
+        return host.Client.PostJsonAsync("api/auth/login", new { Username = identifier, Password = password, CodeChallenge = Proof.Challenge });
     }
 
     [Fact]
@@ -43,27 +44,27 @@ public sealed class AccountEndpointTests
         var registered = await RegisterAsync(host);
 
         Assert.Equal(Phone, registered.Get("Account").Get("Phone").GetString());
-        Assert.NotEmpty(registered.Get("Session").Get("AccessToken").GetString()!);
+        Assert.NotEmpty(registered.Get("Session").Get("Token").GetString()!);
 
         // Another spelling of the same number.
         var (signInStatus, signIn) = await SignInAsync(host, "+9647501234567");
 
         Assert.Equal(200, signInStatus);
-        Assert.Equal(1, signIn.Get("Entity").Get("Step").GetInt32());
+        Assert.Equal("session", signIn.Get("kind").GetString());
 
-        var session = signIn.Get("Entity").Get("Session");
+        var session = signIn.Get("Session");
         var (refreshStatus, refreshed) = await host.Client.PostJsonAsync("api/auth/refresh", new { RefreshToken = session.Get("RefreshToken").GetString() });
 
         Assert.Equal(200, refreshStatus);
-        Assert.NotEqual(session.Get("RefreshToken").GetString(), refreshed.Get("Entity").Get("RefreshToken").GetString());
+        Assert.NotEqual(session.Get("RefreshToken").GetString(), refreshed.Get("Session").Get("RefreshToken").GetString());
 
-        var accessToken = refreshed.Get("Entity").Get("AccessToken").GetString();
+        var accessToken = refreshed.Get("Session").Get("Token").GetString();
         var (meStatus, me) = await host.Client.GetJsonAsync("api/auth/me", accessToken);
 
         Assert.Equal(200, meStatus);
-        Assert.Equal(registered.Get("Account").Get("ID").GetString(), me.Get("Entity").Get("ID").GetString());
+        Assert.Equal(registered.Get("Account").Get("ID").GetString(), me.Get("Account").Get("ID").GetString());
 
-        var refreshToken = refreshed.Get("Entity").Get("RefreshToken").GetString();
+        var refreshToken = refreshed.Get("Session").Get("RefreshToken").GetString();
 
         Assert.Equal(200, (await host.Client.PostJsonAsync("api/auth/logout", new { RefreshToken = refreshToken })).Status);
 
@@ -85,7 +86,7 @@ public sealed class AccountEndpointTests
 
         var (status, body) = await host.Client.PostJsonAsync("api/auth/register", new { Email = "Sara@Example.com", Password });
 
-        Assert.Equal((200, "Sara@Example.com"), (status, body.Get("Entity").Get("Account").Get("Email").GetString()));
+        Assert.Equal((200, "Sara@Example.com"), (status, body.Get("Account").Get("Email").GetString()));
         Assert.Equal(200, (await SignInAsync(host, "sara@example.COM")).Status);
     }
 
@@ -267,7 +268,7 @@ public sealed class AccountEndpointTests
     }
 
     [Fact]
-    public async Task A_blocked_account_is_told_so_only_with_its_password_and_its_sessions_stop()
+    public async Task A_blocked_account_is_told_so_and_its_sessions_stop()
     {
         await using var host = await TestHost.StartAsync();
 
@@ -277,13 +278,13 @@ public sealed class AccountEndpointTests
 
         var right = await SignInAsync(host, Phone);
         var wrong = await SignInAsync(host, Phone, "another long password");
-        var me = await host.Client.GetJsonAsync("api/auth/me", session.Get("AccessToken").GetString());
+        var me = await host.Client.GetJsonAsync("api/auth/me", session.Get("Token").GetString());
         var refresh = await host.Client.PostJsonAsync("api/auth/refresh", new { RefreshToken = session.Get("RefreshToken").GetString() });
 
         Assert.Equal((400, "SignInNotAllowed"), (right.Status, right.Body.Code()));
-        Assert.Equal((400, "InvalidCredentials"), (wrong.Status, wrong.Body.Code()));
+        Assert.Equal((400, "SignInNotAllowed"), (wrong.Status, wrong.Body.Code()));
         Assert.Equal((400, "SignInNotAllowed"), (me.Status, me.Body.Code()));
-        Assert.Equal((400, "SessionEnded"), (refresh.Status, refresh.Body.Code()));
+        Assert.Equal((400, "SignInNotAllowed"), (refresh.Status, refresh.Body.Code()));
     }
 
     [Fact]
@@ -296,8 +297,9 @@ public sealed class AccountEndpointTests
 
         var (status, body) = await SignInAsync(host, Phone);
 
-        Assert.Equal((200, 3), (status, body.Get("Entity").Get("Step").GetInt32()));
-        Assert.Equal(JsonValueKind.Null, body.Get("Entity").Get("Session").ValueKind);
+        var answer = new Answer(status, body);
+
+        Assert.Equal((200, AuthOperationStep.PasswordChange, false), (answer.Status, answer.Step, answer.HasSession));
     }
 
     [Fact]
@@ -308,8 +310,7 @@ public sealed class AccountEndpointTests
         Assert.Equal(400, (await host.Client.GetJsonAsync("api/auth/me")).Status);
         Assert.Equal(400, (await host.Client.GetJsonAsync("api/auth/me", "not.a.token")).Status);
 
-        // Before the request is checked, so a caller without a token learns nothing else.
-        var change = await host.Client.PostJsonAsync("api/auth/password/change", new { });
+        var change = await host.Client.PostJsonAsync("api/auth/password-change", new { CodeChallenge = Proof.Challenge });
 
         Assert.Equal((400, "SessionUnknown"), (change.Status, change.Body.Code()));
 
@@ -335,10 +336,10 @@ public sealed class AccountEndpointTests
         await using var host = await TestHost.StartAsync<MemberDb, Member, MemberSession>();
 
         var registered = await RegisterAsync(host);
-        var token = registered.Get("Session").Get("AccessToken").GetString();
+        var token = registered.Get("Session").Get("Token").GetString();
 
         Assert.Equal(200, (await SignInAsync(host, Phone)).Status);
-        Assert.Equal(Phone, (await host.Client.GetJsonAsync("api/auth/me", token)).Body.Get("Entity").Get("Phone").GetString());
+        Assert.Equal(Phone, (await host.Client.GetJsonAsync("api/auth/me", token)).Body.Get("Account").Get("Phone").GetString());
         Assert.Equal(Phone, await host.WithAsync((MemberDb db) => db.Set<Member>().Select(x => x.Mobile).SingleAsync(Ct)));
 
         // It has no email column, so an email is refused, not lost.

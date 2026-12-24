@@ -168,7 +168,8 @@ internal static class Http
         HttpMethod method,
         string url,
         object? body,
-        string? accessToken = null)
+        string? accessToken = null,
+        string scheme = "Bearer")
     {
         using var request = new HttpRequestMessage(method, url);
 
@@ -176,7 +177,7 @@ internal static class Http
             request.Content = JsonContent.Create(body, body.GetType());
 
         if (accessToken is not null)
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            request.Headers.Authorization = new AuthenticationHeaderValue(scheme, accessToken);
 
         using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
@@ -201,6 +202,6 @@ internal static class Http
         throw new KeyNotFoundException($"No member '{name}' in {element}.");
     }
 
-    /// <summary>The code of a refusal.</summary>
-    public static string? Code(this JsonElement body) => body.Get("Additional").Get("Code").GetString();
+    /// <summary>Which refusal it is, in the package's own words.</summary>
+    public static string? Code(this JsonElement body) => body.Get("Reason").GetString();
 }

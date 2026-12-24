@@ -2,7 +2,7 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 
 /// <summary>
 /// One ready-made endpoint: it reads <typeparamref name="TRequest"/>, calls the ShiftIdentity.Auth services in the right
-/// order, and answers <typeparamref name="TResponse"/> in ShiftEntity's response. A host changes one by deriving from it,
+/// order, and answers <typeparamref name="TResponse"/>. A host changes one by deriving from it,
 /// overriding <see cref="HandleAsync"/> (calling the base keeps every check), and naming the new class with
 /// <c>Replace&lt;TEndpoint, TReplacement&gt;()</c> on the registration.
 /// </summary>
@@ -11,14 +11,14 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 /// the host's context included.
 /// </remarks>
 /// <typeparam name="TRequest">The request body; <see cref="AuthNoRequest"/> for an endpoint that reads none.</typeparam>
-/// <typeparam name="TResponse">The answer's <c>Entity</c>.</typeparam>
+/// <typeparam name="TResponse">The body of its success: an <see cref="Contracts.AuthAnswer"/> on every ready-made endpoint.</typeparam>
 public abstract class AuthEndpoint<TRequest, TResponse> : IAuthEndpoint
     where TRequest : class
 {
     /// <summary>
     /// Handles one request. Answer with <see cref="AuthEndpointResult{T}"/>, or throw a
-    /// <see cref="ShiftSoftware.ShiftEntity.Model.ShiftEntityException"/>: both reach the client as
-    /// <see cref="ShiftSoftware.ShiftEntity.Model.ShiftEntityResponse{T}"/> with the status code.
+    /// <see cref="ShiftSoftware.ShiftEntity.Model.ShiftEntityException"/>, which reaches the client as a
+    /// <see cref="Contracts.RefusedAnswer"/> with its status code.
     /// </summary>
     public abstract Task<AuthEndpointResult<TResponse>> HandleAsync(TRequest request, AuthEndpointContext context);
 
@@ -35,14 +35,6 @@ public abstract class AuthEndpoint<TRequest, TResponse> : IAuthEndpoint
 internal interface IAuthEndpoint
 {
     IEnumerable<(Type Source, Type Destination)> RequiredMaps { get; }
-}
-
-/// <summary>The answer of an endpoint that has nothing to answer: the response's <c>Entity</c> is null.</summary>
-public sealed class AuthNoResponse
-{
-    private AuthNoResponse()
-    {
-    }
 }
 
 /// <summary>The request of an endpoint that reads no body, such as a <c>GET</c>.</summary>

@@ -19,7 +19,7 @@ public class SessionsEndpoint<TAccount, TSession> : SessionsEndpoint<TAccount, T
 /// <typeparam name="TSession">The host's session entity.</typeparam>
 /// <typeparam name="TView">One device in the answer: the package's, or the host's with its own fields.</typeparam>
 [ShiftMapperDeclaresMap(nameof(TSession), nameof(TView), Rules = typeof(AuthConversions))]
-public class SessionsEndpoint<TAccount, TSession, TView> : AuthEndpoint<AuthNoRequest, IReadOnlyList<TView>>
+public class SessionsEndpoint<TAccount, TSession, TView> : AuthEndpoint<AuthNoRequest, DevicesAnswer<TView>>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
     where TView : SessionView, new()
@@ -34,7 +34,7 @@ public class SessionsEndpoint<TAccount, TSession, TView> : AuthEndpoint<AuthNoRe
     }
 
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<IReadOnlyList<TView>>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<DevicesAnswer<TView>>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 
@@ -47,7 +47,7 @@ public class SessionsEndpoint<TAccount, TSession, TView> : AuthEndpoint<AuthNoRe
         foreach (var session in sessions)
             views.Add(await ToResponseAsync(session, context));
 
-        return AuthEndpointResult<IReadOnlyList<TView>>.Ok(views);
+        return AuthEndpointResult<DevicesAnswer<TView>>.Ok(new() { Devices = views });
     }
 
     /// <summary>The host's own check, before the account is read. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>
@@ -62,7 +62,7 @@ public class SessionsEndpoint<TAccount, TSession, TView> : AuthEndpoint<AuthNoRe
             ? new TView()
             : services.Mapper.Map<TSession, TView>(session);
 
-        view.ID = services.Encode(session.ID);
+        view.ID = session.ID;
         view.Current = session.ID == context.User.SessionID();
         view.DeviceID = session.DeviceID;
         view.SignedInAt = session.SignedInAt;

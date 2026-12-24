@@ -1,5 +1,6 @@
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
+using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.Tokens;
@@ -44,6 +45,13 @@ public sealed class ShiftAuthOptions<TAccount>
 
     /// <summary>The names of the package's tables.</summary>
     public ShiftAuthTables Tables { get; } = new();
+
+    /// <summary>
+    /// Fills the account that every new session's answer carries for a screen (<c>UserData</c>): it gets the account and
+    /// what the package read off it (the ID, the username, the emails and the phones), and answers what to send. A host
+    /// sets the person's name here, and adds fields of its own under <see cref="SessionUser.Additional"/>.
+    /// </summary>
+    public Func<TAccount, SessionUser, SessionUser>? UserData { get; set; }
 
     /// <summary>
     /// The authentication scheme the registration adds for its access tokens, and the one the endpoints of a signed-in
@@ -96,8 +104,11 @@ public sealed class ShiftAuthPasswordOptions
     /// <summary>How many wrong passwords and codes an account takes before it refuses every one for a while.</summary>
     public AuthProofBudgetOptions Budget { get; } = new();
 
-    /// <summary>How long a person has to choose a new password in a sign-in that asks for one.</summary>
-    public TimeSpan StepLifetime { get; set; } = TimeSpan.FromMinutes(10);
+    /// <summary>
+    /// How long a person has for the steps after the first request of a sign-in or of a password change, all of them
+    /// together: the new password, the code of the authenticator.
+    /// </summary>
+    public TimeSpan StepLifetime { get; set; } = TimeSpan.FromMinutes(5);
 }
 
 /// <summary>
@@ -129,7 +140,7 @@ public sealed class ShiftAuthMfaOptions
     /// <summary>The codes: six digits every 30 seconds, one earlier or later accepted. Apps expect these values.</summary>
     public AuthTotpPolicy Policy { get; set; } = new();
 
-    /// <summary>How long a person has to enter the code, in a sign-in and in a setup.</summary>
+    /// <summary>How long a person has to add or replace an authenticator, all the steps together.</summary>
     public TimeSpan StepLifetime { get; set; } = TimeSpan.FromMinutes(10);
 }
 

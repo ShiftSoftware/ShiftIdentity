@@ -4,10 +4,14 @@ using Xunit;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Tests;
 
-// A change of the account's security from one of its sessions: that session goes on, and the others end.
+// A change of the account's security from one of its sessions: every session ends, and the one that asked is replaced by a
+// new one.
 public sealed partial class SessionTests
 {
-    private async Task<bool> ChangeSecurity(long sessionID, Action<AccountState> change, AuthSessionOptions<Account>? options = null)
+    private async Task<AuthSecurityChangeResult<Device>> ChangeSecurity(
+        long sessionID,
+        Action<AccountState> change,
+        AuthSessionOptions<Account>? options = null)
     {
         await using var db = NewDb();
 
@@ -20,26 +24,37 @@ public sealed partial class SessionTests
 
                 await db.SaveChangesAsync(token);
             },
+            new AuthSessionHooks<Device, Account>(),
             Ct);
     }
 
     [Fact]
-    public async Task A_raised_version_keeps_the_session_that_asked_and_ends_the_others()
+    public async Task A_raised_version_ends_every_session_and_gives_the_one_that_asked_a_new_one()
     {
         var mine = await SignIn();
         var other = await SignIn(device: Tablet);
         var stranger = await SignIn(accountID: 2);
 
-        Assert.True(await ChangeSecurity(mine.Session!.ID, x => x.SecurityVersion++));
+        var result = await ChangeSecurity(mine.Session!.ID, x => x.SecurityVersion++);
 
-        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(mine.Tokens!.RefreshToken)).Status);
+        Assert.True(result.Live);
+        Assert.NotEqual(mine.Session.ID, result.Session!.ID);
+
+        Assert.Equal(AuthRefreshStatus.Ended, (await Refresh(mine.Tokens!.RefreshToken)).Status);
+        Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(result.Tokens!.RefreshToken)).Status);
         Assert.Equal(AuthRefreshStatus.Refreshed, (await Refresh(stranger.Tokens!.RefreshToken)).Status);
 
-        Assert.Equal(2, (await Row(mine.Session.ID)).SecurityVersion);
+        // The same device, with what the host wrote on its session.
+        var row = await Row(result.Session.ID);
 
-        var ended = await Row(other.Session!.ID);
+        Assert.Equal((2L, Phone, "android"), (row.SecurityVersion, row.DeviceID, row.Platform));
 
-        Assert.Equal((Now, SessionRevokeReason.SecurityVersionChanged), (ended.RevokedAt, ended.RevokeReason));
+        foreach (var id in new[] { mine.Session.ID, other.Session!.ID })
+        {
+            var ended = await Row(id);
+
+            Assert.Equal((Now, SessionRevokeReason.SecurityVersionChanged), (ended.RevokedAt, ended.RevokeReason));
+        }
     }
 
     [Fact]
@@ -48,11 +63,14 @@ public sealed partial class SessionTests
         var mine = await SignIn();
         var other = await SignIn(device: Tablet);
 
-        Assert.True(await ChangeSecurity(mine.Session!.ID, x => x.FailedProofs = 4));
+        var result = await ChangeSecurity(mine.Session!.ID, x => x.FailedProofs = 4);
+
+        Assert.Equal((true, null), (result.Live, result.Tokens));
 
         await using var db = NewDb();
 
         Assert.Equal(4, (await db.States.SingleAsync(x => x.AccountKey == 1, Ct)).FailedProofs);
+        Assert.Null((await Row(mine.Session.ID)).RevokedAt);
         Assert.Null((await Row(other.Session!.ID)).RevokedAt);
     }
 
@@ -70,10 +88,19 @@ public sealed partial class SessionTests
 
         static void Fail(AccountState state) => Assert.Fail("The change ran.");
 
-        Assert.False(await ChangeSecurity(ended.Session!.ID, Fail));
-        Assert.False(await ChangeSecurity(behind.Session!.ID, Fail));
-        Assert.False(await ChangeSecurity(stranger.Session!.ID, Fail));
-        Assert.False(await ChangeSecurity(99, Fail));
+        async Task<(bool, SessionRevokeReason?)> TryAsync(long sessionID)
+        {
+            var result = await ChangeSecurity(sessionID, Fail);
+
+            return (result.Live, result.Reason);
+        }
+
+        Assert.Equal((false, SessionRevokeReason.SignedOut), await TryAsync(ended.Session!.ID));
+        Assert.Equal((false, SessionRevokeReason.SecurityVersionChanged), await TryAsync(behind.Session!.ID));
+
+        // Nothing says that the account has no such session.
+        Assert.Equal((false, null), await TryAsync(stranger.Session!.ID));
+        Assert.Equal((false, null), await TryAsync(99));
     }
 
     [Fact]
@@ -95,6 +122,7 @@ public sealed partial class SessionTests
 
                     throw new InvalidDataException();
                 },
+                new AuthSessionHooks<Device, Account>(),
                 Ct));
         }
 

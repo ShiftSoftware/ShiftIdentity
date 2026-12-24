@@ -1,4 +1,5 @@
 using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
+using ShiftSoftware.ShiftIdentity.Auth.Operations;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 
@@ -23,12 +24,18 @@ internal sealed class MfaServices
 
         Policy = options.Policy;
         Authenticator = new(protector, options.AppName);
-        Steps = new(protector, Authenticator, options.StepLifetime);
     }
 
     public AuthTotpPolicy Policy { get; }
 
     public AuthAuthenticator Authenticator { get; }
 
-    public AuthPendingSteps Steps { get; }
+    /// <summary>
+    /// What the secret of a new authenticator is protected for until its first code: the account as it was when it asked.
+    /// </summary>
+    public static string PurposeOf(AuthOperation operation)
+    {
+        return FormattableString.Invariant(
+            $"New.v1:{operation.AccountID}:{operation.SecurityVersion}:{operation.FactorGeneration}");
+    }
 }

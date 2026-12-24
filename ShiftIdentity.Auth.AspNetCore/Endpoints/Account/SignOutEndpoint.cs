@@ -7,26 +7,28 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 
 /// <summary>
 /// Ends the session a refresh token belongs to. It answers a success also when the session had ended already or the token
-/// is unknown: the device is signed out either way.
+/// is unknown, with a count of zero: the device is signed out either way.
 /// </summary>
 /// <remarks>The steps, in order: <see cref="CheckAsync"/>, the sign-out, <see cref="OnSignedOutAsync"/>.</remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
-public class SignOutEndpoint<TAccount, TSession> : AuthEndpoint<LogOutRequest, AuthNoResponse>
+public class SignOutEndpoint<TAccount, TSession> : AuthEndpoint<LogOutRequest, DevicesSignedOutAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<AuthNoResponse>> HandleAsync(LogOutRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<DevicesSignedOutAnswer>> HandleAsync(LogOutRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
-        if (await services.Sessions.SignOutAsync(request.RefreshToken, context.CancellationToken))
+        var signedOut = await services.Sessions.SignOutAsync(request.RefreshToken, context.CancellationToken);
+
+        if (signedOut)
             await OnSignedOutAsync(request, context);
 
-        return new();
+        return AuthEndpointResult<DevicesSignedOutAnswer>.Ok(new() { Count = signedOut ? 1 : 0 });
     }
 
     /// <summary>The host's own check, before the sign-out. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>

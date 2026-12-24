@@ -7,18 +7,18 @@
 <MudPaper Class="pa-6">
     <MudText Typo="Typo.h5" HtmlTag="h1" Class="mb-4">@Title</MudText>
 
-    <AnswerAlert Answer="answer" Fields="@(["Identifier", "Phone", "Email", "Password", "Code", "NewPassword"])" />
+    <AnswerAlert Answer="answer" Fields="@(["Username", "Phone", "Email", "Password", "Code", "NewPassword"])" />
 
     @* Each step is a new form for the browser, so nothing typed in one is kept for the next. *@
-    <form @key="(step, withCode)" @onsubmit="SubmitAsync">
-        @if (step == SignInStep.Mfa)
+    <form @key="(step?.Step, withCode)" @onsubmit="SubmitAsync">
+        @if (step?.Step == StepKind.Authenticator)
         {
             <MudText Typo="Typo.body2" Class="mb-3">Enter the code your authenticator app shows now.</MudText>
             <Field Name="Code" Label="Code" @bind-Value="code" Answer="answer" AutoComplete="one-time-code" />
             <SubmitButton Busy="busy">Sign in</SubmitButton>
             <MudButton OnClick="StartAgain" Class="mt-2">Start again</MudButton>
         }
-        else if (step == SignInStep.ChangePassword)
+        else if (step?.Step == StepKind.NewPassword)
         {
             <MudText Typo="Typo.body2" Class="mb-3">Choose a new password to sign in.</MudText>
             <Field Name="NewPassword" Label="New password" Type="InputType.Password" @bind-Value="password" Answer="answer" AutoComplete="new-password" />
@@ -43,7 +43,7 @@
         }
         else
         {
-            <Field Name="Identifier" Label="Phone or email" @bind-Value="identifier" Answer="answer" AutoComplete="username" />
+            <Field Name="Username" Label="Phone or email" @bind-Value="identifier" Answer="answer" AutoComplete="username" />
             <Field Name="Password" Label="Password" Type="InputType.Password" @bind-Value="password" Answer="answer" AutoComplete="current-password" />
             <SubmitButton Busy="busy">Sign in</SubmitButton>
             <div class="d-flex justify-space-between mt-2">
@@ -55,9 +55,8 @@
 </MudPaper>
 
 @code {
-    // SignedIn here means that no step is open: the page asks for the phone or the email.
-    private SignInStep step = SignInStep.SignedIn;
-    private string pending = "";
+    // What the last answer still asks for. Without one the page asks for the phone or the email.
+    private NextStep? step;
 
     private bool withCode;
     private CodeSent? sent;
@@ -73,19 +72,19 @@
     [SupplyParameterFromQuery(Name = SignInAddress.ReturnTo)]
     private string? ReturnTo { get; set; }
 
-    private string Title => step switch
+    private string Title => step?.Step switch
     {
-        SignInStep.Mfa => "Your authenticator",
-        SignInStep.ChangePassword => "A new password",
+        StepKind.Authenticator => "Your authenticator",
+        StepKind.NewPassword => "A new password",
         _ => "Sign in",
     };
 
     private async Task SubmitAsync()
     {
-        if (step == SignInStep.Mfa)
-            await ContinueAsync(Account.SignInMfaAsync(pending, code));
-        else if (step == SignInStep.ChangePassword)
-            await ContinueAsync(Account.SignInNewPasswordAsync(pending, password));
+        if (step is { Step: StepKind.Authenticator })
+            await ContinueAsync(Account.SignInMfaAsync(step, code));
+        else if (step is { Step: StepKind.NewPassword })
+            await ContinueAsync(Account.SignInNewPasswordAsync(step, password));
         else if (!withCode)
             await ContinueAsync(Account.SignInAsync(identifier, password));
         else if (sent is null)
@@ -95,7 +94,7 @@
     }
 
     // Every way in has the same answer: signed in, or one more step.
-    private async Task ContinueAsync(Task<Answer<SignInProgress>> request)
+    private async Task ContinueAsync(Task<Answer<Progress>> request)
     {
         busy = true;
 
@@ -104,16 +103,16 @@
         busy = false;
         answer = result;
 
-        if (result.Entity is not { } progress)
+        if (result.Body is not { } progress)
         {
             // The step took too long, or the account changed meanwhile.
-            if (result.Code == "StepExpired")
+            if (result.SaysStartAgain)
                 ToStart();
 
             return;
         }
 
-        if (progress.Step == SignInStep.SignedIn)
+        if (progress.Tokens is not null)
         {
             Navigation.NavigateTo(SignInAddress.After(Navigation, ReturnTo));
 
@@ -122,8 +121,7 @@
 
         ToStart();
 
-        step = progress.Step;
-        pending = progress.Pending ?? "";
+        step = progress.Challenge;
     }
 
     private async Task SendCodeAsync()
@@ -134,7 +132,7 @@
 
         busy = false;
         answer = result;
-        sent = result.Entity ?? sent;
+        sent = result.Body ?? sent;
     }
 
     // A code goes with the phone or the email it was sent to.
@@ -161,8 +159,7 @@
 
     private void ToStart()
     {
-        step = SignInStep.SignedIn;
-        pending = "";
+        step = null;
         password = "";
         code = "";
         sent = null;

@@ -39,10 +39,13 @@ public record SendCodeRequest : PhoneOrEmailRequest
 
 /// <summary>
 /// The answer to asking for a code. It is the same whether or not an account has the phone or the email; a sign-in code is
-/// sent only when one does.
+/// sent only when one does: <c>deliveryRequested</c>.
 /// </summary>
-public record CodeSentResponse
+public record CodeSentAnswer : AuthAnswer
 {
+    /// <inheritdoc/>
+    protected override string GetKind() => "deliveryRequested";
+
     /// <summary>The earliest time a new code can be asked for.</summary>
     public DateTimeOffset ResendAfter { get; set; }
 
@@ -56,6 +59,11 @@ public record CodeSignInRequest : PhoneOrEmailRequest
     [Required]
     [MaxLength(16)]
     public string Code { get; init; } = "";
+
+    /// <summary>The challenge of the app's verifier, which a next step is proven with.</summary>
+    [Required]
+    [RegularExpression(CodeChallengeFormat.Challenge)]
+    public string CodeChallenge { get; init; } = "";
 
     /// <summary>The device's own ID, when the app has one, kept on the session.</summary>
     [MaxLength(128)]

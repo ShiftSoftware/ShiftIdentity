@@ -29,7 +29,7 @@ public class RegisterEndpoint<TAccount, TSession> : RegisterEndpoint<TAccount, T
 /// <typeparam name="TResponse">The account in the answer: the package's, or the host's with its own fields.</typeparam>
 [ShiftMapperDeclaresMap(nameof(TAccount), nameof(TRequest), Reverse = true, Rules = typeof(AuthConversions))]
 [ShiftMapperDeclaresMap(nameof(TAccount), nameof(TResponse), Rules = typeof(AuthConversions))]
-public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEndpoint<TRequest, RegisterResponse<TResponse>>
+public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEndpoint<TRequest, RegisteredAnswer<TResponse>>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
     where TRequest : RegisterRequest
@@ -48,7 +48,7 @@ public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
     }
 
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<RegisterResponse<TResponse>>> HandleAsync(TRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<RegisteredAnswer<TResponse>>> HandleAsync(TRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 
@@ -90,10 +90,10 @@ public class RegisterEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
 
         await OnRegisteredAsync(request, account, context);
 
-        return AuthEndpointResult<RegisterResponse<TResponse>>.Ok(new()
+        return AuthEndpointResult<RegisteredAnswer<TResponse>>.Ok(new()
         {
             Account = await ToResponseAsync(account, context),
-            Session = tokens is null ? null : SessionResponse.From(tokens),
+            Session = tokens is null ? null : await services.TokensOfAsync(account, tokens, context.CancellationToken),
         });
     }
 

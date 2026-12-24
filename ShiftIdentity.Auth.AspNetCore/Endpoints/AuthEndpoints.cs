@@ -30,8 +30,8 @@ public static class AuthEndpoints
     /// <summary><c>POST login/mfa</c>: <see cref="Account.MfaSignInEndpoint{TAccount, TSession}"/>.</summary>
     public const string SignInMfa = "SignInMfa";
 
-    /// <summary><c>POST login/password</c>: <see cref="Account.NewPasswordSignInEndpoint{TAccount, TSession}"/>.</summary>
-    public const string SignInNewPassword = "SignInNewPassword";
+    /// <summary><c>POST operations/cancel</c>: <see cref="Account.CancelOperationEndpoint{TAccount, TSession}"/>.</summary>
+    public const string CancelOperation = "CancelOperation";
 
     /// <summary><c>POST codes/send</c>: <see cref="Codes.SendCodeEndpoint{TAccount, TSession}"/>.</summary>
     public const string SendCode = "SendCode";
@@ -45,8 +45,17 @@ public static class AuthEndpoints
     /// <summary><c>POST password/reset</c>: <see cref="Passwords.ResetPasswordEndpoint{TAccount, TSession}"/>.</summary>
     public const string ResetPassword = "ResetPassword";
 
-    /// <summary><c>POST password/change</c>: <see cref="Passwords.ChangePasswordEndpoint{TAccount, TSession}"/>.</summary>
+    /// <summary><c>POST password-change</c>: <see cref="Passwords.ChangePasswordEndpoint{TAccount, TSession}"/>.</summary>
     public const string ChangePassword = "ChangePassword";
+
+    /// <summary><c>POST password-change/password</c>: <see cref="Passwords.ChangePasswordProofEndpoint{TAccount, TSession}"/>.</summary>
+    public const string ChangePasswordProof = "ChangePasswordProof";
+
+    /// <summary><c>POST password-change/mfa</c>: <see cref="Passwords.ChangePasswordMfaEndpoint{TAccount, TSession}"/>.</summary>
+    public const string ChangePasswordMfa = "ChangePasswordMfa";
+
+    /// <summary><c>POST password-change/complete</c>: <see cref="Passwords.ChangePasswordCompleteEndpoint{TAccount, TSession}"/>.</summary>
+    public const string ChangePasswordComplete = "ChangePasswordComplete";
 
     /// <summary><c>GET sessions</c>: <see cref="Sessions.SessionsEndpoint{TAccount, TSession}"/>.</summary>
     public const string Sessions = "Sessions";
@@ -66,11 +75,17 @@ public static class AuthEndpoints
     /// <summary><c>GET mfa</c>: <see cref="Mfa.MfaStatusEndpoint{TAccount, TSession}"/>.</summary>
     public const string MfaStatus = "MfaStatus";
 
-    /// <summary><c>POST mfa/setup</c>: <see cref="Mfa.MfaSetupEndpoint{TAccount, TSession}"/>.</summary>
-    public const string MfaSetup = "MfaSetup";
+    /// <summary><c>POST mfa/start</c>: <see cref="Mfa.MfaStartEndpoint{TAccount, TSession}"/>.</summary>
+    public const string MfaStart = "MfaStart";
 
-    /// <summary><c>POST mfa/activate</c>: <see cref="Mfa.MfaActivateEndpoint{TAccount, TSession}"/>.</summary>
-    public const string MfaActivate = "MfaActivate";
+    /// <summary><c>POST mfa/password</c>: <see cref="Mfa.MfaPasswordEndpoint{TAccount, TSession}"/>.</summary>
+    public const string MfaPassword = "MfaPassword";
+
+    /// <summary><c>POST mfa/existing</c>: <see cref="Mfa.MfaExistingEndpoint{TAccount, TSession}"/>.</summary>
+    public const string MfaExisting = "MfaExisting";
+
+    /// <summary><c>POST mfa/confirm</c>: <see cref="Mfa.MfaConfirmEndpoint{TAccount, TSession}"/>.</summary>
+    public const string MfaConfirm = "MfaConfirm";
 
     /// <summary><c>POST mfa/turn-off</c>: <see cref="Mfa.MfaTurnOffEndpoint{TAccount, TSession}"/>.</summary>
     public const string MfaTurnOff = "MfaTurnOff";
@@ -79,14 +94,18 @@ public static class AuthEndpoints
 /// <summary>The groups' names, for <see cref="ShiftAuthEndpointOptions.Groups"/>.</summary>
 public static class AuthEndpointGroups
 {
-    /// <summary>Register, sign in, refresh, sign out and the signed-in account.</summary>
+    /// <summary>
+    /// Register, sign in with every step a sign-in can ask for, refresh, sign out and the signed-in account.
+    /// </summary>
     public const string Account = "Account";
 
     /// <summary>Sending a code, and signing in with one. Mapped while the host sends codes.</summary>
     public const string Codes = "Codes";
 
     /// <summary>
-    /// Forgot, reset and change the password. Mapped while passwords are on; forgot and reset need the host to send codes.
+    /// Forgot, reset and change the password. Mapped while passwords are on; forgot and reset need the host to send codes. The
+    /// steps that a sign-in can ask for, a new password among them, are in <see cref="Account"/>, so turning this group off
+    /// locks out nobody who owes one.
     /// </summary>
     public const string Password = "Password";
 
@@ -97,7 +116,7 @@ public static class AuthEndpointGroups
     public const string Providers = "Providers";
 
     /// <summary>
-    /// The signed-in account's authenticator: status, set up, activate, turn off. The sign-in step that takes a code is in
+    /// The signed-in account's authenticator: status, add, replace, turn off. The sign-in step that takes a code is in
     /// <see cref="Account"/>, so turning this group off locks out nobody who has an authenticator.
     /// </summary>
     public const string Mfa = "Mfa";

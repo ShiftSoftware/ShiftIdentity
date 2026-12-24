@@ -50,7 +50,7 @@
 
         busy = false;
         answer = result;
-        sent = result.Entity ?? sent;
+        sent = result.Body ?? sent;
     }
 
     private async Task RegisterAsync()
@@ -63,7 +63,7 @@
         busy = false;
         answer = result;
 
-        if (result.Entity is { } registered)
+        if (result.Body is { } registered)
             Navigation.NavigateTo(registered.Session is null ? "sign-in" : "/");
     }
 

@@ -23,13 +23,13 @@ public class ForgotPasswordEndpoint<TAccount, TSession> : ForgotPasswordEndpoint
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
 /// <typeparam name="TRequest">The request: the package's, or the host's with its own fields.</typeparam>
-public class ForgotPasswordEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequest, CodeSentResponse>
+public class ForgotPasswordEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequest, CodeSentAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
     where TRequest : ForgotPasswordRequest
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<CodeSentResponse>> HandleAsync(TRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<CodeSentAnswer>> HandleAsync(TRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 
@@ -49,7 +49,7 @@ public class ForgotPasswordEndpoint<TAccount, TSession, TRequest> : AuthEndpoint
         await OnSentAsync(request, context);
 
         // 202: the request was taken. Whether a code went out is not said.
-        return AuthEndpointResult<CodeSentResponse>.Ok(sent, StatusCodes.Status202Accepted);
+        return AuthEndpointResult<CodeSentAnswer>.Ok(sent, StatusCodes.Status202Accepted);
     }
 
     /// <summary>

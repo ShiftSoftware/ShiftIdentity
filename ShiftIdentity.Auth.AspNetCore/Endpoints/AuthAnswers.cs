@@ -10,14 +10,14 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 /// </summary>
 /// <remarks>
 /// The status codes are the ones ShiftIdentity's own sign-in answers, so one client reads both: 400 for a refusal, a missing
-/// or ended access token included, 401 for the value that carries a sign-in to its next step, 409 when the account changed
-/// meanwhile, and 503 when the same request may work later. Which refusal it is, a program reads in
-/// <c>Additional["Code"]</c>. A client may take 429 for a busy server and 404 for a server without the endpoint, so no
-/// refusal answers either.
+/// or ended access token included, 403 when the person must sign in again first, 409 when the account changed meanwhile, and
+/// 503 when the same request may work later. A handle that is missing or unknown answers 401, and one of other steps 403.
+/// Which refusal it is, a program reads in <c>Code</c> and <c>Reason</c>. A client may take 429 for a busy server and 404 for
+/// a server without the endpoint, so no refusal answers either.
 /// </remarks>
 internal sealed class AuthAnswers(ShiftAuthLocalizer localizer)
 {
-    /// <summary>The key in <c>Additional</c> of when a new code may be asked for.</summary>
+    /// <summary>The field of when a new code may be asked for.</summary>
     public const string ResendAfterKey = "ResendAfter";
 
     /// <summary>A refusal to throw.</summary>
@@ -87,7 +87,11 @@ internal sealed class AuthAnswers(ShiftAuthLocalizer localizer)
             AuthResultCode.IdentifierInvalid => (400, localizer["The phone number or the email address is not valid."]),
             AuthResultCode.IdentifierInUse => (400, localizer["Another account has this phone number or email address."]),
             AuthResultCode.Unavailable => (503, localizer["The service is not available now. Try again later."]),
-            AuthResultCode.StepExpired => (401, localizer["This took too long, or the account changed meanwhile. Start again."]),
+            AuthResultCode.SessionOutdated => (409, localizer["The session has ended. Sign in again."]),
+            AuthResultCode.ReauthenticationRequired => (403, localizer["Sign in again."]),
+            AuthResultCode.StepExpired => (400, localizer["This took too long, or the account changed meanwhile. Start again."]),
+            AuthResultCode.StepUnknown => (400, localizer["This took too long, or the account changed meanwhile. Start again."]),
+            AuthResultCode.StepOutdated => (409, localizer["This took too long, or the account changed meanwhile. Start again."]),
             AuthResultCode.PasswordWrong => (400, localizer["The password is wrong."]),
             AuthResultCode.NotFound => (400, localizer["It was not found."]),
             AuthResultCode.ProviderTokenRefused => (400, localizer["The sign-in was not accepted. Try again."]),

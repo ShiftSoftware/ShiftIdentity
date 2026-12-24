@@ -23,7 +23,7 @@ public sealed class AccountStepTests
 
     private static object Registration => new { Phone, Password };
 
-    private static object Credentials => new { Identifier = Phone, Password };
+    private static object Credentials => new { Username = Phone, Password, CodeChallenge = Proof.Challenge };
 
     [Fact]
     public async Task Every_step_runs_in_its_place()
@@ -44,12 +44,12 @@ public sealed class AccountStepTests
 
         Assert.Equal(["check", "fill, not saved", "may sign in, saved", "registered", "answer"], log.Take());
 
-        var session = (await host.Client.PostJsonAsync("api/auth/login", Credentials)).Body.Get("Entity").Get("Session");
+        var session = (await host.Client.PostJsonAsync("api/auth/login", Credentials)).Body.Get("Session");
 
         // LoggedSignIn also overrides HandleAsync and calls the base.
         Assert.Equal(["before", "check", "may sign in, saved", "signed in", "after"], log.Take());
 
-        var accessToken = session.Get("AccessToken").GetString();
+        var accessToken = session.Get("Token").GetString();
 
         await host.Client.GetJsonAsync("api/auth/me", accessToken);
 
@@ -63,7 +63,7 @@ public sealed class AccountStepTests
 
         Assert.Equal(["check", "refreshed"], log.Take());
 
-        var refreshToken = refreshed.Body.Get("Entity").Get("RefreshToken").GetString();
+        var refreshToken = refreshed.Body.Get("Session").Get("RefreshToken").GetString();
 
         await host.Client.PostJsonAsync("api/auth/logout", new { RefreshToken = refreshToken });
         await host.Client.PostJsonAsync("api/auth/logout", new { RefreshToken = refreshToken });
@@ -94,7 +94,7 @@ public sealed class AccountStepTests
         var signIn = await host.Client.PostJsonAsync("api/auth/login", Credentials);
 
         Assert.Equal(200, register.Status);
-        Assert.Equal(JsonValueKind.Null, register.Body.Get("Entity").Get("Session").ValueKind);
+        Assert.Equal(JsonValueKind.Null, register.Body.Get("Session").ValueKind);
         Assert.Equal((400, "SignInNotAllowed"), (signIn.Status, signIn.Body.Code()));
     }
 
@@ -130,15 +130,15 @@ public sealed class AccountStepTests
         });
 
         Assert.Equal(200, status);
-        Assert.Equal(("Erbil", Phone), (body.Get("Entity").Get("Account").Get("City").GetString(), body.Get("Entity").Get("Account").Get("Phone").GetString()));
+        Assert.Equal(("Erbil", Phone), (body.Get("Account").Get("City").GetString(), body.Get("Account").Get("Phone").GetString()));
 
         var customer = await host.WithAsync((TestDb db) => db.Customers.SingleAsync(Ct));
 
         Assert.Equal(("Erbil", 1L, 41, false), (customer.City, customer.ID, customer.PasswordHash.Length, customer.RequireChangePassword));
 
-        var me = await host.Client.GetJsonAsync("api/auth/me", body.Get("Entity").Get("Session").Get("AccessToken").GetString());
+        var me = await host.Client.GetJsonAsync("api/auth/me", body.Get("Session").Get("Token").GetString());
 
-        Assert.Equal("Erbil", me.Body.Get("Entity").Get("City").GetString());
+        Assert.Equal("Erbil", me.Body.Get("Account").Get("City").GetString());
     }
 
     public sealed class StepLog
@@ -199,7 +199,7 @@ public sealed class AccountStepTests
 
     public sealed class LoggedSignIn(StepLog log) : SignInEndpoint<Customer, CustomerSession>
     {
-        public override async Task<AuthEndpointResult<SignInResponse>> HandleAsync(SignInRequest request, AuthEndpointContext context)
+        public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(SignInRequest request, AuthEndpointContext context)
         {
             log.Add("before");
 

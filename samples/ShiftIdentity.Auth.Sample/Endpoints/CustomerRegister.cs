@@ -22,7 +22,8 @@ public class CustomerRegister(IConfiguration settings, ShiftAuthLocalizer locali
     {
         if (!settings.GetValue("Sample:RegistrationOpen", true))
         {
-            // Any status, message and code of the host's own, the message in the customer's language.
+            // Any status, message and code of the host's own, the message in the customer's language. The code is the
+            // answer's Reason.
             throw new ShiftEntityException(
                 new Message(localizer["New accounts are closed for now."]),
                 StatusCodes.Status403Forbidden,

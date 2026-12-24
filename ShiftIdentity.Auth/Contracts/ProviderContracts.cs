@@ -16,6 +16,11 @@ public record ProviderSignInRequest : IShiftEntityValidatable
     [MaxLength(256)]
     public string Nonce { get; init; } = "";
 
+    /// <summary>The challenge of the app's verifier, which a next step is proven with.</summary>
+    [Required]
+    [RegularExpression(CodeChallengeFormat.Challenge)]
+    public string CodeChallenge { get; init; } = "";
+
     /// <summary>The device's own ID, when the app has one, kept on the session.</summary>
     [MaxLength(128)]
     public string? DeviceID { get; init; }

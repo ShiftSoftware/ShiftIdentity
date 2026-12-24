@@ -40,7 +40,7 @@ internal sealed class CodeServices
     /// <param name="message">What the host passes to its provider.</param>
     /// <param name="address">The caller's address.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    public async Task<CodeSentResponse> SendAsync(
+    public async Task<CodeSentAnswer> SendAsync(
         AuthDestination to,
         string purpose,
         bool deliver,

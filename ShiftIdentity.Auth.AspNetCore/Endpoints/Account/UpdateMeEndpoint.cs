@@ -28,10 +28,10 @@ public class UpdateMeEndpoint<TAccount, TSession> : UpdateMeEndpoint<TAccount, T
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
 /// <typeparam name="TRequest">The host's request: the fields an account may change on itself.</typeparam>
-/// <typeparam name="TResponse">The answer: the package's, or the host's with its own fields.</typeparam>
+/// <typeparam name="TResponse">The account in the answer: the package's, or the host's with its own fields.</typeparam>
 [ShiftMapperDeclaresMap(nameof(TAccount), nameof(TRequest), Reverse = true, Rules = typeof(AuthConversions))]
 [ShiftMapperDeclaresMap(nameof(TAccount), nameof(TResponse), Rules = typeof(AuthConversions))]
-public class UpdateMeEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEndpoint<TRequest, TResponse>, IUpdatesAccount
+public class UpdateMeEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEndpoint<TRequest, AccountAnswer<TResponse>>, IUpdatesAccount
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
     where TRequest : UpdateAccountRequest
@@ -53,7 +53,7 @@ public class UpdateMeEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
     }
 
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<TResponse>> HandleAsync(TRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<AccountAnswer<TResponse>>> HandleAsync(TRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 
@@ -73,7 +73,7 @@ public class UpdateMeEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
 
         await OnUpdatedAsync(request, account, context);
 
-        return AuthEndpointResult<TResponse>.Ok(await ToResponseAsync(account, context));
+        return AuthEndpointResult<AccountAnswer<TResponse>>.Ok(new() { Account = await ToResponseAsync(account, context) });
     }
 
     /// <summary>The host's own check, before the account is read. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>
@@ -142,7 +142,7 @@ public class UpdateMeEndpoint<TAccount, TSession, TRequest, TResponse> : AuthEnd
 /// <typeparam name="TSession">The host's session entity.</typeparam>
 /// <typeparam name="TRequest">The host's request: the fields an account may change on itself.</typeparam>
 /// <typeparam name="TView">The view DTO of the host's repository.</typeparam>
-/// <typeparam name="TResponse">The answer: the package's, or the host's with its own fields.</typeparam>
+/// <typeparam name="TResponse">The account in the answer: the package's, or the host's with its own fields.</typeparam>
 [ShiftMapperDeclaresMap(nameof(TView), nameof(TRequest), Reverse = true, Rules = typeof(AuthConversions))]
 public class UpdateMeEndpoint<TAccount, TSession, TRequest, TView, TResponse> : UpdateMeEndpoint<TAccount, TSession, TRequest, TResponse>
     where TAccount : class, IAuthAccount

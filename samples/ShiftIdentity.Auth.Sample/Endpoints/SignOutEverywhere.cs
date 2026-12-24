@@ -12,9 +12,9 @@ namespace ShiftIdentity.Auth.Sample.Endpoints;
 /// own beside the ready-made ones, over the same services they use.
 /// </summary>
 public class SignOutEverywhere(AuthSessions<CustomerSession, Customer> sessions, ShiftAuthLocalizer localizer)
-    : AuthEndpoint<AuthNoRequest, AuthNoResponse>
+    : AuthEndpoint<AuthNoRequest, DevicesSignedOutAnswer>
 {
-    public override async Task<AuthEndpointResult<AuthNoResponse>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<DevicesSignedOutAnswer>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
     {
         // An access token is good for some minutes after its session ended. One that was signed out may not act on the rest.
         if (context.User.AccountID() is not { } accountID
@@ -24,8 +24,8 @@ public class SignOutEverywhere(AuthSessions<CustomerSession, Customer> sessions,
             throw AuthFailure.Exception(400, AuthResultCode.SessionEnded, localizer["The session has ended. Sign in again."]);
         }
 
-        await sessions.RevokeAllAsync(accountID, SessionRevokeReason.SignedOutEverywhere, context.CancellationToken);
+        var count = await sessions.RevokeAllAsync(accountID, SessionRevokeReason.SignedOutEverywhere, context.CancellationToken);
 
-        return new();
+        return AuthEndpointResult<DevicesSignedOutAnswer>.Ok(new() { Count = count });
     }
 }

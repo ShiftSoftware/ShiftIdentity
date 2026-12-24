@@ -1,6 +1,9 @@
-using ShiftSoftware.ShiftEntity.Model;
+using System.Buffers.Text;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace ShiftIdentity.Auth.Sample.Web.Api;
@@ -34,42 +37,50 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
             DeviceID = await storage.DeviceIDAsync(),
         });
 
-        await StartAsync(answer.Entity?.Session);
+        await StartAsync(answer.Body?.Session);
 
         return answer;
     }
 
-    public async Task<Answer<SignInProgress>> SignInAsync(string identifier, string password)
+    public async Task<Answer<Progress>> SignInAsync(string phoneOrEmail, string password)
     {
-        return await SignInAsync("login", new
+        var verifier = NewVerifier();
+
+        return await SignedInWithAsync(verifier, PostAsync<Progress>("login", new
         {
-            Identifier = identifier,
+            Username = phoneOrEmail,
             Password = password,
+            CodeChallenge = ChallengeOf(verifier),
             DeviceID = await storage.DeviceIDAsync(),
-        });
+        }));
     }
 
-    public async Task<Answer<SignInProgress>> SignInWithCodeAsync(PhoneOrEmail sentTo, string code)
+    public async Task<Answer<Progress>> SignInWithCodeAsync(PhoneOrEmail sentTo, string code)
     {
-        return await SignInAsync("login/code", new
+        var verifier = NewVerifier();
+
+        return await SignedInWithAsync(verifier, PostAsync<Progress>("login/code", new
         {
             sentTo.Phone,
             sentTo.Email,
             Code = code,
+            CodeChallenge = ChallengeOf(verifier),
             DeviceID = await storage.DeviceIDAsync(),
-        });
+        }));
     }
 
     /// <summary>Goes on with a sign-in that asked for a code of the authenticator.</summary>
-    public Task<Answer<SignInProgress>> SignInMfaAsync(string pending, string code)
+    public Task<Answer<Progress>> SignInMfaAsync(NextStep step, string code)
     {
-        return SignInAsync("login/mfa", new { Pending = pending, Code = code });
+        return SignedInWithAsync(step.Verifier, ContinueAsync("login/mfa", step, new { CodeVerifier = step.Verifier, Code = code }));
     }
 
     /// <summary>Goes on with a sign-in that asked for a new password.</summary>
-    public Task<Answer<SignInProgress>> SignInNewPasswordAsync(string pending, string newPassword)
+    public Task<Answer<Progress>> SignInNewPasswordAsync(NextStep step, string newPassword)
     {
-        return SignInAsync("login/password", new { Pending = pending, NewPassword = newPassword });
+        return SignedInWithAsync(
+            step.Verifier,
+            ContinueAsync("password-change/complete", step, new { CodeVerifier = step.Verifier, NewPassword = newPassword }));
     }
 
     public Task<Answer<CodeSent>> ForgotPasswordAsync(PhoneOrEmail to)
@@ -84,76 +95,92 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
 
     // The signed-in customer.
 
-    public Task<Answer<CustomerProfile>> MeAsync() => SignedInAsync<CustomerProfile>(HttpMethod.Get, "me");
+    public Task<Answer<Me>> MeAsync() => SignedInAsync<Me>(HttpMethod.Get, "me");
 
-    public Task<Answer<CustomerProfile>> UpdateMeAsync(string? city, string? preferredLanguage)
+    public Task<Answer<Me>> UpdateMeAsync(string? city, string? preferredLanguage)
     {
-        return SignedInAsync<CustomerProfile>(HttpMethod.Put, "me", new { City = city, PreferredLanguage = preferredLanguage });
+        return SignedInAsync<Me>(HttpMethod.Put, "me", new { City = city, PreferredLanguage = preferredLanguage });
     }
 
-    public Task<Answer<Nothing>> ChangePasswordAsync(string currentPassword, string newPassword)
+    // A change of the password or of the authenticator is a few requests: the first one starts it, each next one gives what
+    // the last answer asked for, and the last one ends every session. This device gets a new one with it.
+
+    /// <summary>
+    /// Starts changing the password, with the current one. The step after it is the new password, or first a code when the
+    /// customer has an authenticator.
+    /// </summary>
+    public async Task<Answer<Progress>> StartPasswordChangeAsync(string currentPassword)
     {
-        return SignedInAsync<Nothing>(
-            HttpMethod.Post,
-            "password/change",
-            new { CurrentPassword = currentPassword, NewPassword = newPassword });
+        var started = await StartStepsAsync("password-change", verifier => new { CodeChallenge = ChallengeOf(verifier) });
+
+        return started.Body?.Challenge is { } step
+            ? await ContinueAsync("password-change/password", step, new { CodeVerifier = step.Verifier, CurrentPassword = currentPassword })
+            : started;
+    }
+
+    /// <summary>Gives a code of the authenticator, when the change asks for one.</summary>
+    public Task<Answer<Progress>> ProvePasswordChangeAsync(NextStep step, string code)
+    {
+        return ContinueAsync("password-change/mfa", step, new { CodeVerifier = step.Verifier, Code = code });
+    }
+
+    public Task<Answer<Progress>> CompletePasswordChangeAsync(NextStep step, string newPassword)
+    {
+        return ReplaceSessionAsync(_ =>
+            ContinueAsync("password-change/complete", step, new { CodeVerifier = step.Verifier, NewPassword = newPassword }));
     }
 
     public Task<Answer<MfaStatus>> MfaStatusAsync() => SignedInAsync<MfaStatus>(HttpMethod.Get, "mfa");
 
-    /// <summary>
-    /// Starts adding an authenticator. The customer proves who they are with their password, or with a code of the
-    /// authenticator this one replaces.
-    /// </summary>
-    public Task<Answer<MfaSetup>> SetUpMfaAsync(string? password, string? code)
+    /// <summary>Starts adding a first authenticator, with the password. The step after it has the new authenticator.</summary>
+    public async Task<Answer<Progress>> SetUpMfaAsync(string password)
     {
-        return SignedInAsync<MfaSetup>(HttpMethod.Post, "mfa/setup", new { Password = password, Code = code });
+        var started = await StartStepsAsync("mfa/start", verifier => new { CodeChallenge = ChallengeOf(verifier), Replace = false });
+
+        return started.Body?.Challenge is { } step
+            ? await ContinueAsync("mfa/password", step, new { CodeVerifier = step.Verifier, CurrentPassword = password })
+            : started;
     }
 
-    public Task<Answer<MfaStatus>> ActivateMfaAsync(string pending, string code)
+    /// <summary>Starts putting another authenticator in place of the customer's, with a code of the one they have.</summary>
+    public async Task<Answer<Progress>> ReplaceMfaAsync(string code)
     {
-        return SignedInAsync<MfaStatus>(HttpMethod.Post, "mfa/activate", new { Pending = pending, Code = code });
+        var started = await StartStepsAsync("mfa/start", verifier => new { CodeChallenge = ChallengeOf(verifier), Replace = true });
+
+        return started.Body?.Challenge is { } step
+            ? await ContinueAsync("mfa/existing", step, new { CodeVerifier = step.Verifier, Code = code })
+            : started;
     }
 
-    public Task<Answer<MfaStatus>> TurnOffMfaAsync(string code)
+    /// <summary>Turns the new authenticator on, with its first code.</summary>
+    public Task<Answer<Progress>> ConfirmMfaAsync(NextStep step, string code)
     {
-        return SignedInAsync<MfaStatus>(HttpMethod.Post, "mfa/turn-off", new { Code = code });
+        return ReplaceSessionAsync(_ => ContinueAsync("mfa/confirm", step, new { CodeVerifier = step.Verifier, Code = code }));
     }
 
-    public Task<Answer<List<Device>>> DevicesAsync() => SignedInAsync<List<Device>>(HttpMethod.Get, "sessions");
-
-    public Task<Answer<Nothing>> SignOutDeviceAsync(string id)
+    public Task<Answer<Progress>> TurnOffMfaAsync(string code)
     {
-        return SignedInAsync<Nothing>(HttpMethod.Post, "sessions/sign-out", new { ID = id });
+        return ReplaceSessionAsync(x => SendAsync<Progress>(HttpMethod.Post, "mfa/turn-off", new { Code = code }, Bearer(x)));
+    }
+
+    public Task<Answer<DeviceList>> DevicesAsync() => SignedInAsync<DeviceList>(HttpMethod.Get, "sessions");
+
+    public Task<Answer<SignedOut>> SignOutDeviceAsync(long id)
+    {
+        return SignedInAsync<SignedOut>(HttpMethod.Post, "sessions/sign-out", new { SessionID = id });
     }
 
     /// <summary>Signs out every other device. This one gets new tokens, so a copy of the old ones is signed out too.</summary>
-    public Task<Answer<SessionTokens>> SignOutOthersAsync()
+    public Task<Answer<Progress>> SignOutOthersAsync()
     {
-        return storage.LockedAsync(async () =>
-        {
-            var tokens = await CurrentTokensAsync();
-
-            if (tokens.Entity is not { } current)
-                return tokens;
-
-            var answer = await SendAsync<SessionTokens>(
-                HttpMethod.Post,
-                "sessions/sign-out-others",
-                new { current.RefreshToken },
-                current.AccessToken);
-
-            if (answer.Entity is { } replaced)
-                await storage.WriteAsync(replaced);
-
-            return answer;
-        });
+        return ReplaceSessionAsync(x =>
+            SendAsync<Progress>(HttpMethod.Post, "sessions/sign-out-others", new { x.RefreshToken }, Bearer(x)));
     }
 
     /// <summary>Signs out every device, this one too.</summary>
-    public async Task<Answer<Nothing>> SignOutEverywhereAsync()
+    public async Task<Answer<SignedOut>> SignOutEverywhereAsync()
     {
-        var answer = await SignedInAsync<Nothing>(HttpMethod.Post, "sessions/sign-out-all");
+        var answer = await SignedInAsync<SignedOut>(HttpMethod.Post, "sessions/sign-out-all");
 
         if (answer.Succeeded)
             await EndAsync();
@@ -167,7 +194,7 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
         await storage.LockedAsync(async () =>
         {
             if (await storage.ReadAsync() is { } tokens)
-                await PostAsync<Nothing>("sign-out", new { tokens.RefreshToken });
+                await PostAsync<SignedOut>("sign-out", new { tokens.RefreshToken });
 
             await EndAsync();
 
@@ -175,13 +202,74 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
         });
     }
 
-    private async Task<Answer<SignInProgress>> SignInAsync(string route, object body)
-    {
-        var answer = await PostAsync<SignInProgress>(route, body);
+    // The app makes a verifier for each sign-in or change, and starts with its hash.
 
-        await StartAsync(answer.Entity?.Session);
+    private static string NewVerifier() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+
+    private static string ChallengeOf(string verifier) => Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+
+    // An answer that finishes a sign-in starts the session here.
+    private async Task<Answer<Progress>> SignedInWithAsync(string verifier, Task<Answer<Progress>> request)
+    {
+        var answer = Proven(await request, verifier);
+
+        await StartAsync(answer.Body?.Tokens);
 
         return answer;
+    }
+
+    private async Task<Answer<Progress>> StartStepsAsync(string route, Func<string, object> body)
+    {
+        var verifier = NewVerifier();
+        var answer = await SignedInAsync<Progress>(HttpMethod.Post, route, body(verifier));
+
+        return Proven(await OrSignInAgainAsync(answer), verifier);
+    }
+
+    private async Task<Answer<Progress>> ContinueAsync(string route, NextStep step, object body)
+    {
+        var answer = await SendAsync<Progress>(HttpMethod.Post, route, body, new("Operation", step.Handle));
+
+        return Proven(answer, step.Verifier);
+    }
+
+    // The next step is proven with the same verifier.
+    private static Answer<Progress> Proven(Answer<Progress> answer, string verifier)
+    {
+        if (answer.Body?.Challenge is { } step)
+            step.Verifier = verifier;
+
+        return answer;
+    }
+
+    // A call that ends this session and answers the one that goes on. No other tab renews the old one meanwhile.
+    private Task<Answer<Progress>> ReplaceSessionAsync(Func<StoredTokens, Task<Answer<Progress>>> send)
+    {
+        return storage.LockedAsync(async () =>
+        {
+            var tokens = await CurrentTokensAsync();
+
+            if (tokens.Body is not { } current)
+                return tokens.Refused<Progress>();
+
+            var answer = await OrSignInAgainAsync(await send(current));
+
+            if (answer.Body?.Tokens is { } replaced)
+                await storage.WriteAsync(StoredTokens.Of(replaced));
+
+            return answer;
+        });
+    }
+
+    // A step without a handle is one that only a new sign-in gives: the customer owes a new password since.
+    private async Task<Answer<Progress>> OrSignInAgainAsync(Answer<Progress> answer)
+    {
+        if (answer.Body?.Challenge is not { Handle: null })
+            return answer;
+
+        await EndAsync();
+
+        return Answer<Progress>.SignedOut();
     }
 
     private async Task StartAsync(SessionTokens? tokens)
@@ -189,7 +277,7 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
         if (tokens is null)
             return;
 
-        await storage.WriteAsync(tokens);
+        await storage.WriteAsync(StoredTokens.Of(tokens));
 
         state.Changed();
     }
@@ -204,86 +292,99 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
     // A call with the access token. The API can refuse one before its time, because the session has ended: a refresh then
     // either gets a new one or finds out that there is no session any more.
     private async Task<Answer<T>> SignedInAsync<T>(HttpMethod method, string route, object? body = null)
+        where T : class
     {
         var tokens = await TokensAsync();
 
-        if (tokens.Entity is not { } current)
+        if (tokens.Body is not { } current)
             return tokens.Refused<T>();
 
-        var answer = await SendAsync<T>(method, route, body, current.AccessToken);
+        var answer = await SendAsync<T>(method, route, body, Bearer(current));
 
-        if (!SaysSignInAgain(answer))
+        if (!answer.SaysSignInAgain)
             return answer;
 
         tokens = await TokensAsync(refused: current.AccessToken);
 
-        return tokens.Entity is { } renewed
-            ? await SendAsync<T>(method, route, body, renewed.AccessToken)
+        return tokens.Body is { } renewed
+            ? await SendAsync<T>(method, route, body, Bearer(renewed))
             : tokens.Refused<T>();
     }
 
-    private async Task<Answer<SessionTokens>> TokensAsync(string? refused = null)
+    private async Task<Answer<StoredTokens>> TokensAsync(string? refused = null)
     {
         if (await storage.ReadAsync() is { } tokens && IsGood(tokens, refused))
-            return Good(tokens);
+            return Answer<StoredTokens>.Good(HttpStatusCode.OK, tokens);
 
         return await storage.LockedAsync(() => CurrentTokensAsync(refused));
     }
 
     // The stored tokens, renewed when they have run out. The caller has the lock: another tab may have renewed them while
     // this one waited for it, so they are read again here.
-    private async Task<Answer<SessionTokens>> CurrentTokensAsync(string? refused = null)
+    private async Task<Answer<StoredTokens>> CurrentTokensAsync(string? refused = null)
     {
         if (await storage.ReadAsync() is not { } tokens)
         {
             // Signed out in another tab.
             state.Changed();
 
-            return Answer<SessionTokens>.SignedOut();
+            return Answer<StoredTokens>.SignedOut();
         }
 
         if (IsGood(tokens, refused))
-            return Good(tokens);
+            return Answer<StoredTokens>.Good(HttpStatusCode.OK, tokens);
 
-        var answer = await PostAsync<SessionTokens>("token/refresh", new { tokens.RefreshToken });
+        var answer = await OrSignInAgainAsync(await PostAsync<Progress>("token/refresh", new { tokens.RefreshToken }));
 
-        if (answer.Entity is { } renewed)
-            await storage.WriteAsync(renewed);
+        if (answer.Body?.Tokens is { } renewed)
+        {
+            tokens = StoredTokens.Of(renewed);
+
+            await storage.WriteAsync(tokens);
+
+            return Answer<StoredTokens>.Good(HttpStatusCode.OK, tokens);
+        }
 
         // Only this says the session is over. When the API is busy or cannot be reached, the same token works later.
-        if (SaysSignInAgain(answer))
+        if (answer.SaysSignInAgain)
             await EndAsync();
 
-        return answer;
+        return answer.Refused<StoredTokens>();
     }
 
-    private static bool SaysSignInAgain(Answer answer) => answer.Code is "SessionUnknown" or "SessionEnded";
-
-    private static bool IsGood(SessionTokens tokens, string? refused)
+    private static bool IsGood(StoredTokens tokens, string? refused)
     {
         return tokens.AccessToken != refused
             && tokens.AccessTokenExpiresAt > DateTimeOffset.UtcNow + RefreshEarly;
     }
 
-    private static Answer<SessionTokens> Good(SessionTokens tokens) => new() { Succeeded = true, Entity = tokens };
+    private static AuthenticationHeaderValue Bearer(StoredTokens tokens) => new("Bearer", tokens.AccessToken);
 
-    private Task<Answer<T>> PostAsync<T>(string route, object body) => SendAsync<T>(HttpMethod.Post, route, body, null);
+    private Task<Answer<T>> PostAsync<T>(string route, object body)
+        where T : class
+    {
+        return SendAsync<T>(HttpMethod.Post, route, body, null);
+    }
 
-    private async Task<Answer<T>> SendAsync<T>(HttpMethod method, string route, object? body, string? accessToken)
+    private async Task<Answer<T>> SendAsync<T>(HttpMethod method, string route, object? body, AuthenticationHeaderValue? authorization)
+        where T : class
     {
         using var request = new HttpRequestMessage(method, $"api/account/{route}");
 
         if (body is not null)
             request.Content = JsonContent.Create(body, body.GetType());
 
-        if (accessToken is not null)
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        request.Headers.Authorization = authorization;
 
         try
         {
             using var response = await http.SendAsync(request);
 
-            return Answer<T>.From(response.StatusCode, await BodyAsync<T>(response));
+            // A page of something in front of the API is no answer of the API, whatever its status.
+            if (response.IsSuccessStatusCode && await BodyAsync<T>(response) is { } answer)
+                return Answer<T>.Good(response.StatusCode, answer);
+
+            return Answer<T>.Bad(response.StatusCode, response.IsSuccessStatusCode ? null : await BodyAsync<Refusal>(response));
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
@@ -292,11 +393,12 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
     }
 
     // A refusal can come without a body, or from something in front of the API with a body of its own.
-    private static async Task<ShiftEntityResponse<T>?> BodyAsync<T>(HttpResponseMessage response)
+    private static async Task<T?> BodyAsync<T>(HttpResponseMessage response)
+        where T : class
     {
         try
         {
-            return await response.Content.ReadFromJsonAsync<ShiftEntityResponse<T>>();
+            return await response.Content.ReadFromJsonAsync<T>();
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or NotSupportedException)
         {

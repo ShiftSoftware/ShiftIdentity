@@ -30,10 +30,10 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
     /// own endpoints beside them) goes on it.
     /// </summary>
     /// <remarks>
-    /// Every endpoint answers <see cref="ShiftEntityResponse{T}"/>: a <see cref="ShiftEntityException"/> becomes its status
-    /// code with its message and additional data, and a request that fails its DataAnnotations answers 400 in the shape of
-    /// ShiftEntity's validation filter. The package's texts are in the request's language (see
-    /// <see cref="ShiftAuthLocalizer"/>). Mapping stops with an error when a name in the options is not an endpoint or a
+    /// Every endpoint answers an <see cref="AuthAnswer"/>, whose <c>kind</c> says which one it is: the answers of
+    /// ShiftIdentity's own sign-in, so one client works with both. A <see cref="ShiftEntityException"/> becomes a
+    /// <see cref="RefusedAnswer"/> with its status code, its message and its additional data, and so does a request that fails
+    /// its DataAnnotations. The package's texts are in the request's language (see <see cref="ShiftAuthLocalizer"/>). Mapping stops with an error when a name in the options is not an endpoint or a
     /// group, when the account store cannot be chosen, when the account lacks what a sign-in method needs, when the
     /// context's model lacks a table, when a key or the issuer is missing, or when the host's mapper lacks a map.
     /// </remarks>
@@ -78,7 +78,7 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
             .RequireAssertion(_ => true)
             .Build();
 
-        return MapAll(app, endpoints, options, readCaller);
+        return MapAll(app, endpoints, options, new(readCaller, OperationAuthenticationHandler.SchemeOf(registration.Scheme)));
     }
 
     /// <summary>
@@ -100,7 +100,7 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
 
         RequireKnownNames(set.Registry, options);
 
-        return MapAll(app, MappedOf(set.Registry, options), options, readCaller: null);
+        return MapAll(app, MappedOf(set.Registry, options), options, callers: null);
     }
 
     private static List<AuthEndpointDescriptor> MappedOf(AuthEndpointRegistry registry, ShiftAuthEndpointOptions options)
@@ -111,19 +111,22 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
             .ToList();
     }
 
-    // Without readCaller the endpoints are a host's own set, whose exceptions are the host's.
+    // Without callers the endpoints are a host's own set, whose callers, headers and exceptions are the host's.
     private static RouteGroupBuilder MapAll(
         IEndpointRouteBuilder app,
         IReadOnlyList<AuthEndpointDescriptor> endpoints,
         ShiftAuthEndpointOptions options,
-        AuthorizationPolicy? readCaller)
+        CallerPolicies? callers)
     {
         var group = app.MapGroup(options.Prefix);
 
-        if (readCaller is not null)
-            group.AddEndpointFilter(new SignedInEndpointFilter(options.AnswerFormat));
+        if (callers is not null)
+            group.AddEndpointFilter(new PrivateAnswerFilter());
 
-        group.AddEndpointFilter(new AuthValidationEndpointFilter(options.AnswerFormat));
+        group.AddEndpointFilter(new AuthValidationEndpointFilter());
+
+        if (callers is not null)
+            group.AddEndpointFilter(new SignedInEndpointFilter());
 
         foreach (var endpoint in endpoints)
         {
@@ -132,10 +135,13 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
 
             var builder = (RouteHandlerBuilder)MapOneMethod
                 .MakeGenericMethod(request, response)
-                .Invoke(null, [group, endpoint, route, options.AnswerFormat, readCaller is not null])!;
+                .Invoke(null, [group, endpoint, route, callers is not null])!;
 
-            if (endpoint.SignedIn && readCaller is not null)
-                builder.RequireAuthorization(readCaller).WithMetadata(new SignedInEndpointMetadata());
+            if (endpoint.SignedIn && callers is not null)
+                builder.RequireAuthorization(callers.AccessToken).WithMetadata(new SignedInEndpointMetadata());
+
+            if (endpoint.Continues.Count > 0 && callers is not null)
+                builder.RequireAuthorization(OperationAuthenticationHandler.PolicyFor(callers.OperationScheme, endpoint.Continues));
 
             if (options.Conventions.TryGetValue(endpoint.Name, out var conventions))
             {
@@ -151,17 +157,16 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
         RouteGroupBuilder group,
         AuthEndpointDescriptor endpoint,
         string route,
-        IAuthAnswerFormat format,
-        bool answersExceptions)
+        bool readyMade)
         where TRequest : class
     {
         var endpointType = endpoint.EndpointType;
 
         Task<IResult> Run(TRequest request, HttpContext http)
         {
-            return answersExceptions
-                ? RunAnsweringExceptionsAsync<TRequest, TResponse>(endpointType, request, http, format)
-                : RunAsync<TRequest, TResponse>(endpointType, request, http, format);
+            return readyMade
+                ? RunAnsweringExceptionsAsync<TRequest, TResponse>(endpointType, request, http)
+                : RunAsync<TRequest, TResponse>(endpointType, request, http);
         }
 
         RouteHandlerBuilder builder;
@@ -180,8 +185,12 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
 
         builder.WithMetadata(new ShiftAuthEndpointMetadata(endpoint.Name, endpoint.Group));
 
-        if (format.BodyOf(typeof(TResponse)) is { } body)
-            builder.Produces(endpoint.SuccessStatus, body);
+        if (readyMade)
+        {
+            builder
+                .Produces(endpoint.SuccessStatus, typeof(TResponse))
+                .Produces(StatusCodes.Status400BadRequest, typeof(RefusedAnswer));
+        }
 
         return builder;
     }
@@ -189,29 +198,29 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
     private static async Task<IResult> RunAsync<TRequest, TResponse>(
         Type endpointType,
         TRequest request,
-        HttpContext http,
-        IAuthAnswerFormat format)
+        HttpContext http)
         where TRequest : class
     {
         var endpoint = (AuthEndpoint<TRequest, TResponse>)ActivatorUtilities.GetServiceOrCreateInstance(http.RequestServices, endpointType);
 
-        return format.Write(await endpoint.HandleAsync(request, new AuthEndpointContext(http)));
+        var result = await endpoint.HandleAsync(request, new AuthEndpointContext(http));
+
+        return result.ToHttp();
     }
 
     private static async Task<IResult> RunAnsweringExceptionsAsync<TRequest, TResponse>(
         Type endpointType,
         TRequest request,
-        HttpContext http,
-        IAuthAnswerFormat format)
+        HttpContext http)
         where TRequest : class
     {
         try
         {
-            return await RunAsync<TRequest, TResponse>(endpointType, request, http, format);
+            return await RunAsync<TRequest, TResponse>(endpointType, request, http);
         }
         catch (ShiftEntityException exception)
         {
-            return format.Write(AuthEndpointResult<TResponse>.Refused(exception));
+            return AuthEndpointResult<TResponse>.Refused(exception).ToHttp();
         }
         catch (Exception exception) when (exception
             is AuthThrottleUnavailableException
@@ -221,7 +230,7 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
         {
             var refusal = http.RequestServices.GetRequiredService<AuthAnswers>().Refuse(AuthResultCode.Unavailable);
 
-            return format.Write(AuthEndpointResult<TResponse>.Refused(refusal));
+            return AuthEndpointResult<TResponse>.Refused(refusal).ToHttp();
         }
     }
 
@@ -295,6 +304,9 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
                 $"Register the host's mapper with services.AddShiftMapper(), from the project that closes the endpoint classes.");
         }
     }
+
+    // How a ready-made endpoint reads its caller: the policy of the access tokens, and the scheme of the handles.
+    private sealed record CallerPolicies(AuthorizationPolicy AccessToken, string OperationScheme);
 }
 
 /// <summary>On every ready-made auth endpoint: its name and group, for a host's filter or OpenAPI transformer to read.</summary>

@@ -73,7 +73,7 @@ public sealed class LocalizationTests
     {
         await using var host = await TestHost.StartAsync();
 
-        var (status, body) = await PostAsync(host, "api/auth/login", new { Identifier = "", Password = "" }, "ru");
+        var (status, body) = await PostAsync(host, "api/auth/login", new { Username = "", Password = "" }, "ru");
 
         Assert.Equal(400, status);
         Assert.Equal("Ошибка проверки данных", Title(body));
@@ -89,13 +89,13 @@ public sealed class LocalizationTests
     {
         await using var host = await TestHost.StartAsync();
 
-        var (status, body) = await PostAsync(host, "api/auth/refresh", new { RefreshToken = new string('x', 4097) }, null);
+        var (status, body) = await PostAsync(host, "api/auth/refresh", new { RefreshToken = new string('x', 16385) }, null);
 
         var field = body.Get("Message").Get("SubMessages")[0];
 
         Assert.Equal((400, "Model Validation Error"), (status, Title(body)));
         Assert.Equal(("RefreshToken", "Refresh token"), (field.Get("For").GetString(), field.Get("Title").GetString()));
-        Assert.Equal("Refresh token can be at most 4096 characters long.", field.Get("SubMessages")[0].Get("Title").GetString());
+        Assert.Equal("Refresh token can be at most 16384 characters long.", field.Get("SubMessages")[0].Get("Title").GetString());
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed class LocalizationTests
             group: x => x.MapPost("own", (ShiftAuthLocalizer localizer) => Results.Json(new[]
             {
                 AuthFailure.Exception(401, AuthResultCode.SessionUnknown, localizer["Sign in again."]).Message!.Title,
-                AuthEndpointResult<object>.Failed(401, AuthResultCode.SessionEnded, localizer["The session has ended. Sign in again."]).Body.Message!.Title,
+                AuthEndpointResult<object>.Failed(401, AuthResultCode.SessionEnded, localizer["The session has ended. Sign in again."]).Refusal!.Message!.Title,
             })));
 
         Assert.Equal(["Reconnectez-vous.", "The session has ended. Sign in again."], await TextsAsync(host, "api/auth/own", "fr"));
@@ -211,7 +211,7 @@ public sealed class LocalizationTests
     /// <summary>Answers what the base's refusal said when the override caught it.</summary>
     public sealed class SeeingRefresh : RefreshEndpoint<Customer, CustomerSession>
     {
-        public override async Task<AuthEndpointResult<SessionResponse>> HandleAsync(RefreshRequest request, AuthEndpointContext context)
+        public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(RefreshRequest request, AuthEndpointContext context)
         {
             try
             {
@@ -227,7 +227,7 @@ public sealed class LocalizationTests
     /// <summary>Refuses every refresh with a text it writes itself, in English.</summary>
     public sealed class PlainRefresh : RefreshEndpoint<Customer, CustomerSession>
     {
-        public override Task<AuthEndpointResult<SessionResponse>> HandleAsync(RefreshRequest request, AuthEndpointContext context)
+        public override Task<AuthEndpointResult<SignInAnswer>> HandleAsync(RefreshRequest request, AuthEndpointContext context)
         {
             throw AuthFailure.Exception(401, AuthResultCode.SessionUnknown, "Sign in again.");
         }

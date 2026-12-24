@@ -3,6 +3,7 @@ using System.Text.Json;
 using ShiftSoftware.ShiftIdentity.Auth.Challenges;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
+using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using Xunit;
@@ -34,19 +35,43 @@ public sealed class ContractTests
 
         Assert.False(Validator.TryValidateObject(request, new(request), results, true));
 
-        Assert.Equal([nameof(SignInRequest.Identifier), nameof(SignInRequest.Password)],
+        Assert.Equal([nameof(SignInRequest.CodeChallenge), nameof(SignInRequest.Password), nameof(SignInRequest.Username)],
             results.SelectMany(x => x.MemberNames).Order());
     }
 
     [Fact]
-    public void A_session_answer_carries_the_tokens_a_sign_in_issued()
+    public void An_answer_says_its_kind_first_and_leaves_out_what_it_does_not_have()
     {
-        var expires = new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero);
+        var challenge = new AuthChallengeStep
+        {
+            Step = AuthOperationStep.ExistingMfa,
+            Handle = "h",
+            ExpiresAt = new(2026, 12, 14, 10, 0, 0, TimeSpan.Zero),
+        };
 
-        var session = SessionResponse.From(new AuthTokens("access", expires, "refresh", expires.AddDays(30)));
+        Assert.Equal(
+            """{"kind":"challenge","Challenge":{"Step":0,"Handle":"h","ExpiresAt":"2026-12-14T10:00:00+00:00","Purpose":1,"NewAuthenticator":null,"Provider":null}}""",
+            JsonSerializer.Serialize(new SignInAnswer { Challenge = challenge }));
 
-        Assert.Equal(("access", expires, "refresh", expires.AddDays(30)),
-            (session.AccessToken, session.AccessTokenExpiresAt, session.RefreshToken, session.RefreshTokenExpiresAt));
+        Assert.Equal(
+            """{"kind":"refused","Code":9,"PasswordFailure":0,"Reason":"PasswordTooShort"}""",
+            JsonSerializer.Serialize(new RefusedAnswer
+            {
+                Code = AuthFailureCode.InvalidNewPassword,
+                PasswordFailure = AuthPasswordFailure.TooShort,
+                Reason = nameof(AuthResultCode.PasswordTooShort),
+            }));
+
+        Assert.Equal("""{"kind":"refused","Code":2,"PasswordFailure":null}""", JsonSerializer.Serialize(new RefusedAnswer { Code = AuthFailureCode.InvalidGrant }));
+        Assert.Equal("""{"kind":"returnToLogin"}""", JsonSerializer.Serialize(new ReturnToLoginAnswer()));
+        Assert.Equal("""{"kind":"cancelled"}""", JsonSerializer.Serialize(new CancelledAnswer()));
+
+        var session = new SignInAnswer { Session = new() };
+
+        Assert.Equal("session", session.Kind);
+        Assert.Equal("passwordChanged", new PasswordChangeAnswer { Continuation = session }.Kind);
+        Assert.StartsWith("""{"kind":"mfaChanged",""", JsonSerializer.Serialize(new MfaChangeAnswer { Continuation = session }));
+        Assert.EndsWith(",\"PasswordAlsoChanged\":false}", JsonSerializer.Serialize(new MfaChangeAnswer { Continuation = session }));
     }
 
     // The names are what clients read: renaming or renumbering one breaks them, so the list is pinned.
@@ -60,7 +85,8 @@ public sealed class ContractTests
             "10 PasswordSameAsCurrent", "11 CodeWrong", "12 CodeNotSent", "13 CodeExpired", "14 CodeTooManyAttempts",
             "15 ResendTooSoon", "16 TooManySends", "17 SendFailed", "18 SessionUnknown", "19 SessionEnded",
             "20 SessionHeld", "21 IdentifierInvalid", "22 IdentifierInUse", "23 NotFound", "24 Unavailable",
-            "25 StepExpired", "26 PasswordWrong", "27 ProviderTokenRefused",
+            "25 StepExpired", "26 PasswordWrong", "27 ProviderTokenRefused", "28 StepUnknown", "29 SessionOutdated",
+            "30 StepOutdated", "31 ReauthenticationRequired",
         ];
 
         Assert.Equal(pinned, Enum.GetValues<AuthResultCode>().Select(x => $"{(int)x} {x}"));
@@ -82,6 +108,28 @@ public sealed class ContractTests
         AssertCodes(AuthResultCodes.Of, AuthIdentifierSetResult.Set);
 
         Assert.All(Enum.GetValues<AuthPasswordFailure>(), x => Assert.True(Enum.IsDefined(AuthResultCodes.Of(x))));
+    }
+
+    // The numbers are ShiftIdentity's, which its client reads: a result code without one would leave the client with nothing.
+    [Fact]
+    public void Every_result_code_has_a_failure_code_and_the_numbers_stay()
+    {
+        string[] pinned =
+        [
+            "0 InvalidRequest", "1 InvalidProof", "2 InvalidGrant", "3 StaleOperation", "4 Expired", "5 AttemptsExhausted",
+            "6 AccountUnavailable", "7 ClientDenied", "8 Unavailable", "9 InvalidNewPassword", "10 DuplicateIdentifier",
+            "11 ReauthenticationRequired",
+        ];
+
+        Assert.Equal(pinned, Enum.GetValues<AuthFailureCode>().Select(x => $"{(int)x} {x}"));
+
+        foreach (var code in Enum.GetValues<AuthResultCode>())
+        {
+            var failure = AuthFailureCodes.Of(code);
+
+            Assert.True(Enum.IsDefined(failure));
+            Assert.Equal(failure == AuthFailureCode.InvalidNewPassword, AuthFailureCodes.PasswordFailureOf(code) is not null);
+        }
     }
 
     [Fact]

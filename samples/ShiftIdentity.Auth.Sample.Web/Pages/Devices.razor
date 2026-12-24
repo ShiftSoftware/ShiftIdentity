@@ -92,6 +92,6 @@
         var result = await Account.DevicesAsync();
 
         answer = result;
-        devices = result.Entity ?? devices;
+        devices = result.Body?.Devices ?? devices;
     }
 }

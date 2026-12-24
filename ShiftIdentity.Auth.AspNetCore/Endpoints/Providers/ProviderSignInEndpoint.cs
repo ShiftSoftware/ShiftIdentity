@@ -27,7 +27,7 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Providers;
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
 /// <typeparam name="TRequest">The request: the package's, or the host's with its own fields.</typeparam>
-public abstract class ProviderSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequest, SignInResponse>
+public abstract class ProviderSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequest, SignInAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
     where TRequest : ProviderSignInRequest
@@ -39,10 +39,9 @@ public abstract class ProviderSignInEndpoint<TAccount, TSession, TRequest> : Aut
     private protected abstract AuthProvider Provider { get; }
 
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<SignInResponse>> HandleAsync(TRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(TRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
-        var requireMfa = services.Options.Providers.RequireMfa;
 
         await CheckAsync(request, context);
 
@@ -55,18 +54,19 @@ public abstract class ProviderSignInEndpoint<TAccount, TSession, TRequest> : Aut
         if (!await CanSignInAsync(account, context))
             throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
 
-        if (services.NextStep(account, state, request.DeviceID, requireMfa) is { } step)
-            return AuthEndpointResult<SignInResponse>.Ok(step);
+        if (services.NextStep(account, state, request.CodeChallenge, request.DeviceID, Provider) is { } step)
+            return AuthEndpointResult<SignInAnswer>.Ok(step);
 
-        var (session, tokens) = await services.StartSessionAsync(account, request.DeviceID, state.SecurityVersion, context.CancellationToken);
+        var (session, answer) = await services.StartSessionAsync(
+            account,
+            request.DeviceID,
+            state.SecurityVersion,
+            Provider,
+            context.CancellationToken);
 
         await OnSignedInAsync(request, account, session, context);
 
-        return AuthEndpointResult<SignInResponse>.Ok(new()
-        {
-            Step = SignInStep.SignedIn,
-            Session = tokens,
-        });
+        return AuthEndpointResult<SignInAnswer>.Ok(answer);
     }
 
     /// <summary>
@@ -167,7 +167,7 @@ public abstract class ProviderSignInEndpoint<TAccount, TSession, TRequest> : Aut
             throw services.Answers.Refuse(AuthResultCode.Conflict);
         }
 
-        if (services.IsComplete(account, state, services.Options.Providers.RequireMfa))
+        if (services.IsComplete(account, state, Provider))
             services.Budget.Clear(state);
 
         await services.CommitAsync(transaction, account, state, cancellationToken);

@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ShiftSoftware.ShiftEntity.Model.Validation;
@@ -48,7 +47,7 @@ public sealed class LoudEcho : EchoEndpoint<EchoRequest>
     {
         var result = await base.HandleAsync(request, context);
 
-        result.Body.Entity!.Text = result.Body.Entity.Text.ToUpperInvariant();
+        result.Answer!.Text = result.Answer.Text.ToUpperInvariant();
 
         return result;
     }
@@ -61,7 +60,7 @@ public sealed class LongerEcho : EchoEndpoint<LongerEchoRequest>
     {
         var result = await base.HandleAsync(request, context);
 
-        result.Body.Entity!.Text += request.Suffix;
+        result.Answer!.Text += request.Suffix;
 
         return result;
     }
@@ -115,19 +114,6 @@ public sealed class WhoEndpoint : AuthEndpoint<AuthNoRequest, long>
     {
         return Task.FromResult(AuthEndpointResult<long>.Ok(context.User.AccountID() ?? 0));
     }
-}
-
-/// <summary>A host's own body: the entity under <c>ok</c>, or the refusal's text under <c>no</c>.</summary>
-public sealed class PlainFormat : IAuthAnswerFormat
-{
-    public IResult Write<T>(AuthEndpointResult<T> result)
-    {
-        return result.Body.Message is { } message
-            ? Results.Json(new Dictionary<string, object?> { ["no"] = message.Title }, statusCode: result.StatusCode)
-            : Results.Json(new Dictionary<string, object?> { ["ok"] = result.Body.Entity }, statusCode: result.StatusCode);
-    }
-
-    public Type? BodyOf(Type response) => null;
 }
 
 /// <summary>The scheme of a host's staff: the bearer token "staff".</summary>

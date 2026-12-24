@@ -3,7 +3,7 @@ using ShiftSoftware.ShiftEntity.Model.Validation;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Contracts;
 
-// The requests of the password endpoints: forgot, reset, change, and the sign-in step that takes a new password.
+// The requests of the password endpoints: forgot, reset and change.
 
 /// <summary>Asks for a code to set a new password with.</summary>
 public record ForgotPasswordRequest : PhoneOrEmailRequest;
@@ -16,31 +16,18 @@ public record ResetPasswordRequest : PhoneOrEmailRequest
     public string Code { get; init; } = "";
 
     [Required]
-    [MaxLength(1024)]
+    [MaxLength(512)]
     public string NewPassword { get; init; } = "";
 }
 
-/// <summary>Changes the signed-in account's password.</summary>
-public record ChangePasswordRequest : IShiftEntityValidatable
+/// <summary>
+/// Starts changing the signed-in account's password. The answer asks for the current password, then for a code when the
+/// account has an authenticator, then for the new one.
+/// </summary>
+public record StartPasswordChangeRequest : IShiftEntityValidatable
 {
+    /// <summary>The challenge of the app's verifier, which every next step is proven with.</summary>
     [Required]
-    [MaxLength(1024)]
-    public string CurrentPassword { get; init; } = "";
-
-    [Required]
-    [MaxLength(1024)]
-    public string NewPassword { get; init; } = "";
-}
-
-/// <summary>Finishes a sign-in that answered <see cref="SignInStep.ChangePassword"/>.</summary>
-public record NewPasswordSignInRequest : IShiftEntityValidatable
-{
-    /// <summary>The pending value the sign-in answered.</summary>
-    [Required]
-    [MaxLength(2048)]
-    public string Pending { get; init; } = "";
-
-    [Required]
-    [MaxLength(1024)]
-    public string NewPassword { get; init; } = "";
+    [RegularExpression(CodeChallengeFormat.Challenge)]
+    public string CodeChallenge { get; init; } = "";
 }

@@ -4,6 +4,7 @@ using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
+using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
@@ -29,24 +30,42 @@ internal sealed partial class AccountServices<TAccount, TSession>
     /// <summary>Whether a sign-in whose first proof was right owes nothing more. Only then is the count of wrong proofs cleared.</summary>
     /// <param name="account">The account.</param>
     /// <param name="state">Its security state.</param>
-    /// <param name="requireMfa">False when the authenticator was asked already, or is not asked for this sign-in.</param>
-    public bool IsComplete(TAccount account, AuthSecurityState state, bool requireMfa = true)
+    /// <param name="provider">The provider that proved the person, or null.</param>
+    public bool IsComplete(TAccount account, AuthSecurityState state, AuthProvider? provider = null)
     {
-        return !OwesCode(state, requireMfa) && !OwesPassword(account);
+        return !OwesPassword(account, provider) && !OwesCode(state, provider);
     }
 
-    /// <summary>The answer for a sign-in that owes a step more, or null when a session may start.</summary>
-    public SignInResponse? NextStep(TAccount account, AuthSecurityState state, string? deviceID, bool requireMfa = true)
+    /// <summary>
+    /// The answer for a sign-in that owes a step more, or null when a session may start. A new password comes first, then the
+    /// code of the authenticator.
+    /// </summary>
+    public SignInAnswer? NextStep(
+        TAccount account,
+        AuthSecurityState state,
+        string codeChallenge,
+        string? deviceID,
+        AuthProvider? provider = null)
     {
-        var pending = new AuthPendingSignIn(account.ID, state.SecurityVersion, state.FactorGeneration, deviceID);
+        if (IsComplete(account, state, provider))
+            return null;
 
-        if (OwesCode(state, requireMfa))
-            return new() { Step = SignInStep.Mfa, Pending = Mfa!.Steps.WriteSignIn(pending) };
+        var owesPassword = OwesPassword(account, provider);
 
-        if (OwesPassword(account))
-            return new() { Step = SignInStep.ChangePassword, Pending = NewPasswordSteps.WriteNewPassword(pending) };
+        var operation = new AuthOperation
+        {
+            Purpose = owesPassword ? AuthOperationPurpose.PasswordChange : AuthOperationPurpose.Login,
+            Step = owesPassword ? AuthOperationStep.PasswordChange : AuthOperationStep.ExistingMfa,
+            AccountID = account.ID,
+            SecurityVersion = state.SecurityVersion,
+            FactorGeneration = state.FactorGeneration,
+            CodeChallenge = codeChallenge,
+            ExpiresAt = Operations.Now + Options.Password.StepLifetime,
+            DeviceID = deviceID,
+            Provider = provider,
+        };
 
-        return null;
+        return new() { Challenge = ChallengeFor(operation) };
     }
 
     /// <summary>Whether the host sends codes to this kind of identifier.</summary>
@@ -247,14 +266,21 @@ internal sealed partial class AccountServices<TAccount, TSession>
         }
     }
 
-    private bool OwesCode(AuthSecurityState state, bool requireMfa)
+    /// <summary>Whether the account gives a code of its authenticator. After a provider only when the host asks for it.</summary>
+    public bool OwesCode(AuthSecurityState state, AuthProvider? provider = null)
     {
-        return requireMfa && Mfa is not null && state.HasAuthenticator;
+        return Mfa is not null
+            && state.HasAuthenticator
+            && (provider is null || Options.Providers.RequireMfa);
     }
 
-    private bool OwesPassword(TAccount account)
+    /// <summary>
+    /// Whether the account sets a new password before it goes on. Never after a provider: its person may not know the
+    /// password they would replace.
+    /// </summary>
+    public bool OwesPassword(TAccount account, AuthProvider? provider = null)
     {
-        return Options.Password.Enabled && MustChangePassword(account);
+        return provider is null && Options.Password.Enabled && MustChangePassword(account);
     }
 
     // A phone or an email it proved, a username the host gave it, or a provider's account.

@@ -1,7 +1,9 @@
+using System.Text.Json.Serialization;
+
 namespace ShiftIdentity.Auth.Sample.Web.Api;
 
 // What the sample's API takes and answers, as this app reads it. An app in another language writes the same down from the
-// OpenAPI document.
+// OpenAPI document. Every answer also has a kind, which names it: this app knows it from what it asked for.
 
 /// <summary>A phone number or an email address, whichever the customer typed.</summary>
 public record PhoneOrEmail(string? Phone, string? Email)
@@ -30,34 +32,85 @@ public record Registration(string? Phone, string? Email, string Password, string
 
 public record Registered(CustomerProfile Account, SessionTokens? Session);
 
+/// <summary>The signed-in customer.</summary>
+public record Me(CustomerProfile Account);
+
 public record CustomerProfile(string ID, string? Phone, string? Email, string? City, string PreferredLanguage, DateTimeOffset MemberSince);
 
-public enum SignInStep
+/// <summary>
+/// Where a sign-in, a new password or a change of the authenticator stands: done, with the session that goes on, or the step
+/// that is still needed.
+/// </summary>
+public record Progress(SessionTokens? Session, NextStep? Challenge, Progress? Continuation)
 {
-    SignedIn = 1,
-
-    /// <summary>A code of the customer's authenticator is needed.</summary>
-    Mfa = 2,
-
-    /// <summary>A new password is needed.</summary>
-    ChangePassword = 3,
+    /// <summary>The tokens of a sign-in, or of what goes on after a change.</summary>
+    [JsonIgnore]
+    public SessionTokens? Tokens => Session ?? Continuation?.Session;
 }
 
-/// <summary>Where a sign-in stands: the tokens, or the value the next step sends back.</summary>
-public record SignInProgress(SignInStep Step, SessionTokens? Session, string? Pending);
+public enum StepKind
+{
+    /// <summary>A code of the customer's authenticator.</summary>
+    Authenticator = 0,
 
+    /// <summary>A new password.</summary>
+    NewPassword = 1,
+
+    /// <summary>The first code of a new authenticator.</summary>
+    NewAuthenticator = 3,
+
+    /// <summary>The customer's current password.</summary>
+    Password = 5,
+}
+
+/// <summary>A step that is still needed, and the handle that the next request sends back.</summary>
+public record NextStep(StepKind Step, string? Handle, NewAuthenticator? NewAuthenticator)
+{
+    /// <summary>
+    /// What this app started with, and the API only knows the hash of. The next request has it, so a handle that somebody
+    /// else saw is of no use to them.
+    /// </summary>
+    [JsonIgnore]
+    public string Verifier { get; set; } = "";
+}
+
+/// <summary>An authenticator to add to an app: a key to type, a link to open the app with, and both as a QR code.</summary>
+public record NewAuthenticator(string Secret, string Uri, string Svg);
+
+/// <summary>The tokens as the API answers them, with how long they last from now.</summary>
 public record SessionTokens(
+    string Token,
+    long? TokenLifeTimeInSeconds,
+    string RefreshToken,
+    long? RefreshTokenLifeTimeInSeconds);
+
+/// <summary>The tokens as this device keeps them, with when they end.</summary>
+public record StoredTokens(
     string AccessToken,
     DateTimeOffset AccessTokenExpiresAt,
     string RefreshToken,
-    DateTimeOffset? RefreshTokenExpiresAt);
+    DateTimeOffset? RefreshTokenExpiresAt)
+{
+    public static StoredTokens Of(SessionTokens tokens)
+    {
+        var now = DateTimeOffset.UtcNow;
 
-public record Device(string ID, bool Current, string? DeviceID, DateTimeOffset SignedInAt, DateTimeOffset LastSeenAt);
+        return new(
+            tokens.Token,
+            now.AddSeconds(tokens.TokenLifeTimeInSeconds ?? 0),
+            tokens.RefreshToken,
+            tokens.RefreshTokenLifeTimeInSeconds is { } seconds ? now.AddSeconds(seconds) : null);
+    }
+}
 
-public record MfaStatus(bool Enabled);
+public record DeviceList(List<Device> Devices);
 
-/// <summary>An authenticator to add to an app. It works once a first code of it was sent back with the pending value.</summary>
-public record MfaSetup(string Pending, string ManualKey, string Uri, string QrCodeSvg);
+public record Device(long ID, bool Current, string? DeviceID, DateTimeOffset SignedInAt, DateTimeOffset LastSeenAt);
+
+/// <summary>How many devices were signed out.</summary>
+public record SignedOut(int Count);
+
+public record MfaStatus(bool Enrolled);
 
 /// <summary>An answer with nothing in it but that it worked.</summary>
 public record Nothing;

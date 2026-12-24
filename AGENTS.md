@@ -26,3 +26,11 @@ When a change touches a type marked `[TypeScriptModel]` or a type it uses, a kin
 2. Update Login JS in the same change, and commit the files the generator rewrote.
 
 A new request type Login JS sends gets `[TypeScriptModel]`, and a new route goes in `IdentityRoutes.cs`.
+
+## ShiftIdentity and ShiftIdentity.Auth.AspNetCore answer alike
+
+The two servers take the same sign-in requests and give the same answers, status codes and headers.
+`ShiftIdentity.Auth.AspNetCore.Tests/Contract/SignInContract.cs` runs the same flows on both and compares them with
+`sign-in-contract.txt`, recorded from ShiftIdentity. `ShiftIdentity.Tests/Sqlite/v2-wire.txt` records every answer of
+ShiftIdentity's own routes. ShiftIdentity's requests, answers, status codes and logic stay as they are: when the two differ,
+change the package.

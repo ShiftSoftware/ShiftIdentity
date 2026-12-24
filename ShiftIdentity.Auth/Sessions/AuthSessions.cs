@@ -3,6 +3,7 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
+using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -280,23 +281,28 @@ public sealed class AuthSessions<TSession, TAccount>
     /// <summary>
     /// Changes the account's security on behalf of one of its sessions (an authenticator added or removed, a new password)
     /// and saves it in one transaction with what that does to the sessions. When <paramref name="change"/> raises the
-    /// security version, this session goes on with the new one and every other session ends
-    /// (<see cref="SessionRevokeReason.SecurityVersionChanged"/>).
+    /// security version, every session of the account ends (<see cref="SessionRevokeReason.SecurityVersionChanged"/>), and
+    /// the device asking gets a new one: its tokens from before the change, which someone may have copied, stop working too.
     /// </summary>
+    /// <remarks>The new session keeps the device's ID and the host's own columns of the old one.</remarks>
     /// <param name="accountID">The account.</param>
-    /// <param name="sessionID">The session asking, which stays signed in.</param>
+    /// <param name="sessionID">The session asking.</param>
     /// <param name="change">
     /// Locks the account's security state, decides, and saves it. It runs under the lock of the account's sessions, and
     /// again from the start when another change got there first, so it only changes the database. What it saved is kept
     /// also when it leaves the version as it was (a wrong code it counted).
     /// </param>
+    /// <param name="hooks">The new session's fields and the shape of its tokens.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    /// <returns>False when the session was no longer live; <paramref name="change"/> did not run then.</returns>
+    /// <returns>
+    /// The session that goes on, or why the one asking was no longer live; <paramref name="change"/> did not run then.
+    /// </returns>
     /// <exception cref="AuthSessionUnavailableException">The database could not be read or written.</exception>
-    public async Task<bool> ChangeSecurityAsync(long accountID, long sessionID, Func<CancellationToken, Task> change,
-        CancellationToken cancellationToken)
+    public async Task<AuthSecurityChangeResult<TSession>> ChangeSecurityAsync(long accountID, long sessionID,
+        Func<CancellationToken, Task> change, AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(change);
+        ArgumentNullException.ThrowIfNull(hooks);
 
         if (options.ReadSecurityVersion is null)
             throw new InvalidOperationException("A change of security needs the security state: call UseSecurityState on the session options.");
@@ -305,7 +311,7 @@ public sealed class AuthSessions<TSession, TAccount>
 
         return await ChangeAsync(
             accountID,
-            () => ChangeSecurityLockedAsync(accountID, sessionID, change, cancellationToken),
+            () => ChangeSecurityLockedAsync(accountID, sessionID, change, hooks, cancellationToken),
             cancellationToken);
     }
 
@@ -414,11 +420,26 @@ public sealed class AuthSessions<TSession, TAccount>
     /// <exception cref="AuthSessionUnavailableException">The database could not be read.</exception>
     public async Task<bool> IsLiveAsync(long accountID, long sessionID, CancellationToken cancellationToken)
     {
-        if (await FindAsync(accountID, sessionID, cancellationToken) is not { } session || !IsLive(session))
-            return false;
+        var state = await ReadStateAsync(accountID, sessionID, cancellationToken);
 
-        return !BehindVersion(session, await ReadVersionForListAsync(accountID, cancellationToken));
+        return state.Live;
     }
+
+    /// <summary>Whether a session of the account is live now, as <see cref="IsLiveAsync"/>, and why not.</summary>
+    /// <exception cref="AuthSessionUnavailableException">The database could not be read.</exception>
+    public async Task<AuthSessionState> ReadStateAsync(long accountID, long sessionID, CancellationToken cancellationToken)
+    {
+        if (await FindAsync(accountID, sessionID, cancellationToken) is not { } session)
+            return new(Live: false);
+
+        return StateOf(session, await ReadVersionForListAsync(accountID, cancellationToken));
+    }
+
+    /// <summary>
+    /// What a refresh token says, its signature checked; null when it is not one of these sessions' tokens. It does not say
+    /// that the token still works.
+    /// </summary>
+    public AuthRefreshToken? ReadRefreshToken(string? refreshToken) => refreshTokens.Read(refreshToken, Clock.GetUtcNow());
 
     /// <summary>
     /// The account's live sessions, the most recently used first, then, when <paramref name="endedSince"/> is given, the
@@ -533,7 +554,7 @@ public sealed class AuthSessions<TSession, TAccount>
         }
 
         if (session.RevokedAt is not null)
-            return new(AuthRefreshStatus.Ended, session, Reason: session.RevokeReason);
+            return new(AuthRefreshStatus.Ended, session, Reason: session.RevokeReason, EndedBefore: true);
 
         var answer = AdoptedAnswer(session, adopted, now);
 
@@ -621,7 +642,7 @@ public sealed class AuthSessions<TSession, TAccount>
             return new(AuthRefreshStatus.UnknownToken);
 
         if (session.RevokedAt is not null)
-            return new(AuthRefreshStatus.Ended, session, Reason: session.RevokeReason);
+            return new(AuthRefreshStatus.Ended, session, Reason: session.RevokeReason, EndedBefore: true);
 
         var token = Match(session, found);
 
@@ -768,36 +789,84 @@ public sealed class AuthSessions<TSession, TAccount>
     }
 
     // The lock of the sessions comes before the one of the security state. Nothing takes them the other way round.
-    private async Task<bool> ChangeSecurityLockedAsync(long accountID, long sessionID, Func<CancellationToken, Task> change,
-        CancellationToken cancellationToken)
+    private async Task<AuthSecurityChangeResult<TSession>> ChangeSecurityLockedAsync(long accountID, long sessionID,
+        Func<CancellationToken, Task> change, AuthSessionHooks<TSession, TAccount> hooks, CancellationToken cancellationToken)
     {
         var sessions = await db.Set<TSession>()
             .IgnoreQueryFilters()
-            .Where(x => x.AccountID == accountID && x.RevokedAt == null)
+            .Where(x => x.AccountID == accountID && (x.RevokedAt == null || x.ID == sessionID))
             .ToListAsync(cancellationToken);
 
-        var before = await ReadSecurityVersionAsync(accountID, cancellationToken);
+        if (sessions.SingleOrDefault(x => x.ID == sessionID) is not { } asking)
+            return new(Live: false);
 
-        if (sessions.SingleOrDefault(x => x.ID == sessionID) is not { } session || !IsLive(session) || BehindVersion(session, before))
-            return false;
+        var before = await ReadSecurityVersionAsync(accountID, cancellationToken);
+        var state = StateOf(asking, before);
+
+        if (!state.Live)
+            return new(Live: false, state.Reason);
 
         await change(cancellationToken);
 
-        var after = await ReadSecurityVersionAsync(accountID, cancellationToken);
+        if (await ReadSecurityVersionAsync(accountID, cancellationToken) == before)
+            return new(Live: true, Session: asking);
 
-        if (after == before)
-            return true;
-
-        session.SecurityVersion = after;
+        var account = await db.Set<TAccount>()
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .SingleAsync(x => x.ID == accountID, cancellationToken);
 
         var now = Clock.GetUtcNow();
+        var tokenID = NewTokenID();
 
-        foreach (var other in sessions.Where(x => x != session))
-            Revoke(other, now, SessionRevokeReason.SecurityVersionChanged);
+        var following = new AuthSessionHooks<TSession, TAccount>
+        {
+            Describe = session =>
+            {
+                CopyHostColumns(asking, session);
+
+                hooks.Describe?.Invoke(session);
+            },
+            AccessToken = hooks.AccessToken,
+            RefreshTokenClaims = hooks.RefreshTokenClaims,
+        };
+
+        var next = await NewSessionAsync(account, asking.DeviceID, tokenID, now, following, cancellationToken);
+
+        foreach (var session in sessions)
+            Revoke(session, now, SessionRevokeReason.SecurityVersionChanged);
 
         await SaveAsync(cancellationToken);
 
-        return true;
+        var tokens = await IssueAsync(account, next, new(tokenID), now, following, cancellationToken);
+
+        return new(Live: true, Session: next, Tokens: tokens);
+    }
+
+    // What the host's own session type adds: the columns of the package's and of its base are the new session's own.
+    private void CopyHostColumns(TSession from, TSession to)
+    {
+        var columns = db.Entry(from).Metadata
+            .GetProperties()
+            .Select(x => x.PropertyInfo)
+            .OfType<PropertyInfo>()
+            .Where(x => x.CanWrite && x.DeclaringType!.IsSubclassOf(typeof(AuthSession<TSession>)));
+
+        foreach (var column in columns)
+            column.SetValue(to, column.GetValue(from));
+    }
+
+    private AuthSessionState StateOf(TSession session, long? version)
+    {
+        if (session.RevokedAt is not null)
+            return new(Live: false, session.RevokeReason);
+
+        if (BehindVersion(session, version))
+            return new(Live: false, SessionRevokeReason.SecurityVersionChanged);
+
+        return EndOf(session, Clock.GetUtcNow()) is { } end
+            ? new(Live: false, end)
+            : new(Live: true);
     }
 
     // A new session row, added to the context and not yet saved.

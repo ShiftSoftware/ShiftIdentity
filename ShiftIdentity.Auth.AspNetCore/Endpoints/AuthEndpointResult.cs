@@ -1,28 +1,45 @@
+using Microsoft.AspNetCore.Http;
 using ShiftSoftware.ShiftEntity.Model;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 
 /// <summary>
-/// What an endpoint answers: the HTTP status code and the <see cref="ShiftEntityResponse{T}"/> body. An override that
-/// calls the base reads it, and can change it, before the client gets it.
+/// What an endpoint answers: the HTTP status code, and the answer or a refusal as the body. An override that calls the base
+/// reads it, and can change it, before the client gets it.
 /// </summary>
 public sealed class AuthEndpointResult<T>
 {
     /// <summary>The HTTP status code: 200 unless the endpoint says otherwise.</summary>
-    public int StatusCode { get; set; } = 200;
+    public int StatusCode { get; set; } = StatusCodes.Status200OK;
 
-    /// <summary>The body the client receives.</summary>
-    public ShiftEntityResponse<T> Body { get; set; } = new();
+    /// <summary>The body of a success.</summary>
+    public T? Answer { get; set; }
 
-    /// <summary>A success with <paramref name="entity"/> as the answer.</summary>
-    public static AuthEndpointResult<T> Ok(T entity, int statusCode = 200)
+    /// <summary>The body of a refusal; when it is set, it is what the client gets.</summary>
+    public RefusedAnswer? Refusal { get; set; }
+
+    /// <summary>A success with <paramref name="answer"/> as the body.</summary>
+    public static AuthEndpointResult<T> Ok(T answer, int statusCode = StatusCodes.Status200OK)
     {
         return new()
         {
             StatusCode = statusCode,
-            Body = new(entity),
+            Answer = answer,
         };
+    }
+
+    /// <summary>
+    /// A refusal: <paramref name="title"/> for a person in <c>Message.Title</c>, and <paramref name="code"/> for a program in
+    /// <c>Code</c> and <c>Reason</c>.
+    /// </summary>
+    /// <remarks>
+    /// The title is answered as given: say it in the request's language, with <c>ShiftAuthLocalizer</c> from the services
+    /// (<c>localizer["Your text."]</c>) or a localizer of the host's.
+    /// </remarks>
+    public static AuthEndpointResult<T> Failed(int statusCode, AuthResultCode code, string title)
+    {
+        return Refused(AuthFailure.Exception(statusCode, code, title));
     }
 
     /// <summary>The refusal an exception carries.</summary>
@@ -31,49 +48,38 @@ public sealed class AuthEndpointResult<T>
         return new()
         {
             StatusCode = exception.HttpStatusCode,
-            Body = new()
-            {
-                Message = exception.Message,
-                Additional = exception.AdditionalData,
-            },
+            Refusal = AuthFailure.AnswerOf(exception),
         };
     }
 
-    /// <summary>
-    /// A refusal: <paramref name="title"/> for a person in <c>Message.Title</c>, and <paramref name="code"/> for a program in
-    /// <c>Additional["Code"]</c>.
-    /// </summary>
-    /// <remarks>
-    /// The title is answered as given: say it in the request's language, with <c>ShiftAuthLocalizer</c> from the services
-    /// (<c>localizer["Your text."]</c>) or a localizer of the host's.
-    /// </remarks>
-    public static AuthEndpointResult<T> Failed(int statusCode, AuthResultCode code, string title)
+    // The runtime type is written, so the fields of a host's derived answer are in the body.
+    internal IResult ToHttp()
     {
-        return new()
-        {
-            StatusCode = statusCode,
-            Body = new()
-            {
-                Message = new(title),
-                Additional = AuthFailure.Additional(code),
-            },
-        };
+        return Refusal is { } refusal
+            ? Results.Json(refusal, statusCode: StatusCode)
+            : Results.Json<T>(Answer!, statusCode: StatusCode);
     }
 }
 
 /// <summary>Refusals that an endpoint, or a host's override, throws.</summary>
 public static class AuthFailure
 {
-    /// <summary>The key of the code in <c>Additional</c>.</summary>
+    /// <summary>The key of the code in the exception's <c>AdditionalData</c>.</summary>
     public const string CodeKey = "Code";
 
     /// <summary>
     /// A <see cref="ShiftEntityException"/> that answers <paramref name="statusCode"/>, <paramref name="title"/> in
-    /// <c>Message.Title</c> and <paramref name="code"/> in <c>Additional["Code"]</c>.
+    /// <c>Message.Title</c> and <paramref name="code"/> in <c>Code</c> and <c>Reason</c>.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The title is answered as given: say it in the request's language, with <c>ShiftAuthLocalizer</c> from the services
     /// (<c>localizer["Your text."]</c>) or a localizer of the host's.
+    /// </para>
+    /// <para>
+    /// A host's own <see cref="ShiftEntityException"/> is answered too: a text under <c>Code</c> in its additional data is
+    /// the <c>Reason</c>, and the rest of that data is written into the answer.
+    /// </para>
     /// </remarks>
     public static ShiftEntityException Exception(int statusCode, AuthResultCode code, string title)
     {
@@ -87,4 +93,33 @@ public static class AuthFailure
             [CodeKey] = code.ToString(),
         };
     }
+
+    internal static RefusedAnswer AnswerOf(ShiftEntityException exception)
+    {
+        var additional = exception.AdditionalData ?? [];
+        var reason = additional.GetValueOrDefault(CodeKey)?.ToString();
+
+        AuthResultCode? known = Enum.TryParse<AuthResultCode>(reason, out var code) && Enum.IsDefined(code)
+            ? code
+            : null;
+
+        return new()
+        {
+            Code = known is { } mine ? AuthFailureCodes.Of(mine) : CodeOf(exception.HttpStatusCode),
+            PasswordFailure = known is { } rule ? AuthFailureCodes.PasswordFailureOf(rule) : null,
+            Reason = reason,
+            Message = exception.Message,
+            Additional = additional
+                .Where(x => x.Key != CodeKey)
+                .ToDictionary(x => x.Key, x => (object?)x.Value),
+        };
+    }
+
+    // A host's own refusal: what a client can do about it follows from its status code.
+    private static AuthFailureCode CodeOf(int statusCode) => statusCode switch
+    {
+        StatusCodes.Status409Conflict => AuthFailureCode.StaleOperation,
+        StatusCodes.Status503ServiceUnavailable => AuthFailureCode.Unavailable,
+        _ => AuthFailureCode.InvalidRequest,
+    };
 }

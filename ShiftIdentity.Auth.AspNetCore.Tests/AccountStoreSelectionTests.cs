@@ -28,7 +28,7 @@ public sealed class AccountStoreSelectionTests
         var registration = host.App.Services.GetRequiredService<ShiftAuthRegistration>();
 
         Assert.Equal(AuthAccountStoreKind.PlainRepository, registration.AccountStore.Kind);
-        Assert.StartsWith("ShiftRepositoryAccountStore", (await host.Client.GetJsonAsync("api/auth/store")).Body.Get("Entity").GetString());
+        Assert.StartsWith("ShiftRepositoryAccountStore", (await host.Client.GetJsonAsync("api/auth/store")).Body.GetString());
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class AccountStoreSelectionTests
             options: o => o.UseAccountStore<CityStore>());
 
         Assert.Equal(AuthAccountStoreKind.Named, host.App.Services.GetRequiredService<ShiftAuthRegistration>().AccountStore.Kind);
-        Assert.Equal(nameof(CityStore), (await host.Client.GetJsonAsync("api/auth/store")).Body.Get("Entity").GetString());
+        Assert.Equal(nameof(CityStore), (await host.Client.GetJsonAsync("api/auth/store")).Body.GetString());
 
         await using var scope = host.App.Services.CreateAsyncScope();
 

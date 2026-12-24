@@ -20,7 +20,7 @@ public sealed class UpdateMeTests
     {
         var (_, body) = await host.Client.PostJsonAsync("api/auth/register", new { Phone, Password });
 
-        return body.Get("Entity").Get("Session").Get("AccessToken").GetString()!;
+        return body.Get("Session").Get("Token").GetString()!;
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class UpdateMeTests
             new { City = "Erbil", Phone = "+9647501234568", Email = "x@example.com", PasswordHash = new byte[] { 1 }, RequireChangePassword = true },
             token);
 
-        Assert.Equal((200, "Erbil", Phone), (status, body.Get("Entity").Get("City").GetString(), body.Get("Entity").Get("Phone").GetString()));
+        Assert.Equal((200, "Erbil", Phone), (status, body.Get("Account").Get("City").GetString(), body.Get("Account").Get("Phone").GetString()));
 
         var after = await host.WithAsync((TestDb db) => db.Customers.AsNoTracking().SingleAsync(Ct));
 

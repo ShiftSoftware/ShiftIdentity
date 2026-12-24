@@ -5,6 +5,8 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Codes;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
+using ShiftSoftware.ShiftIdentity.Auth.Operations;
+using System.Text.Json;
 using Xunit;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Tests;
@@ -31,21 +33,21 @@ public sealed class CodeEndpointTests
         var sent = await host.PostAsync("codes/send", new { Purpose = 1, Phone = "+9647501234567" });
 
         Assert.Equal(202, sent.Status);
-        Assert.True(sent.Entity.Get("ExpiresAt").GetDateTimeOffset() > DateTimeOffset.UtcNow);
+        Assert.True(sent.Body.Get("ExpiresAt").GetDateTimeOffset() > DateTimeOffset.UtcNow);
         Assert.Equal(("sign-in", Phone), (outbox.Sent[^1].Purpose, outbox.Sent[^1].To));
 
         var code = outbox.LastCode;
 
-        Assert.Equal((400, "CodeWrong", "Code"), (await host.PostAsync("login/code", new { Phone, Code = outbox.WrongCode })).FieldRefusal);
+        Assert.Equal((400, "CodeWrong", "Code"), (await SignInAsync(host, new { Phone, Code = outbox.WrongCode })).FieldRefusal);
 
-        var signedIn = await host.PostAsync("login/code", new { Phone, Code = code });
+        var signedIn = await SignInAsync(host, new { Phone, Code = code });
 
-        Assert.Equal((200, 1), (signedIn.Status, signedIn.Step));
+        Assert.Equal((200, "session"), (signedIn.Status, signedIn.Kind));
         Assert.Equal(200, (await host.GetAsync("me", signedIn.Session.AccessToken)).Status);
-        Assert.Equal((400, "CodeNotSent"), (await host.PostAsync("login/code", new { Phone, Code = code })).Refusal);
+        Assert.Equal((400, "CodeNotSent"), (await SignInAsync(host, new { Phone, Code = code })).Refusal);
 
         // The phone was proven at register, so nothing of the account changed: the password still signs in.
-        Assert.Equal(1, (await host.SignInAsync()).Step);
+        Assert.Equal("session", (await host.SignInAsync()).Kind);
     }
 
     [Fact]
@@ -57,7 +59,7 @@ public sealed class CodeEndpointTests
         await host.PostAsync("register", new { Email, Password, Code = outbox.LastCode });
         await host.PostAsync("codes/send", new { Purpose = 1, Email = "Person@Example.com" });
 
-        Assert.Equal(1, (await host.PostAsync("login/code", new { Email, Code = outbox.LastCode })).Step);
+        Assert.Equal("session", (await SignInAsync(host, new { Email, Code = outbox.LastCode })).Kind);
     }
 
     [Fact]
@@ -74,16 +76,16 @@ public sealed class CodeEndpointTests
 
         Assert.Equal((202, 202), (known.Status, unknown.Status));
         Assert.Equal(
-            known.Entity.EnumerateObject().Select(x => (x.Name, x.Value.ValueKind)),
-            unknown.Entity.EnumerateObject().Select(x => (x.Name, x.Value.ValueKind)));
+            known.Body.EnumerateObject().Select(x => (x.Name, x.Value.ValueKind)),
+            unknown.Body.EnumerateObject().Select(x => (x.Name, x.Value.ValueKind)));
 
         Assert.Equal(Phone, Assert.Single(outbox.Sent).To);
 
         // Guessing at the sign-in itself tells no more.
         for (var i = 1; i <= 6; i++)
         {
-            var atKnown = await host.PostAsync("login/code", new { Phone, Code = outbox.WrongCode });
-            var atUnknown = await host.PostAsync("login/code", new { Phone = Flow.OtherPhone, Code = outbox.WrongCode });
+            var atKnown = await SignInAsync(host, new { Phone, Code = outbox.WrongCode });
+            var atUnknown = await SignInAsync(host, new { Phone = Flow.OtherPhone, Code = outbox.WrongCode });
 
             Assert.Equal((400, i <= 5 ? "CodeWrong" : "CodeTooManyAttempts"), atKnown.Refusal);
             Assert.Equal(atKnown.Refusal, atUnknown.Refusal);
@@ -130,7 +132,7 @@ public sealed class CodeEndpointTests
         var tooSoon = await host.PostAsync("codes/send", new { Purpose = 2, Phone });
 
         Assert.Equal((400, "ResendTooSoon"), tooSoon.Refusal);
-        Assert.True(tooSoon.Body.Get("Additional").Get("ResendAfter").GetDateTimeOffset() > DateTimeOffset.UtcNow);
+        Assert.True(tooSoon.Body.Get("ResendAfter").GetDateTimeOffset() > DateTimeOffset.UtcNow);
 
         Assert.Equal(202, (await host.PostAsync("codes/send", new { Purpose = 2, Email })).Status);
         Assert.Equal((400, "TooManySends"), (await host.PostAsync("codes/send", new { Purpose = 2, Email })).Refusal);
@@ -146,13 +148,13 @@ public sealed class CodeEndpointTests
 
         Assert.Equal(200, (await host.GetAsync("me", stranger.AccessToken)).Status);
 
-        var owner = await host.PostAsync("login/code", new { Phone, Code = await host.SendCodeAsync(outbox) });
+        var owner = await SignInAsync(host, new { Phone, Code = await host.SendCodeAsync(outbox) });
 
-        Assert.Equal(1, owner.Step);
+        Assert.Equal("session", owner.Kind);
         Assert.Equal(200, (await host.GetAsync("me", owner.Session.AccessToken)).Status);
         Assert.Equal([(Phone, true)], await host.IdentifiersAsync());
 
-        Assert.Equal(400, (await host.GetAsync("me", stranger.AccessToken)).Status);
+        Assert.Equal(409, (await host.GetAsync("me", stranger.AccessToken)).Status);
         Assert.Equal(400, (await host.PostAsync("refresh", new { stranger.RefreshToken })).Status);
         Assert.Equal((400, "InvalidCredentials"), (await host.SignInAsync()).Refusal);
         Assert.Empty((await host.CustomersAsync())[0].PasswordHash);
@@ -191,7 +193,7 @@ public sealed class CodeEndpointTests
         Assert.Single(outbox.Sent);
 
         // A code that was sent before does not open it either.
-        Assert.Equal((409, "Conflict"), (await host.PostAsync("login/code", new { Email, Code = await LastDeliveredAsync(host) })).Refusal);
+        Assert.Equal((409, "Conflict"), (await SignInAsync(host, new { Email, Code = await LastDeliveredAsync(host) })).Refusal);
     }
 
     [Fact]
@@ -204,8 +206,8 @@ public sealed class CodeEndpointTests
 
         var code = await host.SendCodeAsync(outbox);
 
-        Assert.Equal((400, "CodeWrong"), (await host.PostAsync("login/code", new { Phone, Code = outbox.WrongCode })).Refusal);
-        Assert.Equal((400, "SignInNotAllowed"), (await host.PostAsync("login/code", new { Phone, Code = code })).Refusal);
+        Assert.Equal((400, "CodeWrong"), (await SignInAsync(host, new { Phone, Code = outbox.WrongCode })).Refusal);
+        Assert.Equal((400, "SignInNotAllowed"), (await SignInAsync(host, new { Phone, Code = code })).Refusal);
     }
 
     [Fact]
@@ -216,17 +218,17 @@ public sealed class CodeEndpointTests
         await host.RegisterAsync(outbox);
         await host.ChangeAccountAsync(x => x.RequireChangePassword = true);
 
-        var step = await host.PostAsync("login/code", new { Phone, Code = await host.SendCodeAsync(outbox), DeviceID = "tablet" });
+        var step = await SignInAsync(host, new { Phone, Code = await host.SendCodeAsync(outbox), DeviceID = "tablet" });
 
-        Assert.Equal((200, 3, false), (step.Status, step.Step, step.HasSession));
+        Assert.Equal((200, AuthOperationStep.PasswordChange, false), (step.Status, step.Step, step.HasSession));
 
-        var signedIn = await host.PostAsync("login/password", new { step.Pending, NewPassword });
+        var signedIn = await host.ContinueAsync("password-change/complete", step, new { NewPassword });
 
-        Assert.Equal((200, 1), (signedIn.Status, signedIn.Step));
+        Assert.Equal((200, "passwordChanged"), (signedIn.Status, signedIn.Kind));
 
         var devices = await host.GetAsync("sessions", signedIn.Session.AccessToken);
 
-        Assert.Equal("tablet", devices.Entity[0].Get("DeviceID").GetString());
+        Assert.Equal("tablet", devices.Body.Get("Devices")[0].Get("DeviceID").GetString());
     }
 
     [Fact]
@@ -249,12 +251,21 @@ public sealed class CodeEndpointTests
         var code = await host.SendCodeAsync(outbox);
 
         // A refusal of the host's check does not use the code.
-        Assert.Equal((403, "SignInNotAllowed"), (await host.PostAsync("login/code", new { Phone, Code = code, AppVersion = "old" })).Refusal);
+        Assert.Equal((403, "SignInNotAllowed"), (await SignInAsync(host, new { Phone, Code = code, AppVersion = "old" })).Refusal);
 
         log.Clear();
 
-        Assert.Equal(1, (await host.PostAsync("login/code", new { Phone, Code = code, AppVersion = "7" })).Step);
+        Assert.Equal("session", (await SignInAsync(host, new { Phone, Code = code, AppVersion = "7" })).Kind);
         Assert.Equal(["check 7", "may sign in", "signed in"], log);
+    }
+
+    private static Task<Answer> SignInAsync(TestHost host, object body)
+    {
+        var fields = JsonSerializer.SerializeToNode(body)!.AsObject();
+
+        fields["CodeChallenge"] = Proof.Challenge;
+
+        return host.PostAsync("login/code", fields);
     }
 
     // The code that went out first, sent again to the row as it is: the last send delivered none and replaced it.
