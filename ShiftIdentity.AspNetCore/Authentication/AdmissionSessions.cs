@@ -65,13 +65,20 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
     }
 
     /// <summary>
-    /// Signs out every other device of the user and refreshes this device's session, with the same checks as a refresh. The
-    /// admission has checked the access token and the refresh token, which name the same session.
+    /// Signs out every other device of the user and refreshes this device's session, with the same checks as a refresh.
+    /// <paramref name="signOut"/> does it with the hooks it gets. The access token and the refresh token have been checked,
+    /// and name the same session.
     /// </summary>
-    internal async Task<AuthOutcome> SignOutOthersAsync(long sessionID, string tokenID, CancellationToken ct)
+    internal async Task<(AuthOutcome Answer, AuthSignOutOthersResult<UserSession> Result)> SignOutOthersAsync(
+        Func<AuthSessionHooks<UserSession, User>, Task<AuthSignOutOthersResult<UserSession>>> signOut)
     {
-        var result = await services.Sessions.SignOutOthersAsync(unit.User.ID, sessionID, tokenID, Hooks(null), ct);
+        var result = await signOut(Hooks(null));
 
+        return (Answer(result), result);
+    }
+
+    private AuthOutcome Answer(AuthSignOutOthersResult<UserSession> result)
+    {
         switch (result.Status)
         {
             case AuthSignOutOthersStatus.SignedOutOthers:

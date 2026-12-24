@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Sessions;
@@ -21,19 +22,15 @@ public class SignOutSessionEndpoint<TAccount, TSession> : AuthEndpoint<SignOutSe
     public override async Task<AuthEndpointResult<DevicesSignedOutAnswer>> HandleAsync(SignOutSessionRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var flow = context.Services.GetRequiredService<AuthDevicesFlow<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
         var account = await services.SignedInAccountAsync(context);
 
-        var reason = request.SessionID == context.User.SessionID()
-            ? SessionRevokeReason.SignedOut
-            : SessionRevokeReason.SignedOutByAccount;
-
-        var signedOut = await services.Sessions.RevokeAsync(
-            account.ID,
+        var signedOut = await flow.SignOutAsync(
+            new(account.ID, context.User.SessionID()),
             request.SessionID,
-            reason,
             context.CancellationToken);
 
         if (signedOut)

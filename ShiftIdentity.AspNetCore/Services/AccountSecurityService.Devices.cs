@@ -66,25 +66,7 @@ internal static partial class AccountSecurityService
         if (signedIn is null || signedIn.Proof.External)
             return Refuse(AuthenticationFailure.InvalidGrant);
 
-        return await services.Store.AdmitAsync<AuthOutcome>(signedIn.Proof.UserID, null, services.Client, async unit =>
-        {
-            if (SignedInRefusal(services, unit, signedIn) is { } refusal)
-                return refusal;
-
-            if (!services.Options.RotateRefreshTokens)
-                return new DevicesSignedOut(0);
-
-            var reason = request.SessionID == signedIn.SessionID
-                ? SessionRevokeReason.SignedOut
-                : SessionRevokeReason.SignedOutByAccount;
-
-            var ended = await services.Sessions.RevokeAsync(unit.User.ID, request.SessionID, reason, ct);
-
-            if (ended)
-                unit.Audit("DeviceSignedOut", services.Clock.GetUtcNow());
-
-            return new DevicesSignedOut(ended ? 1 : 0);
-        }, ct);
+        return await new IdentityDevicesFlow(services, signedIn).SignOutDeviceAsync(request.SessionID, ct);
     });
 
     /// <summary>
@@ -108,28 +90,7 @@ internal static partial class AccountSecurityService
             return await services.Store.AdmitAsync<AuthOutcome>(signedIn.Proof.UserID, null, services.Client, unit =>
                 Task.FromResult(SignedInRefusal(services, unit, signedIn) ?? (AuthOutcome)new DevicesSignedOut(0)), ct);
 
-        // An access token from before sessions, or from a time with rotation off, names no device to keep.
-        if (signedIn.SessionID is not { } current)
-            return Refuse(AuthenticationFailure.InvalidGrant);
-
-        var credential = services.Tokens.ReadRefresh(request.RefreshToken);
-
-        var sameSession = credential is not null
-            && credential.Proof.UserID == signedIn.Proof.UserID
-            && credential.SessionID == current
-            && credential.ExpiresAt > services.Clock.GetUtcNow();
-
-        if (!sameSession)
-            return Refuse(AuthenticationFailure.InvalidGrant);
-
-        return await services.Store.AdmitAsync<AuthOutcome>(signedIn.Proof.UserID, null, services.Client, async unit =>
-        {
-            if (SignedInRefusal(services, unit, signedIn) is { } refusal)
-                return refusal;
-
-            return await new AdmissionSessions(services, unit, services.Clock.GetUtcNow())
-                .SignOutOthersAsync(current, credential!.TokenID!, ct);
-        }, ct);
+        return await new IdentityDevicesFlow(services, signedIn).SignOutOtherDevicesAsync(request.RefreshToken, ct);
     });
 
     /// <summary>An administrator signs out one device of a user (the user-edit right).</summary>
