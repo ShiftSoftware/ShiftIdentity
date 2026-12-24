@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using ShiftSoftware.ShiftIdentity.Auth.Challenges;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
@@ -105,6 +106,7 @@ public sealed class ContractTests
         AssertCodes(AuthResultCodes.Of, AuthSignInStatus.SignedIn);
         AssertCodes(AuthResultCodes.Of, AuthRefreshStatus.Refreshed);
         AssertCodes(AuthResultCodes.Of, AuthSignOutOthersStatus.SignedOutOthers);
+        AssertCodes(AuthResultCodes.Of, AuthTurnOffStatus.TurnedOff);
         AssertCodes(AuthResultCodes.Of, AuthIdentifierSetResult.Set);
 
         Assert.All(Enum.GetValues<AuthPasswordFailure>(), x => Assert.True(Enum.IsDefined(AuthResultCodes.Of(x))));

@@ -100,28 +100,12 @@ internal static partial class AccountSecurityService
             if (unit.User.RequireChangePassword)
                 return Restricted(AuthenticationStep.PasswordChange, now);
 
-            if (unit.Security.ProtectedTotpSecret is null)
-                return Refuse(AuthenticationFailure.StaleOperation);
-
-            if (MfaMandatory(unit))
+            // A user without an authenticator gets the shared answer: there is none to turn off.
+            if (unit.Security.ProtectedTotpSecret is not null && MfaMandatory(unit))
                 return Refuse(AuthenticationFailure.ClientDenied);
 
-            if (services.ProofBudget.IsExhausted(unit.Security) || unit.User.LockDownUntil > now.UtcDateTime)
-                return Refuse(AuthenticationFailure.AttemptsExhausted);
-
-            // An accepted code is recorded as used; turning off clears it with the secret.
-            if (!services.Authenticator.Accept(unit.Security, request.Code, MfaMaterial.Policy(unit)))
-            {
-                // No operation holds this proof, so a wrong code counts against the account's own budget.
-                services.ProofBudget.Fail(unit.Security);
-
-                unit.Audit("InvalidMfa", now);
-
-                return Refuse(AuthenticationFailure.InvalidProof);
-            }
-
-            ApplyMfaTurnOff(unit, now);
-            Bump(unit);
+            if (new IdentityAuthenticatorFlow(services, unit, now).TurnOff(request.Code) is { } refused)
+                return refused;
 
             unit.Audit("MfaTurnedOff", now);
 

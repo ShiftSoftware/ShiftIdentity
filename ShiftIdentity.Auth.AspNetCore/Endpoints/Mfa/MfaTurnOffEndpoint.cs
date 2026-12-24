@@ -1,8 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
@@ -22,6 +22,7 @@ public class MfaTurnOffEndpoint<TAccount, TSession> : AuthEndpoint<MfaTurnOffReq
     public override async Task<AuthEndpointResult<MfaChangeAnswer>> HandleAsync(MfaTurnOffRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var flow = context.Services.GetRequiredService<AuthAuthenticatorFlow>();
 
         await CheckAsync(request, context);
 
@@ -33,7 +34,7 @@ public class MfaTurnOffEndpoint<TAccount, TSession> : AuthEndpoint<MfaTurnOffReq
         var (_, answer) = await services.ChangeSecurityAsync(
             account,
             context.User.SessionID()!.Value,
-            state => TurnOff(request, state, services),
+            state => AuthResultCodes.Of(flow.TurnOff(state, request.Code, services.Mfa!.Policy)),
             context.CancellationToken);
 
         await OnTurnedOffAsync(account, context);
@@ -46,20 +47,4 @@ public class MfaTurnOffEndpoint<TAccount, TSession> : AuthEndpoint<MfaTurnOffReq
 
     /// <summary>The host's own work after this call removed the authenticator, such as a message to the account.</summary>
     protected virtual Task OnTurnedOffAsync(TAccount account, AuthEndpointContext context) => Task.CompletedTask;
-
-    private static AuthResultCode? TurnOff(MfaTurnOffRequest request, AuthSecurityState state, AccountServices<TAccount, TSession> services)
-    {
-        // Another device may have turned it off already.
-        if (!state.HasAuthenticator)
-            return AuthResultCode.Conflict;
-
-        if (services.AcceptCode(state, request.Code) is { } refusal)
-            return refusal;
-
-        AuthAuthenticator.Remove(state);
-
-        state.SecurityVersion = checked(state.SecurityVersion + 1);
-
-        return null;
-    }
 }

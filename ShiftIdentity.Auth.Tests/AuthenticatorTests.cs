@@ -6,7 +6,7 @@ using Xunit;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Tests;
 
-public sealed class AuthenticatorTests
+public sealed partial class AuthenticatorTests
 {
     private const string KeyID = "key-2026";
 

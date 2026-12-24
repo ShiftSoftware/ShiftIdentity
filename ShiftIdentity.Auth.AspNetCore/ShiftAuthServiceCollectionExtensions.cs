@@ -150,7 +150,13 @@ public static class ShiftAuthServiceCollectionExtensions
             x.GetRequiredService<AuthThrottle>()));
 
         if (options.Mfa.Enabled)
+        {
             services.AddSingleton(_ => new MfaServices(options.Mfa));
+
+            // A flow of the host's own takes the authenticator of the host's keys from the services.
+            services.TryAddSingleton(x => x.GetRequiredService<MfaServices>().Authenticator);
+            services.TryAddScoped(x => new AuthAuthenticatorFlow(x.GetRequiredService<MfaServices>().Authenticator, x.GetRequiredService<AuthProofBudget>()));
+        }
 
         if (options.Codes.Enabled)
             AddCodes<TDbContext, TAccount>(services, options);

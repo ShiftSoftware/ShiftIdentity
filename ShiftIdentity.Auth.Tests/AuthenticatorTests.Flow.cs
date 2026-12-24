@@ -1,0 +1,116 @@
+using ShiftSoftware.ShiftIdentity.Auth.Accounts;
+using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
+using Xunit;
+
+namespace ShiftSoftware.ShiftIdentity.Auth.Tests;
+
+// Turning the authenticator off, which ShiftIdentity and the ready-made endpoints share, and the steps a host of its own
+// overrides.
+public sealed partial class AuthenticatorTests
+{
+    private AuthProofBudget Budget() => new() { Clock = clock };
+
+    private State Enrolled()
+    {
+        var state = new State { AccountID = 42 };
+
+        Authenticator().Activate(state, Secret, step: 0);
+
+        return state;
+    }
+
+    [Fact]
+    public void A_right_code_turns_it_off_raises_the_version_and_clears_the_count()
+    {
+        var flow = new AuthAuthenticatorFlow(Authenticator(), Budget());
+        var state = Enrolled();
+
+        Assert.Equal(AuthTurnOffStatus.WrongCode, flow.TurnOff(state, Code(Secret, TimeSpan.FromMinutes(5)), Policy));
+        Assert.Equal(AuthTurnOffStatus.WrongCode, flow.TurnOff(state, null, Policy));
+        Assert.Equal((2, 1L, 1L, true), (state.FailedProofs, state.SecurityVersion, state.FactorGeneration, state.ProtectedTotpSecret is not null));
+
+        Assert.Equal(AuthTurnOffStatus.TurnedOff, flow.TurnOff(state, Code(Secret), Policy));
+        Assert.Equal((0, null, 2L, 2L), (state.FailedProofs, state.FailureWindowStart, state.SecurityVersion, state.FactorGeneration));
+        Assert.Equal((null, null, 0), (state.ProtectedTotpSecret, state.LastAcceptedTotpStep, state.TotpProtectionVersion));
+
+        // There is none now, which costs nothing.
+        Assert.Equal(AuthTurnOffStatus.NotEnrolled, flow.TurnOff(state, Code(Secret), Policy));
+        Assert.Equal((0, 2L, 2L), (state.FailedProofs, state.SecurityVersion, state.FactorGeneration));
+    }
+
+    [Fact]
+    public void A_code_that_was_used_turns_nothing_off()
+    {
+        var state = Enrolled();
+        var code = Code(Secret);
+
+        Assert.True(Authenticator().Accept(state, code, Policy));
+        Assert.Equal(AuthTurnOffStatus.WrongCode, new AuthAuthenticatorFlow(Authenticator(), Budget()).TurnOff(state, code, Policy));
+        Assert.Equal((1, 1L), (state.FailedProofs, state.SecurityVersion));
+    }
+
+    [Fact]
+    public void An_account_without_attempts_is_refused_before_its_code_is_used()
+    {
+        var flow = new AuthAuthenticatorFlow(Authenticator(), Budget());
+        var state = Enrolled();
+
+        for (var i = 0; i < 10; i++)
+            Assert.Equal(AuthTurnOffStatus.WrongCode, flow.TurnOff(state, "wrong", Policy));
+
+        var used = state.LastAcceptedTotpStep;
+
+        Assert.Equal(AuthTurnOffStatus.TooManyAttempts, flow.TurnOff(state, Code(Secret), Policy));
+        Assert.Equal((10, used), (state.FailedProofs, state.LastAcceptedTotpStep));
+
+        clock.Advance(TimeSpan.FromMinutes(15));
+
+        Assert.Equal(AuthTurnOffStatus.TurnedOff, flow.TurnOff(state, Code(Secret), Policy));
+    }
+
+    [Fact]
+    public void A_host_overrides_the_steps_and_their_order_stays()
+    {
+        var flow = new HostFlow(Authenticator(), Budget());
+        var state = Enrolled();
+
+        flow.TurnOff(state, "wrong", Policy);
+        flow.TurnOff(state, Code(Secret), Policy);
+
+        // The host kept the count, and its own removal ran before the version was raised.
+        Assert.Equal(["attempts 0", "wrong 1", "attempts 1", "clear", "remove at 1"], flow.Steps);
+        Assert.Equal((1, 2L), (state.FailedProofs, state.SecurityVersion));
+
+        flow.Locked = true;
+        state = Enrolled();
+
+        Assert.Equal(AuthTurnOffStatus.TooManyAttempts, flow.TurnOff(state, Code(Secret), Policy));
+        Assert.NotNull(state.ProtectedTotpSecret);
+    }
+
+    private sealed class HostFlow(AuthAuthenticator authenticator, AuthProofBudget budget) : AuthAuthenticatorFlow(authenticator, budget)
+    {
+        public List<string> Steps { get; } = [];
+
+        public bool Locked { get; set; }
+
+        protected override bool HasUsedAttempts(IAuthenticatorState state)
+        {
+            Steps.Add("attempts " + state.FailedProofs);
+
+            return Locked || base.HasUsedAttempts(state);
+        }
+
+        protected override void OnWrongCode(IAuthenticatorState state) => Steps.Add("wrong " + state.FailedProofs);
+
+        protected override void ClearAttempts(IAuthenticatorState state) => Steps.Add("clear");
+
+        protected override void Remove(IAuthenticatorState state)
+        {
+            Steps.Add("remove at " + state.SecurityVersion);
+
+            base.Remove(state);
+        }
+    }
+}

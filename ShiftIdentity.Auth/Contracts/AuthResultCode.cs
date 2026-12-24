@@ -1,4 +1,5 @@
 using ShiftSoftware.ShiftIdentity.Auth.Challenges;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
@@ -191,6 +192,15 @@ public static class AuthResultCodes
         AuthSignOutOthersStatus.UnknownToken => AuthResultCode.SessionUnknown,
         AuthSignOutOthersStatus.Ended => AuthResultCode.SessionEnded,
         AuthSignOutOthersStatus.Held => AuthResultCode.ReauthenticationRequired,
+        _ => throw Unknown(status),
+    };
+
+    public static AuthResultCode? Of(AuthTurnOffStatus status) => status switch
+    {
+        AuthTurnOffStatus.TurnedOff => null,
+        AuthTurnOffStatus.NotEnrolled => AuthResultCode.Conflict,
+        AuthTurnOffStatus.TooManyAttempts => AuthResultCode.TooManyAttempts,
+        AuthTurnOffStatus.WrongCode => AuthResultCode.CodeWrong,
         _ => throw Unknown(status),
     };
 

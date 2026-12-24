@@ -5,7 +5,9 @@ using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
+using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using Xunit;
 
@@ -163,6 +165,31 @@ public sealed class MfaEndpointTests
         Assert.Equal(200, turnedOff.Status);
         Assert.Equal((409, "SessionOutdated"), (await host.GetAsync("me", third.AccessToken)).Refusal);
         Assert.Equal(200, (await host.GetAsync("me", turnedOff.Session.AccessToken)).Status);
+    }
+
+    [Fact]
+    public async Task A_hosts_own_flow_turns_it_off_with_the_authenticator_of_its_keys()
+    {
+        await using var host = await StartAsync(services: x => x.AddScoped<AuthAuthenticatorFlow, HeldFlow>());
+
+        var (secret, session) = await host.EnableMfaAsync(await RegisterAsync(host), clock.Now);
+
+        clock.Advance(30);
+
+        HeldFlow.Held = true;
+
+        Assert.Equal((400, "TooManyAttempts"), (await host.PostAsync("mfa/turn-off", new { Code = Code(secret) }, session.AccessToken)).Refusal);
+
+        HeldFlow.Held = false;
+
+        Assert.Equal(200, (await host.PostAsync("mfa/turn-off", new { Code = Code(secret) }, session.AccessToken)).Status);
+    }
+
+    private sealed class HeldFlow(AuthAuthenticator authenticator, AuthProofBudget budget) : AuthAuthenticatorFlow(authenticator, budget)
+    {
+        public static bool Held { get; set; }
+
+        protected override bool HasUsedAttempts(IAuthenticatorState state) => Held || base.HasUsedAttempts(state);
     }
 
     [Fact]
