@@ -6,6 +6,7 @@
 @attribute [Route($"{Constants.IdentityRoutePreifix}/VerifyEmail")]
 @attribute [Route($"{Constants.IdentityRoutePreifix}/SendResetPasswordLink")]
 @attribute [Route($"{Constants.IdentityRoutePreifix}/SendEmailVerificationLink")]
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
 @layout Shared.BareLayout
 @inject NavigationManager Nav
 @inject IJSRuntime JS

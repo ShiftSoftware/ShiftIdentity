@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Components;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
 using ShiftSoftware.ShiftIdentity.Blazor.Services;
@@ -7,6 +8,7 @@ using ShiftSoftware.ShiftIdentity.Core.Localization;
 namespace ShiftSoftware.ShiftIdentity.Blazor.Components;
 
 [Route("/Auth/Token")]
+[AllowAnonymous]
 public class Token : ComponentBase
 {
     [Inject]
