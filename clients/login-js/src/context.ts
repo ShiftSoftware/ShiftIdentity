@@ -16,6 +16,8 @@ export interface Context {
   language: string | undefined;
   storage: KeyValueStorage | AsyncKeyValueStorage;
   redirectKey: string;
+  signedOutKey: string;
+  cookieDomain: string | undefined;
   providerKey: string;
   store: SessionStore;
   user: ReturnType<typeof createUserState>;

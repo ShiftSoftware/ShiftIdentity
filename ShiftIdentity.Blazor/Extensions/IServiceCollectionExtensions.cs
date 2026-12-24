@@ -31,12 +31,10 @@ public static class IServiceCollectionExtensions
         services.AddBlazoredLocalStorage();
         services.TryAddSingleton(options);
         services.TryAddScoped<CookieService>();
-        services.TryAddScoped<CodeVerifierService>();
-        services.TryAddScoped<ShiftIdentityService>();
+        services.TryAddScoped(sp => new ShiftIdentityService(sp.GetRequiredService<NavigationManager>(),
+            sp.GetRequiredService<IdentitySession>(), options));
         services.TryAddScoped<IShiftIdentityProvider, ShiftIdentityProvider>();
 
-        // The client for the code exchange and the session renewal, at the identity API root. It has no bearer
-        // handler, so a renewal never runs through TokenMessageHandlerWithAutoRefresh, which asks for one.
         services.AddScoped<ShiftIdentityHttpClient>(sp =>
         {
             var options = sp.GetRequiredService<ShiftIdentityBlazorOptions>();
@@ -54,14 +52,9 @@ public static class IServiceCollectionExtensions
         else
             services.TryAddScoped<IIdentityTokenStorage, IdentityLocalStorageService>();
 
-        // Every app renews through the Identity host's v2 refresh address.
-        services.TryAddScoped<IdentityRenewalTransport>(sp =>
-            new AdmissionIdentityRenewalTransport(sp.GetRequiredService<ShiftIdentityHttpClient>()));
-        services.TryAddScoped(sp => new IdentitySession(sp.GetRequiredService<IIdentityTokenStorage>(),
-            sp.GetRequiredService<IdentityRenewalTransport>()));
+        services.TryAddScoped(sp => new IdentitySession(sp.GetRequiredService<IIdentityTokenStorage>(), sp.GetRequiredService<Microsoft.JSInterop.IJSRuntime>(), options));
 
         services.AddScoped<MessageService>();
-        services.AddScoped<CodeVerifierStorageService>();
 
         services.TryAddScoped<AuthenticationStateProvider, ShiftIdentityAuthStateProvider>();
         services.AddTransient<TokenMessageHandler>();

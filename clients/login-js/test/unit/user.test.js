@@ -48,7 +48,7 @@ test('signOut clears this device', async () => {
 
   await auth.signOut();
   assert.equal(auth.getUser(), null);
-  assert.equal(storage.items.size, 0);
+  assert.deepEqual([...storage.items.keys()], ['loginjs.session.signedOut']);
 });
 
 test('create checks its options', () => {

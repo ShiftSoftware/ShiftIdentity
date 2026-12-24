@@ -776,6 +776,7 @@ function appRequest() {
 }
 
 async function startAuthCode() {
+  endSessionOnRequest();
   const request = appRequest();
   if (!request.appId || !request.codeChallenge) {
     return showResult({ tone: 'danger', title: "We couldn't sign you in.", text: NOT_COMPLETED, action: 'Go to login', onAction: () => location.assign(pagePath('Identity/login')) });
@@ -787,6 +788,19 @@ async function startAuthCode() {
   return issueAppCode();
 }
 
+// The user signed out of the app that opened this page. Taken out of the address first: a reload, or the return from
+// Microsoft or Google, must not sign out the next user.
+function endSessionOnRequest() {
+  if ((queryValue('SignOut', 'signOut') ?? '').toLowerCase() !== 'true') return;
+  const address = new URL(location.href);
+  for (const name of ['SignOut', 'signOut']) {
+    address.searchParams.delete(name);
+    state.query.delete(name);
+  }
+  history.replaceState(history.state, '', address);
+  void state.client.signOut();
+}
+
 async function sessionExpired() {
   await showSignIn();
   notice('signIn', { text: SESSION_EXPIRED, tone: 'info', slot: 'info' });
@@ -794,6 +808,7 @@ async function sessionExpired() {
 
 async function issueAppCode() {
   showWorking('Signing in…');
+  state.appCodeUser = state.client.getUser()?.id;
   const result = await state.client.createAppCode(appRequest());
   if (result.kind === 'appCode') {
     state.appCode = result;
@@ -814,6 +829,9 @@ async function issueAppCode() {
 
 async function allowApp(event: Event) {
   await working(event.currentTarget as HTMLElement, async () => {
+    // The code belongs to the user who was signed in when the page opened. Another tab may have signed out since.
+    const token = await state.client.getToken();
+    if (token.kind === 'signInRequired' || state.client.getUser()?.id !== state.appCodeUser) return startAuthCode();
     location.assign(state.appCode!.callbackUrl);
     await cameBack();
   });
@@ -882,6 +900,8 @@ async function submitEmailVerification(event: Event) {
 async function startDevice() {
   const code = (state.query.get('code') ?? '').toUpperCase().replace(/[^A-Z]/g, '');
   if (!DEVICE_LETTERS.test(code)) return show('deviceEntry');
+  const form = formOf('device');
+  if (form) form.code.value = code.slice(0, 4) + '-' + code.slice(4);
   showWorking('Checking the code…');
   deviceAnswer(await state.client.readDevice(code), 'deviceEntry');
 }
@@ -895,6 +915,10 @@ async function submitDeviceCode(form: HTMLFormElement) {
 
 function deviceAnswer(result: any, screen: string) {
   const unusable = (text: string) => showResult({ tone: 'danger', icon: 'device', title: "This code can't be used", text, action: 'Enter another code', onAction: resetDevice });
+  const say = (title: string) => {
+    if (state.view !== screen) show(screen);
+    notice(screen, { title });
+  };
   if (result.kind === 'device') {
     state.device = result;
     refreshText();
@@ -914,8 +938,8 @@ function deviceAnswer(result: any, screen: string) {
       expired: 'This code has expired. Start again on the device.'
     } as Record<string, string>)[result.state] ?? 'This code was refused. Start again on the device.');
   }
-  if (result.kind === 'stepRequired') return notice(screen, { title: 'This account has a step to finish first. Sign in with it normally once, then try again.' });
-  if (result.kind === 'temporarilyUnavailable') return notice(screen, { title: "We couldn't reach the sign-in service. Try again." });
+  if (result.kind === 'stepRequired') return say('This account has a step to finish first. Sign in with it normally once, then try again.');
+  if (result.kind === 'temporarilyUnavailable') return say("We couldn't reach the sign-in service. Try again.");
   const messages: Record<string, string> = {
     invalidProof: 'Username or password is incorrect.',
     accountUnavailable: 'Username or password is incorrect.',
@@ -928,10 +952,10 @@ function deviceAnswer(result: any, screen: string) {
     accessDenied: 'This code was refused. Start again on the device.'
   };
   if (screen !== 'deviceAccount' && (result.reason === 'invalidGrant' || result.reason === 'invalidRequest')) {
-    return notice(screen, { title: "We couldn't find that code. Check the code on the device and try again." });
+    return say("We couldn't find that code. Check the code on the device and try again.");
   }
   if (['expired', 'expiredToken', 'accessDenied'].includes(result.reason)) return unusable(messages[result.reason]);
-  notice(screen, { title: messages[result.reason] ?? NOT_COMPLETED });
+  say(messages[result.reason] ?? NOT_COMPLETED);
 }
 
 function resetDevice() {

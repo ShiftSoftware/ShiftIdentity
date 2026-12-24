@@ -27,7 +27,7 @@ test('signOut sends the refresh token, after the session here is gone', async ()
   await auth.signOut();
   assert.deepEqual(identity.calls.at(-1).body, { refreshToken: 'refresh-1' });
   assert.equal(userThen, null);
-  assert.equal(storage.items.size, 0);
+  assert.deepEqual([...storage.items.keys()], ['loginjs.session.signedOut']);
 });
 
 test('a server without the route, an error or no answer does not stop the sign-out', async () => {
@@ -36,7 +36,7 @@ test('a server without the route, an error or no answer does not stop the sign-o
     await auth.signIn({ username: 'jane', password: 'pw' });
     await auth.signOut();
     assert.equal(auth.getUser(), null);
-    assert.equal(storage.items.size, 0);
+    assert.deepEqual([...storage.items.keys()], ['loginjs.session.signedOut']);
   }
 });
 
