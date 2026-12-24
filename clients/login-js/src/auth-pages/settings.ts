@@ -139,6 +139,11 @@ export async function applyLanguage(language: PageLanguage, remember: boolean) {
   host.style.setProperty('--language-heading-font', fontStack(language.headingFont ?? language.font));
   host.lang = language.culture;
   host.dir = language.rtl ? 'rtl' : 'ltr';
+  // On Identity's own page the document is ours too: its language names the tab title's. An app keeps its own.
+  if (!state.app) {
+    document.documentElement.lang = host.lang;
+    document.documentElement.dir = host.dir;
+  }
   if (!remember) return;
   let settings: Record<string, unknown> = {};
   try {

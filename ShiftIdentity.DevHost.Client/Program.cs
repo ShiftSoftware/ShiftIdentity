@@ -40,8 +40,6 @@ builder.Services.AddShiftBlazor(config =>
     };
 });
 
-// The same registration as an identity host's own client: the dashboard login, the account screens and the code page
-// for apps use the v2 flows, and the session renews through the v2 refresh address.
 builder.Services.AddShiftIdentity("identity-devhost", api, origin.TrimEnd('/'));
 builder.Services.AddShiftIdentityDashboardBlazor(x =>
 {
@@ -58,5 +56,4 @@ var host = builder.Build();
 var culture = host.Services.GetRequiredService<SettingManager>().GetCulture();
 CultureInfo.DefaultThreadCurrentCulture = culture;
 CultureInfo.DefaultThreadCurrentUICulture = culture;
-await host.RefreshTokenAsync(50);
 await host.RunAsync();

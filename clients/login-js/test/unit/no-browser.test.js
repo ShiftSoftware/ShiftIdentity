@@ -191,7 +191,7 @@ test('a token is renewed and saved, put on a request, and dropped on sign-out', 
   await auth.fetch('https://api.test/orders');
   assert.equal(sent.headers.get('Authorization'), 'Bearer ' + renewed.Token);
   await auth.signOut();
-  assert.equal(storage.items.size, 0);
+  assert.deepEqual([...storage.items.keys()], ['loginjs.session.signedOut']);
   assert.equal(auth.getUser(), null);
 });
 
@@ -222,4 +222,14 @@ test('the core loads no auth pages code', () => {
   walk(new URL('../../src/index.ts', import.meta.url));
   assert.ok(seen.size > 10);
   assert.deepEqual([...seen].filter((file) => file.includes('auth-pages')), []);
+});
+
+test('with asynchronous storage a sign-out reaches Identity\'s page once', async () => {
+  const opened = [];
+  const { auth } = app({ [V2 + 'app-code/token']: [session()] }, { navigate: async (url) => { opened.push(new URL(url).searchParams.get('SignOut')); } });
+  await auth.signOut();
+  await auth.signInWithPage();
+  assert.equal((await auth.handleRedirect('http://app.test/Auth/Token?AuthCode=abc')).kind, 'signedIn');
+  await auth.signInWithPage();
+  assert.deepEqual(opened, ['true', null]);
 });

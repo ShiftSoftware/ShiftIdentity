@@ -72,6 +72,12 @@ A session ends only when Identity refuses it at both `v2/refresh` and the older 
 
 `signOut` clears the session here and then ends it on the server, best effort, with a three second limit.
 
+Identity's page keeps a session of its own. After `signOut`, `signInWithPage` adds `SignOut=true` to the page's address until
+a sign-in through the page is done. The page then ends its own session and shows the sign-in form, so the next person cannot
+continue as the previous user. Until an app opens the page, Identity's session goes on: an app with a start page that needs
+no sign-in calls `signInWithPage` right after `signOut`. A page from before this ignores the value and shows Allow. Apps with
+a session of their own stay signed in; apps that share the refresh cookie share the sign-out.
+
 ## Without a browser
 
 The core uses no DOM, `location` or `localStorage` when you pass `storage` (its functions may return promises),
@@ -120,6 +126,13 @@ restyle it with CSS or use its own markup. The script finds the page's parts by 
 It reads the host's `identity-auth.json` (the branding below, fonts and languages) and takes the Identity API from the
 host's `appsettings.*.json` whose `FrontEndBaseUrl` is the page's origin.
 
+ShiftIdentity.Dashboard.Blazor ships this page as a file at each of Identity's sign-in addresses (`Identity/login`,
+`Identity/Auth/AuthCode`, `Identity/device`, `Identity/ResetPassword`, `Identity/VerifyEmail`,
+`Identity/SendResetPasswordLink` and `Identity/SendEmailVerificationLink`), each as `<address>/index.html` in the host's
+published files. A static host returns the file, and `app.MapShiftIdentityDashboard()` returns it on an ASP.NET Core
+host, so a host configures nothing. Where the host returns the app instead, as for `Identity/ResetPassword/{id}`, the
+package's Blazor startup script opens the page before the app loads.
+
 Without any configuration the default pages carry Shift Software's logo, name and yellow, and offer only the username
 and password. A host brands them, in that file or in an app's `config`, with its own logo and colour:
 
@@ -137,6 +150,9 @@ and password. A host brands them, in that file or in an app's `config`, with its
 - `providers` turns on the Microsoft and Google buttons. Each is off until it is `true` here, and shows only when the
   Identity server offers it too.
 - `icon` is the browser tab's icon, `title` the tab's title, and `footnote` a line under the card.
+- `cookieDomain` is `true` on an Identity host whose own Blazor app keeps the refresh token in a cookie
+  (`RefreshTokenStorage.Cookie`). The page then takes the domain from `CookieDomain` in the host's `appsettings.*.json`
+  and saves the session the same way. Without it that app does not see the sign-in.
 
 An app (React, Blazor or any other) mounts the same pages into an element of its own by passing its client:
 
@@ -190,6 +206,7 @@ One file per job:
 | `src/app-code.ts` | `createAppCode`: the code Identity's sign-in page hands back to an app. |
 | `src/fetch.ts` | `auth.fetch`: a request with a fresh access token, renewed and sent again once when the API answers `401`. |
 | `src/token-dto-store.ts` | `tokenDtoStore`: keeps the session where ShiftIdentity's Blazor apps read it. |
+| `src/signed-out.ts` | The marker that a sign-out leaves for the next `signInWithPage`. |
 | `src/redirect.ts` | `signInWithPage` and `handleRedirect` (Identity's AuthCode page and the code exchange). |
 | `src/refresh.ts` | `getToken`: one refresh at a time, also between tabs, the second try for a lost answer, back-off, sign-out on refusal. |
 | `src/auto-refresh.ts` | The timers: before expiry and on an interval, only while visible. |

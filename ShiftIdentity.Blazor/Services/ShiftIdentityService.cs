@@ -1,102 +1,73 @@
-﻿using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json;
+﻿using System.Security.Cryptography;
 using Microsoft.AspNetCore.Components;
-using ShiftSoftware.ShiftIdentity.Core.Authentication;
-using ShiftSoftware.ShiftIdentity.Core.DTOs;
+using Microsoft.JSInterop;
+using ShiftSoftware.ShiftIdentity.Core.Enums;
 
 namespace ShiftSoftware.ShiftIdentity.Blazor.Services;
 
 public class ShiftIdentityService
 {
-    private const string ExchangeRoute = "api/identity/v2/app-code/token";
-
-    private readonly ShiftIdentityBlazorOptions options;
     private readonly NavigationManager navManager;
-    private readonly CodeVerifierService codeVerifierService;
-    private readonly IdentitySession tokenStore;
-    private readonly ShiftIdentityHttpClient http;
-    private readonly CodeVerifierStorageService codeVerifierStorage;
+    private readonly IdentitySession session;
+    private readonly ShiftIdentityBlazorOptions options;
 
-    public ShiftIdentityService(ShiftIdentityBlazorOptions options,
-        NavigationManager navManager,
-        CodeVerifierService codeVerifierService,
-        IdentitySession tokenStore,
-        ShiftIdentityHttpClient http,
-        CodeVerifierStorageService codeVerifierStorage)
+    internal ShiftIdentityService(NavigationManager navManager, IdentitySession session, ShiftIdentityBlazorOptions options)
     {
-        this.options = options;
         this.navManager = navManager;
-        this.codeVerifierService = codeVerifierService;
-        this.tokenStore = tokenStore;
-        this.http = http;
-        this.codeVerifierStorage = codeVerifierStorage;
+        this.session = session;
+        this.options = options;
     }
 
-    public async Task LoginAsync(string returnUrl="")
+    public async Task<bool> SignedInAsync()
     {
-        var codeChallenge = await codeVerifierService.GenerateCodeChallengeAsync();
+        try { return await session.GetTokenAsync() is { Flow: AuthPurpose.None }; }
+        catch (JSException) { return false; }
+    }
 
-        var queryStrings = new Dictionary<string, object?>
+    public async Task LoginAsync(string returnUrl = "")
+    {
+        if (!options.NoNeedAuthCode)
         {
-            { "AppId", options.AppId },
-            { "CodeChallenge", codeChallenge }
+            await session.ShiftAuthAsync<object?>("signInWithPage", new { returnUrl = "/" + returnUrl.TrimStart('/') });
+            return;
+        }
+
+        var query = new Dictionary<string, object?>
+        {
+            ["AppId"] = options.AppId,
+            ["CodeChallenge"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(64)),
+            ["NoNeedAuthCode"] = true
         };
-
-        //Add return-url to login page
-        if (!string.IsNullOrWhiteSpace(returnUrl))
-            queryStrings.Add("ReturnUrl", returnUrl);
-
-        if(options.NoNeedAuthCode)
-            queryStrings.Add("NoNeedAuthCode", true);
-
-        var url = $"{(options.FrontEndBaseUrl.EndsWith('/') ? options.FrontEndBaseUrl : options.FrontEndBaseUrl + "/")}{Core.Constants.IdentityRoutePreifix}/Auth/AuthCode";
-        var uri = navManager.GetUriWithQueryParameters(url, queryStrings);
-        navManager.NavigateTo(uri, true);
+        if (!string.IsNullOrWhiteSpace(returnUrl)) query["ReturnUrl"] = returnUrl;
+        var page = options.FrontEndBaseUrl.TrimEnd('/') + "/" + Core.Constants.IdentityRoutePreifix + "/Auth/AuthCode";
+        navManager.NavigateTo(navManager.GetUriWithQueryParameters(page, query), true);
     }
 
-    internal async Task GetTokenAsync(Guid authCode, string? returnUrl)
+    /// <summary>
+    /// Finishes the return from Identity's page. Returns the message to show when the code gave no session. The start
+    /// page would only send the user to Identity's page again, and so round and round.
+    /// </summary>
+    internal async Task<string?> GetTokenAsync()
     {
-        var codeVerifier = await codeVerifierService.LoadCodeVerifierAsync();
-
-        var session = await ExchangeAsync(authCode, codeVerifier);
-
-        if (session is not null)
+        const string notCompleted = "Sign-in could not be completed. Try again.";
+        Redirect result;
+        try { result = await session.ShiftAuthAsync<Redirect>("handleRedirect"); }
+        catch (JSException) { return notCompleted; } // Login JS did not load, or the browser refused to save the session.
+        if (result.Kind == "signedIn")
         {
-            await tokenStore.StoreTokenAsync(session);
-            await codeVerifierStorage.RemoveCodeVerifierAsync();
-            navManager.NavigateTo("/" + returnUrl, true);
-        }
-        else
-        {
-            navManager.NavigateTo("/");
-        }
-    }
-
-    // Exchanges the code at the Identity host's v2 address. Every answer other than a session sends the user to the
-    // start page, as the older address did. A 404 means the Identity host has no such address: stop with an error
-    // that says so.
-    private async Task<TokenDTO?> ExchangeAsync(Guid authCode, string? codeVerifier)
-    {
-        var request = new ExchangeAppCodeRequest(options.AppId, authCode, codeVerifier ?? "");
-
-        using var response = await http.PostAsJsonAsync(ExchangeRoute, request);
-
-        if (response.StatusCode == HttpStatusCode.NotFound)
-        {
-            throw IdentityHostUpgradeRequiredException.At(http, ExchangeRoute);
-        }
-
-        try
-        {
-            var outcome = await response.Content.ReadFromJsonAsync<AuthOutcome>();
-
-            return response.IsSuccessStatusCode && outcome is SessionIssued issued ? issued.Session : null;
-        }
-        catch (Exception error) when (error is JsonException or NotSupportedException)
-        {
-            // An answer that is not the API's JSON, such as a gateway page while the host restarts.
+            navManager.NavigateTo(result.ReturnUrl ?? "/", true);
             return null;
         }
+        // No code was sent to Identity. The address was opened by hand or again, or another tab's sign-in ended this one.
+        if (result.Reason is "noCode" or "noPendingSignIn")
+        {
+            navManager.NavigateTo("/");
+            return null;
+        }
+        return result.Kind == "temporarilyUnavailable"
+            ? "We couldn't reach the sign-in service. Try again."
+            : notCompleted;
     }
+
+    private sealed record Redirect(string Kind, string? ReturnUrl, string? Reason);
 }

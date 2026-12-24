@@ -62,6 +62,8 @@ export function create(options: Options): LoginClient {
     language,
     storage,
     redirectKey: storageKey + '.redirect',
+    signedOutKey: storageKey + '.signedOut',
+    cookieDomain,
     providerKey: storageKey + '.provider',
     store,
     user,
