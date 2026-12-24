@@ -65,6 +65,16 @@ public class AuthSignOutFlow<TAccount, TSession>
     /// <param name="token">What it says; null when <see cref="Read"/> could not read it.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>True when it ended a session.</returns>
-    protected virtual Task<bool> SignOutWithoutSessionAsync(string refreshToken, AuthRefreshToken? token, CancellationToken cancellationToken) =>
-        sessions.SignOutAsync(refreshToken, cancellationToken);
+    protected virtual async Task<bool> SignOutWithoutSessionAsync(string refreshToken, AuthRefreshToken? token, CancellationToken cancellationToken)
+    {
+        var session = await sessions.FindByRefreshTokenAsync(refreshToken, cancellationToken);
+
+        if (session is null)
+            return false;
+
+        return await EndAsync(
+            session.AccountID,
+            () => sessions.SignOutAsync(refreshToken, cancellationToken),
+            cancellationToken);
+    }
 }

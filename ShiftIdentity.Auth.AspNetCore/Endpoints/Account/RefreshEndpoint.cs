@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
@@ -21,12 +22,13 @@ public class RefreshEndpoint<TAccount, TSession> : AuthEndpoint<RefreshRequest, 
     public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(RefreshRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var flow = context.Services.GetRequiredService<AuthRefreshFlow<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
         TAccount? account = null;
 
-        var result = await services.Sessions.RefreshAsync(
+        var result = await flow.RefreshAsync(
             request.RefreshToken,
             services.SessionHooks(services.ProviderOf(request.RefreshToken), found => account = found),
             context.CancellationToken);

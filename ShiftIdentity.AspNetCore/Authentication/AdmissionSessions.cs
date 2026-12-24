@@ -40,13 +40,15 @@ internal sealed class AdmissionSessions(IdentityAdmissionServices services, Iden
 
     /// <summary>
     /// Refreshes the session a signed refresh token names (<c>sid</c>), when its token ID (<c>jti</c>) still refreshes and the
-    /// admission checks hold. An older token ID of the session ends it.
+    /// admission checks hold. An older token ID of the session ends it. <paramref name="refresh"/> does it with the hooks it
+    /// gets.
     /// </summary>
-    internal async Task<AuthOutcome> RefreshAsync(long sessionID, string tokenID, CancellationToken ct)
+    internal async Task<(AuthOutcome Answer, AuthRefreshResult<UserSession> Result)> RefreshAsync(
+        Func<AuthSessionHooks<UserSession, User>, Task<AuthRefreshResult<UserSession>>> refresh)
     {
-        var result = await services.Sessions.RefreshAsync(unit.User.ID, sessionID, tokenID, Hooks(null), ct);
+        var result = await refresh(Hooks(null));
 
-        return Answer(result);
+        return (Answer(result), result);
     }
 
     /// <summary>
