@@ -1,0 +1,805 @@
+ROUTES
+
+POST api/identity/v2/admin-confirmation | policy:  | body: StartPasswordChangeRequest
+POST api/identity/v2/admin-confirmation/mfa | policy:  | body: AdministratorMfaProofRequest
+POST api/identity/v2/admin-confirmation/password | policy:  | body: AdministratorPasswordProofRequest
+POST api/identity/v2/admin-confirmation/provider/complete | policy:  | body: AdministratorProviderConfirmationRequest
+POST api/identity/v2/admin-confirmation/provider/start | policy:  | body: AdministratorProviderConfirmationRequest
+POST api/identity/v2/admin/email | policy:  | body: AdminEmailChangeRequest
+POST api/identity/v2/admin/mfa/turn-off | policy:  | body: AdminMfaTurnOffRequest
+POST api/identity/v2/admin/password | policy:  | body: AdminSetPasswordRequest
+POST api/identity/v2/admin/sessions/sign-out | policy:  | body: AdminSignOutDeviceRequest
+POST api/identity/v2/admin/sessions/sign-out-everywhere | policy:  | body: AdminSignOutEverywhereRequest
+POST api/identity/v2/admin/status | policy:  | body: AdminAccountStatusRequest
+POST api/identity/v2/admin/username | policy:  | body: AdminUsernameChangeRequest
+POST api/identity/v2/app-code | policy:  | body: CreateAppCodeRequest
+POST api/identity/v2/app-code/token | policy:  | body: ExchangeAppCodeRequest
+POST api/identity/v2/device/approve | policy:  | body: ApproveDeviceRequest
+POST api/identity/v2/device/authorize | policy:  | body: StartDeviceAuthorizationRequest
+POST api/identity/v2/device/deny | policy:  | body: DeviceUserCodeRequest
+POST api/identity/v2/device/token | policy:  | body: DeviceTokenRequest
+GET api/identity/v2/device/{userCode} | policy:  | body: 
+POST api/identity/v2/email-verification/admin | policy:  | body: AdminEmailVerificationRequest
+POST api/identity/v2/email-verification/complete | policy:  | body: CompleteEmailVerificationRequest
+POST api/identity/v2/email-verification/request | policy:  | body: RequestSecurityEmail
+POST api/identity/v2/email-verification/request-current | policy:  | body: RequestCurrentEmailVerification (optional)
+POST api/identity/v2/login | policy:  | body: PasswordLoginRequest
+POST api/identity/v2/login/mfa | policy: IdentityLoginContinuation | body: CompleteMfaRequest
+POST api/identity/v2/logout | policy:  | body: LogOutRequest
+GET api/identity/v2/mfa | policy:  | body: 
+POST api/identity/v2/mfa/confirm | policy: IdentityNewFactor | body: CompleteMfaRequest
+POST api/identity/v2/mfa/existing | policy: IdentityMfaReplacement | body: CompleteMfaRequest
+POST api/identity/v2/mfa/password | policy: IdentityMfaEnrollment | body: PasswordChangeProofRequest
+POST api/identity/v2/mfa/recover | policy:  | body: RecoverMfaRequest
+POST api/identity/v2/mfa/recovery-code | policy:  | body: IssueMfaRecoveryRequest
+POST api/identity/v2/mfa/start | policy:  | body: StartMfaRequest
+POST api/identity/v2/mfa/turn-off | policy:  | body: TurnOffMfaRequest
+POST api/identity/v2/operations/cancel | policy: IdentityOperation | body: CancelOperationRequest
+POST api/identity/v2/password-change | policy:  | body: StartPasswordChangeRequest
+POST api/identity/v2/password-change/complete | policy: IdentityPasswordChange | body: CompletePasswordChangeRequest
+POST api/identity/v2/password-change/mfa | policy: IdentityPasswordChange | body: CompleteMfaRequest
+POST api/identity/v2/password-change/password | policy: IdentityPasswordChange | body: PasswordChangeProofRequest
+POST api/identity/v2/password-reset/admin | policy:  | body: AdminPasswordResetRequest
+POST api/identity/v2/password-reset/complete | policy:  | body: CompletePasswordResetRequest
+POST api/identity/v2/password-reset/request | policy:  | body: RequestSecurityEmail
+GET api/identity/v2/providers | policy:  | body: 
+GET api/identity/v2/providers/links | policy:  | body: 
+GET api/identity/v2/providers/links/{userKey} | policy:  | body: 
+GET api/identity/v2/providers/{provider:regex(^microsoft$|^google$)}/callback | policy:  | body: 
+POST api/identity/v2/providers/{provider:regex(^microsoft$|^google$)}/complete | policy:  | body: CompleteProviderSignInRequest
+POST api/identity/v2/providers/{provider:regex(^microsoft$|^google$)}/start | policy:  | body: StartProviderSignInRequest
+POST api/identity/v2/refresh | policy:  | body: RenewSessionRequest
+POST api/identity/v2/security-link/open | policy:  | body: OpenSecurityLinkRequest
+GET api/identity/v2/sessions | policy:  | body: 
+POST api/identity/v2/sessions/sign-out | policy:  | body: SignOutDeviceRequest
+POST api/identity/v2/sessions/sign-out-others | policy:  | body: SignOutOtherDevicesRequest
+GET api/identity/v2/sessions/{userKey} | policy:  | body: 
+
+REFUSALS
+
+POST api/identity/v2/admin-confirmation
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/admin-confirmation/mfa
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/admin-confirmation/password
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/admin-confirmation/provider/complete
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/admin-confirmation/provider/start
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/admin/email
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/admin/mfa/turn-off
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/admin/password
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/admin/sessions/sign-out
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/admin/sessions/sign-out-everywhere
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/admin/status
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/admin/username
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/app-code
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/app-code/token
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/device/approve
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/device/authorize
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/device/deny
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/device/token
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null, Error: <text>}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null, Error: <text>}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null, Error: <text>}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null, Error: <text>}
+
+GET api/identity/v2/device/ABCD-EFGH
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 7, PasswordFailure: null}
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 7, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 7, PasswordFailure: null}
+
+POST api/identity/v2/email-verification/admin
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+
+POST api/identity/v2/email-verification/complete
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/email-verification/request
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/email-verification/request-current
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 202 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "deliveryRequested"}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+
+POST api/identity/v2/login
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/login/mfa
+  nothing -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  {} -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  null -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  no JSON -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong operation -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+
+POST api/identity/v2/logout
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+GET api/identity/v2/mfa
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "authenticatorStatus", Enrolled: false, RecoveryRequired: false, Mandatory: false, MicrosoftOnly: false}
+
+POST api/identity/v2/mfa/confirm
+  nothing -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  {} -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  null -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  no JSON -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong operation -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+
+POST api/identity/v2/mfa/existing
+  nothing -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  {} -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  null -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  no JSON -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong operation -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+
+POST api/identity/v2/mfa/password
+  nothing -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  {} -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  null -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  no JSON -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong operation -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+
+POST api/identity/v2/mfa/recover
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/mfa/recovery-code
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/mfa/start
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/mfa/turn-off
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/operations/cancel
+  nothing -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  {} -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  null -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  no JSON -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong operation -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+
+POST api/identity/v2/password-change
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/password-change/complete
+  nothing -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  {} -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  null -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  no JSON -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong operation -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+
+POST api/identity/v2/password-change/mfa
+  nothing -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  {} -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  null -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  no JSON -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong operation -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+
+POST api/identity/v2/password-change/password
+  nothing -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  {} -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  null -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  no JSON -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong operation -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+
+POST api/identity/v2/password-reset/admin
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+
+POST api/identity/v2/password-reset/complete
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/password-reset/request
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+GET api/identity/v2/providers
+  nothing -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {Microsoft: false, Google: false, MicrosoftDomains: null}
+  a wrong bearer -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {Microsoft: false, Google: false, MicrosoftDomains: null}
+  an administrator -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {Microsoft: false, Google: false, MicrosoftDomains: null}
+
+GET api/identity/v2/providers/links
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "providerLinks", Links: []}
+
+GET api/identity/v2/providers/links/someone
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+GET api/identity/v2/providers/microsoft/callback
+  nothing -> 404 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 404 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  an administrator -> 404 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+
+POST api/identity/v2/providers/microsoft/complete
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/providers/microsoft/start
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 7, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 7, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 7, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 7, PasswordFailure: null}
+
+POST api/identity/v2/refresh
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/security-link/open
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+
+GET api/identity/v2/sessions
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "signedInDevices", Devices: [{ID: <number>, App: <text>, Provider: null, Browser: null, OperatingSystem: null, SignedInAt: <text>, LastSeenAt: <text>, Current: true}]}
+
+POST api/identity/v2/sessions/sign-out
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+POST api/identity/v2/sessions/sign-out-others
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  {} -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  null -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] 
+  no JSON -> 400 [] 
+  a wrong operation -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+
+GET api/identity/v2/sessions/someone
+  nothing -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  a wrong bearer -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  an administrator -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  a form -> 415 [] 
+  the wrong method -> 405 [Allow: POST] 
+  no such route -> 404 [] 
+
+A SIGN-IN AND WHAT FOLLOWS
+
+  POST login: a wrong password -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 1, PasswordFailure: null}
+  POST login: nobody -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 1, PasswordFailure: null}
+  POST login: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: null, Phones: null, UserSignature: null, CompanyType: 0}}}
+  POST login: signed in again -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: null, Phones: null, UserSignature: null, CompanyType: 0}}}
+  GET mfa: off -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "authenticatorStatus", Enrolled: false, RecoveryRequired: false, Mandatory: false, MicrosoftOnly: false}
+  GET sessions: two -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "signedInDevices", Devices: [{ID: <number>, App: <text>, Provider: null, Browser: null, OperatingSystem: null, SignedInAt: <text>, LastSeenAt: <text>, Current: true}, {ID: <number>, App: <text>, Provider: null, Browser: null, OperatingSystem: null, SignedInAt: <text>, LastSeenAt: <text>, Current: false}]}
+  POST sessions/sign-out: no such device -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "devicesSignedOut", Count: 0}
+  POST sessions/sign-out-others: a wrong token -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  POST sessions/sign-out-others: the others -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: null, Phones: null, UserSignature: null, CompanyType: 0}}}
+  POST refresh: a signed-out device -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  GET sessions: a signed-out device -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "signedInDevices", Devices: [{ID: <number>, App: <text>, Provider: null, Browser: null, OperatingSystem: null, SignedInAt: <text>, LastSeenAt: <text>, Current: false}]}
+  POST refresh: renewed -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: null, Phones: null, UserSignature: null, CompanyType: 0}}}
+  POST mfa/start: start -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "challenge", Challenge: {Step: 5, Handle: <text>, ExpiresAt: <text>, Purpose: 3, NewAuthenticator: null, Provider: null}}
+  POST mfa/password: the password -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "challenge", Challenge: {Step: 3, Handle: <text>, ExpiresAt: <text>, Purpose: 3, NewAuthenticator: {Secret: <text>, Uri: <text>, Svg: <text>}, Provider: null}}
+  POST mfa/confirm: a wrong code -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  POST mfa/confirm: confirmed -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "mfaChanged", Continuation: {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: null, Phones: null, UserSignature: null, CompanyType: 0}}}, PasswordAlsoChanged: false}
+  POST login: needs the authenticator -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "challenge", Challenge: {Step: 0, Handle: <text>, ExpiresAt: <text>, Purpose: 1, NewAuthenticator: null, Provider: null}}
+  POST login/mfa: a wrong code -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  POST login/mfa: a wrong verifier -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  POST login/mfa: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: null, Phones: null, UserSignature: null, CompanyType: 0}}}
+  POST login/mfa: the handle once more -> 401 [Cache-Control: no-store] application/json; charset=utf-8
+    {kind: "refused", Code: 2, PasswordFailure: null}
+  GET mfa: on -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "authenticatorStatus", Enrolled: true, RecoveryRequired: false, Mandatory: false, MicrosoftOnly: false}
+  POST mfa/turn-off: a wrong code -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "refused", Code: 0, PasswordFailure: null}
+  POST mfa/turn-off: turned off -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "mfaChanged", Continuation: {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: null, Phones: null, UserSignature: null, CompanyType: 0}}}, PasswordAlsoChanged: false}
+  POST login: signed in without it -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: null, Phones: null, UserSignature: null, CompanyType: 0}}}
+  POST logout: signed out -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "devicesSignedOut", Count: 1}
+  POST logout: signed out once more -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "devicesSignedOut", Count: 0}
+  POST logout: a wrong token -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+    {kind: "devicesSignedOut", Count: 0}

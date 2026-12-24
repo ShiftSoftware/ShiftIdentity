@@ -307,10 +307,10 @@ public sealed class PasswordEndpointTests
 
         // The value set one password.
         Assert.Equal(
-            (400, "StepExpired"),
+            (401, "StepExpired"),
             (await host.PostAsync("login/password", new { step.Pending, NewPassword = "yet another long one" })).Refusal);
 
-        Assert.Equal((400, "StepExpired"), (await host.PostAsync("login/password", new { Pending = "AAAA", NewPassword })).Refusal);
+        Assert.Equal((401, "StepExpired"), (await host.PostAsync("login/password", new { Pending = "AAAA", NewPassword })).Refusal);
     }
 
     [Fact]
@@ -328,7 +328,7 @@ public sealed class PasswordEndpointTests
         Assert.Equal(2, code.Step);
 
         // The value that waits for the code does not set a password.
-        Assert.Equal((400, "StepExpired"), (await host.PostAsync("login/password", new { code.Pending, NewPassword })).Refusal);
+        Assert.Equal((401, "StepExpired"), (await host.PostAsync("login/password", new { code.Pending, NewPassword })).Refusal);
 
         // The code that turned it on was used: the one of the next period is accepted already.
         var next = new Totp(secret).ComputeTotp(DateTime.UtcNow.AddSeconds(30));

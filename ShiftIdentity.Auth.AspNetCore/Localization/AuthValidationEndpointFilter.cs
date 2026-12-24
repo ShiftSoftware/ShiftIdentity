@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftEntity.Model;
 using ShiftSoftware.ShiftEntity.Model.Validation;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 
@@ -19,7 +20,7 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Localization;
 /// say their texts from the package's resource with the field's name; a text the host wrote on an attribute, or one an
 /// attribute the package does not know gives, is looked up as it was written.
 /// </remarks>
-internal sealed class AuthValidationEndpointFilter : IEndpointFilter
+internal sealed class AuthValidationEndpointFilter(IAuthAnswerFormat format) : IEndpointFilter
 {
     public const string Title = "Model Validation Error";
 
@@ -30,7 +31,7 @@ internal sealed class AuthValidationEndpointFilter : IEndpointFilter
             if (argument is not IShiftEntityValidatable request)
                 continue;
 
-            var texts = context.HttpContext.RequestServices.GetRequiredService<ShiftAuthLocalizer>();
+            var texts = context.HttpContext.RequestServices.GetService<ShiftAuthLocalizer>() ?? new ShiftAuthLocalizer();
 
             var errors = Check(request, context.HttpContext.RequestServices, texts);
 
@@ -54,7 +55,7 @@ internal sealed class AuthValidationEndpointFilter : IEndpointFilter
                 },
             };
 
-            return Results.Json(response, statusCode: StatusCodes.Status400BadRequest);
+            return format.Write(new AuthEndpointResult<object> { StatusCode = StatusCodes.Status400BadRequest, Body = response });
         }
 
         return await next(context);

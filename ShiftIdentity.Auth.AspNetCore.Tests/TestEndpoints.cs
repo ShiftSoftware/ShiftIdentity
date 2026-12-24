@@ -1,7 +1,13 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using ShiftSoftware.ShiftEntity.Model.Validation;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Tests;
 
@@ -100,4 +106,41 @@ public sealed class StoreEndpoint(ShiftSoftware.ShiftIdentity.Auth.Accounts.IAut
 public sealed class MappingEndpoint : EchoEndpoint<EchoRequest>
 {
     internal override IEnumerable<(Type Source, Type Destination)> RequiredMaps => [(typeof(EchoRequest), typeof(Customer))];
+}
+
+/// <summary>A host's own signed-in endpoint.</summary>
+public sealed class WhoEndpoint : AuthEndpoint<AuthNoRequest, long>
+{
+    public override Task<AuthEndpointResult<long>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
+    {
+        return Task.FromResult(AuthEndpointResult<long>.Ok(context.User.AccountID() ?? 0));
+    }
+}
+
+/// <summary>A host's own body: the entity under <c>ok</c>, or the refusal's text under <c>no</c>.</summary>
+public sealed class PlainFormat : IAuthAnswerFormat
+{
+    public IResult Write<T>(AuthEndpointResult<T> result)
+    {
+        return result.Body.Message is { } message
+            ? Results.Json(new Dictionary<string, object?> { ["no"] = message.Title }, statusCode: result.StatusCode)
+            : Results.Json(new Dictionary<string, object?> { ["ok"] = result.Body.Entity }, statusCode: result.StatusCode);
+    }
+
+    public Type? BodyOf(Type response) => null;
+}
+
+/// <summary>The scheme of a host's staff: the bearer token "staff".</summary>
+public sealed class StaffHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        if (Request.Headers.Authorization != "Bearer staff")
+            return Task.FromResult(AuthenticateResult.NoResult());
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Name, "staff")], Scheme.Name));
+
+        return Task.FromResult(AuthenticateResult.Success(new(principal, Scheme.Name)));
+    }
 }

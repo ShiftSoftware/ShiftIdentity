@@ -15,7 +15,20 @@ public sealed class ShiftAuthEndpointOptions
     public AuthRoutes Routes { get; } = new();
 
     /// <summary>Which groups are mapped; every group is, unless turned off. A group that is off answers 404.</summary>
-    public AuthGroups Groups { get; } = new();
+    public AuthSwitches Groups { get; } = new();
+
+    /// <summary>
+    /// Which endpoints of those groups are mapped; every one is, unless turned off. One that is off answers 404:
+    /// <c>Endpoints[AuthEndpoints.Register] = false</c> closes registration, for a host that makes the accounts itself.
+    /// </summary>
+    /// <remarks>
+    /// A sign-in can answer a next step: keep <see cref="AuthEndpoints.SignInMfa"/> while accounts have an authenticator, and
+    /// <see cref="AuthEndpoints.SignInNewPassword"/> while a password can be set to be changed.
+    /// </remarks>
+    public AuthSwitches Endpoints { get; } = new();
+
+    /// <summary>How the answers are written; in ShiftEntity's response unless set.</summary>
+    public IAuthAnswerFormat AnswerFormat { get; set; } = new ShiftEntityAnswerFormat();
 
     internal Dictionary<string, List<Action<RouteHandlerBuilder>>> Conventions { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -64,21 +77,21 @@ public sealed class AuthRoutes
     }
 }
 
-/// <summary>Which groups of endpoints are mapped, by group name.</summary>
-public sealed class AuthGroups
+/// <summary>What is mapped, by name: the groups, or the endpoints.</summary>
+public sealed class AuthSwitches
 {
     internal Dictionary<string, bool> Values { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Whether <paramref name="group"/> is mapped; true unless the host turned it off.</summary>
-    public bool this[string group]
+    /// <summary>Whether <paramref name="name"/> is mapped; true unless the host turned it off.</summary>
+    public bool this[string name]
     {
-        get => Values.GetValueOrDefault(group, true);
+        get => Values.GetValueOrDefault(name, true);
 
         set
         {
-            ArgumentException.ThrowIfNullOrEmpty(group);
+            ArgumentException.ThrowIfNullOrEmpty(name);
 
-            Values[group] = value;
+            Values[name] = value;
         }
     }
 }

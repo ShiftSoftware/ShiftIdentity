@@ -23,6 +23,9 @@
     <ProjectReference Include="..\ShiftIdentity.Tests.PlainHost\ShiftIdentity.Tests.PlainHost.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="Sqlite\v2-wire.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The SQL-backed and real-clock tests build on the fixtures in this project. -->
     <InternalsVisibleTo Include="ShiftIdentity.Tests.LongRunning" />
   </ItemGroup>

@@ -1,5 +1,4 @@
 using ShiftSoftware.ShiftEntity.Model;
-using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -203,8 +202,7 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
     }
 
     // A call with the access token. The API can refuse one before its time, because the session has ended: a refresh then
-    // either gets a new one or finds out that there is no session any more. The ready-made endpoints say so with a code,
-    // and the sample's own endpoint with ASP.NET Core's 401.
+    // either gets a new one or finds out that there is no session any more.
     private async Task<Answer<T>> SignedInAsync<T>(HttpMethod method, string route, object? body = null)
     {
         var tokens = await TokensAsync();
@@ -214,7 +212,7 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
 
         var answer = await SendAsync<T>(method, route, body, current.AccessToken);
 
-        if (answer.Status != HttpStatusCode.Unauthorized && !SaysSignInAgain(answer))
+        if (!SaysSignInAgain(answer))
             return answer;
 
         tokens = await TokensAsync(refused: current.AccessToken);

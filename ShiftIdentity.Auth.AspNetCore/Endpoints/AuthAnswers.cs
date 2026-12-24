@@ -10,9 +10,10 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 /// </summary>
 /// <remarks>
 /// The status codes are the ones ShiftIdentity's own sign-in answers, so one client reads both: 400 for a refusal, a missing
-/// or ended access token included, 409 when the account changed meanwhile, and 503 when the same request may work later.
-/// Which refusal it is, a program reads in <c>Additional["Code"]</c>. A client may take 429 for a busy server and 404 for a
-/// server without the endpoint, so no refusal answers either.
+/// or ended access token included, 401 for the value that carries a sign-in to its next step, 409 when the account changed
+/// meanwhile, and 503 when the same request may work later. Which refusal it is, a program reads in
+/// <c>Additional["Code"]</c>. A client may take 429 for a busy server and 404 for a server without the endpoint, so no
+/// refusal answers either.
 /// </remarks>
 internal sealed class AuthAnswers(ShiftAuthLocalizer localizer)
 {
@@ -86,7 +87,7 @@ internal sealed class AuthAnswers(ShiftAuthLocalizer localizer)
             AuthResultCode.IdentifierInvalid => (400, localizer["The phone number or the email address is not valid."]),
             AuthResultCode.IdentifierInUse => (400, localizer["Another account has this phone number or email address."]),
             AuthResultCode.Unavailable => (503, localizer["The service is not available now. Try again later."]),
-            AuthResultCode.StepExpired => (400, localizer["This took too long, or the account changed meanwhile. Start again."]),
+            AuthResultCode.StepExpired => (401, localizer["This took too long, or the account changed meanwhile. Start again."]),
             AuthResultCode.PasswordWrong => (400, localizer["The password is wrong."]),
             AuthResultCode.NotFound => (400, localizer["It was not found."]),
             AuthResultCode.ProviderTokenRefused => (400, localizer["The sign-in was not accepted. Try again."]),

@@ -1,9 +1,12 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using ShiftMapper;
+using ShiftSoftware.ShiftEntity.Model;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using Xunit;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Tests;
@@ -61,6 +64,105 @@ public sealed class EndpointMappingTests
 
         Assert.Equal(404, (await host.Client.PostJsonAsync("api/auth/echo", new { Text = "hello" })).Status);
         Assert.Equal(200, (await host.Client.GetJsonAsync("api/auth/unrelated")).Status);
+    }
+
+    [Fact]
+    public async Task One_endpoint_that_is_off_is_not_mapped_and_the_rest_of_its_group_is()
+    {
+        await using var host = await TestHost.StartAsync(map: o => o.Endpoints[AuthEndpoints.Register] = false);
+
+        Assert.Equal(404, (await host.Client.PostJsonAsync("api/auth/register", new { })).Status);
+        Assert.Equal(400, (await host.Client.PostJsonAsync("api/auth/login", new { })).Status);
+    }
+
+    [Fact]
+    public async Task One_endpoint_can_be_for_some_callers_only()
+    {
+        // Registration for the host's staff, who sign in with a scheme of the host's own.
+        await using var host = await TestHost.StartAsync(
+            services: x =>
+            {
+                x.AddAuthentication().AddScheme<AuthenticationSchemeOptions, StaffHandler>("Staff", _ => { });
+                x.AddAuthorizationBuilder().AddPolicy("Staff", p => p.AddAuthenticationSchemes("Staff").RequireAuthenticatedUser());
+            },
+            map: o => o.Configure(AuthEndpoints.Register, x => x.RequireAuthorization("Staff")));
+
+        var account = new { Phone = "+9647501234567", Password = "a long walk by the river" };
+
+        Assert.Equal(401, (await host.Client.PostJsonAsync("api/auth/register", account)).Status);
+        Assert.Equal(200, (await host.Client.SendJsonAsync(HttpMethod.Post, "api/auth/register", account, "staff")).Status);
+        Assert.Equal(200, (await host.Client.PostJsonAsync("api/auth/login", new { Identifier = account.Phone, account.Password })).Status);
+    }
+
+    [Fact]
+    public async Task A_host_endpoint_added_beside_them_is_one_of_them()
+    {
+        await using var host = await TestHost.StartAsync(
+            auth => auth
+                .Add<UnrelatedEndpoint>("Unrelated", "Mine", "GET", "unrelated")
+                .Add<WhoEndpoint>("Who", "Mine", "GET", "who", signedIn: true),
+            map: o => o.Routes["Unrelated"] = "own");
+
+        Assert.Equal("unrelated", (await host.Client.GetJsonAsync("api/auth/own")).Body.Get("Entity").GetString());
+
+        var nobody = await host.Client.GetJsonAsync("api/auth/who");
+
+        Assert.Equal((400, "SessionUnknown"), (nobody.Status, nobody.Body.Code()));
+
+        var registered = await host.Client.PostJsonAsync("api/auth/register", new { Phone = "+9647501234567", Password = "a long walk by the river" });
+        var token = registered.Body.Get("Entity").Get("Session").Get("AccessToken").GetString();
+
+        Assert.Equal(1, (await host.Client.GetJsonAsync("api/auth/who", token)).Body.Get("Entity").GetInt64());
+    }
+
+    [Fact]
+    public async Task The_host_can_write_every_answer_its_own_way()
+    {
+        await using var host = await TestHost.StartAsync(Echo, map: o => o.AnswerFormat = new PlainFormat());
+
+        var success = await host.Client.PostJsonAsync("api/auth/echo", new { Text = "hello" });
+        var invalid = await host.Client.PostJsonAsync("api/auth/echo", new { Text = "" });
+        var refused = await host.Client.PostJsonAsync("api/auth/refresh", new { RefreshToken = "x" });
+        var nobody = await host.Client.GetJsonAsync("api/auth/me");
+
+        Assert.Equal((200, "hello"), (success.Status, success.Body.Get("ok").Get("Text").GetString()));
+        Assert.Equal((400, "Model Validation Error"), (invalid.Status, invalid.Body.Get("no").GetString()));
+        Assert.Equal((400, "Sign in again."), (refused.Status, refused.Body.Get("no").GetString()));
+        Assert.Equal((400, "Sign in again."), (nobody.Status, nobody.Body.Get("no").GetString()));
+    }
+
+    [Fact]
+    public async Task A_set_of_the_host_own_endpoints_needs_none_of_the_accounts()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+
+        builder.WebHost.UseTestServer();
+
+        await using var app = builder.Build();
+
+        var set = new AuthEndpointSet()
+            .Add<EchoEndpoint<EchoRequest>>("Echo", "Mine", "POST", "echo")
+            .Add<UnrelatedEndpoint>("Unrelated", "Mine", "GET", "unrelated")
+            .Add<RefusingEndpoint>("Refuse", "Mine", "GET", "refuse");
+
+        app.MapGroup("api/own").MapAuthEndpointSet(set, o =>
+        {
+            o.Prefix = "";
+            o.Endpoints["Unrelated"] = false;
+        });
+
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        using var client = app.GetTestClient();
+
+        Assert.Equal(200, (await client.PostJsonAsync("api/own/echo", new { Text = "hello" })).Status);
+        Assert.Equal(400, (await client.PostJsonAsync("api/own/echo", new { Text = "" })).Status);
+        Assert.Equal(404, (await client.GetJsonAsync("api/own/unrelated")).Status);
+
+        // The host's own to answer.
+        await Assert.ThrowsAsync<ShiftEntityException>(() => client.GetJsonAsync("api/own/refuse"));
+
+        Assert.Contains("'Nothing'", Assert.Throws<InvalidOperationException>(() => app.MapAuthEndpointSet(set, o => o.Endpoints["Nothing"] = false)).Message);
     }
 
     [Fact]

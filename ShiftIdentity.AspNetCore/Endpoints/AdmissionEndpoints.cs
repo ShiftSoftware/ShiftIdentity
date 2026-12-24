@@ -81,13 +81,8 @@ internal static class AdmissionEndpoints
             }
             return await next(context);
         });
-        group.MapPost(IdentityV2Routes.Login, async (PasswordLoginRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AuthService.BeginLoginAsync(services, request, ct)));
-        group.MapPost(IdentityV2Routes.LoginMfa, async (CompleteMfaRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AuthService.CompleteLoginMfaAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
-            .RequireAuthorization("IdentityLoginContinuation");
-        group.MapPost(IdentityV2Routes.Refresh, async (RenewSessionRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AuthService.RenewSignedSessionAsync(services, request, ct)));
+        // Sign-in, refresh, sign-out, the account's own devices and its MFA status, as the auth endpoints package maps them.
+        group.MapAuthoritySignInEndpoints(sessionRoutes);
         // The redirect sign-in. Identity's page creates a one-time code for an app with Identity's own access token,
         // and the app exchanges the code for a session of its own. v2/refresh renews that session.
         group.MapPost(IdentityV2Routes.AppCode, async (
@@ -130,8 +125,6 @@ internal static class AdmissionEndpoints
         group.MapPost(IdentityV2Routes.OperationsCancel, async (CancelOperationRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.CancelAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
             .RequireAuthorization("IdentityOperation");
-        group.MapGet(IdentityV2Routes.Mfa, async (HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.ReadAuthenticatorAsync(services, context.Request.Headers.Authorization.ToString(), ct)));
         group.MapPost(IdentityV2Routes.MfaStart, async (StartMfaRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.BeginMfaAsync(services, context.Request.Headers.Authorization.ToString(), request, ct)));
         group.MapPost(IdentityV2Routes.MfaPassword, async (PasswordChangeProofRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
@@ -143,8 +136,6 @@ internal static class AdmissionEndpoints
         group.MapPost(IdentityV2Routes.MfaConfirm, async (CompleteMfaRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.ConfirmNewFactorAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
             .RequireAuthorization("IdentityNewFactor");
-        group.MapPost(IdentityV2Routes.MfaTurnOff, async (TurnOffMfaRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.TurnOffOwnMfaAsync(services, context.Request.Headers.Authorization.ToString(), request, ct)));
         group.MapPost(IdentityV2Routes.MfaRecover, async (RecoverMfaRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.RecoverMfaAsync(services, request, ct)));
         group.MapPost(IdentityV2Routes.MfaRecoveryCode, async (IssueMfaRecoveryRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
@@ -215,23 +206,15 @@ internal static class AdmissionEndpoints
         if (!sessionRoutes)
             return;
 
-        // Signed-in devices: the account's own, an administrator's for a user, and logging out by refresh token.
-        group.MapGet(IdentityV2Routes.Sessions, async (HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.ReadDevicesAsync(services, context.Request.Headers.Authorization, null, ct)));
+        // The signed-in devices of a user, for an administrator.
         group.MapGet(IdentityV2Routes.SessionsByUserKey, async (string userKey, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.ReadDevicesAsync(services, context.Request.Headers.Authorization, userKey, ct)));
-        group.MapPost(IdentityV2Routes.SessionsSignOut, async (SignOutDeviceRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.SignOutDeviceAsync(services, context.Request.Headers.Authorization, request, ct)));
-        group.MapPost(IdentityV2Routes.SessionsSignOutOthers, async (SignOutOtherDevicesRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.SignOutOtherDevicesAsync(services, context.Request.Headers.Authorization, request, ct)));
         group.MapPost(IdentityV2Routes.AdminSessionsSignOut, async (AdminSignOutDeviceRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.AdminSignOutDeviceAsync(services, context.Request.Headers.Authorization,
                 request with { UserID = LinkTarget(services, request.UserID, request.UserKey), UserKey = null }, ct)));
         group.MapPost(IdentityV2Routes.AdminSessionsSignOutEverywhere, async (AdminSignOutEverywhereRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.AdminSignOutEverywhereAsync(services, context.Request.Headers.Authorization,
                 request with { UserID = LinkTarget(services, request.UserID, request.UserKey), UserKey = null }, ct)));
-        group.MapPost(IdentityV2Routes.Logout, async (LogOutRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.LogOutAsync(services, request, ct)));
     }
 
     private static long LinkTarget(IdentityAdmissionServices services, long id, string? key)
@@ -242,7 +225,9 @@ internal static class AdmissionEndpoints
         catch (Exception error) when (error is ArgumentException or FormatException or OverflowException) { return 0; }
     }
 
-    internal static IResult Result(AuthOutcome result) => Results.Json<AuthOutcome>(result, statusCode: result switch
+    internal static IResult Result(AuthOutcome result) => Results.Json<AuthOutcome>(result, statusCode: StatusOf(result));
+
+    internal static int StatusOf(AuthOutcome result) => result switch
     {
         AuthenticationRefused { Code: AuthenticationFailure.Unavailable } => 503,
         AuthenticationRefused { Code: AuthenticationFailure.StaleOperation } => 409,
@@ -250,5 +235,5 @@ internal static class AdmissionEndpoints
         AuthenticationRefused => 400,
         SecurityDeliveryRequested => 202,
         _ => 200
-    });
+    };
 }

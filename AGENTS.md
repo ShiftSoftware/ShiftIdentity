@@ -19,7 +19,7 @@ Login JS (`clients/login-js`) reads the server's wire types, routes and answers 
 time it is built. Never edit them by hand.
 
 When a change touches a type marked `[TypeScriptModel]` or a type it uses, a kind of `AuthOutcome`, a route in
-`ShiftIdentity.AspNetCore/Endpoints/IdentityRoutes.cs`, or the status codes in `AdmissionEndpoints.Result`:
+`ShiftIdentity.AspNetCore/Endpoints/IdentityRoutes.cs`, or the status codes in `AdmissionEndpoints.StatusOf`:
 
 1. Build `clients/LoginJsGenerator`. When the generated files change, the build runs `npm test` in `clients/login-js`
    and fails when Login JS no longer fits them.

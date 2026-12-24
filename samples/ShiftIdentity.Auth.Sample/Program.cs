@@ -57,7 +57,9 @@ builder.Services
     .Replace<CustomerRegister>()
     .Replace<CustomerSignIn>()
     .Replace<CustomerMe>()
-    .Replace<CustomerUpdateMe>();
+    .Replace<CustomerUpdateMe>()
+    // One of the sample's own, for a signed-in customer.
+    .Add<SignOutEverywhere>("SignOutEverywhere", AuthEndpointGroups.Sessions, "POST", "sessions/sign-out-all", signedIn: true);
 
 var app = builder.Build();
 
@@ -110,8 +112,6 @@ auth.WithTags("Account").AddEndpointFilter(async (context, next) =>
 
     return await next(context);
 });
-
-auth.MapSignOutEverywhere();
 
 // Every other address is a page of the UI, which finds it itself. One under api is not: it is an endpoint that is not there.
 app.Map("/api/{**path}", () => Results.NotFound()).ExcludeFromDescription();

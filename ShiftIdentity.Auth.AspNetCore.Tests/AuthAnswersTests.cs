@@ -7,17 +7,18 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Tests;
 
 /// <summary>
 /// The status code of every refusal. They are a contract with the clients, and the ones ShiftIdentity's own sign-in
-/// answers: 400 for a refusal, 409 for an account that changed meanwhile, 503 for a request that may work later.
+/// answers: 400 for a refusal, 401 for the value of a sign-in's next step, 409 for an account that changed meanwhile, 503 for a request that may work later.
 /// </summary>
 public sealed class AuthAnswersTests
 {
     private readonly AuthAnswers answers = new(new ShiftAuthLocalizer());
 
     [Fact]
-    public void Every_refusal_answers_400_but_a_conflict_and_what_may_work_later()
+    public void Every_refusal_answers_400_but_a_step_that_expired_a_conflict_and_what_may_work_later()
     {
         Dictionary<AuthResultCode, int> others = new()
         {
+            [AuthResultCode.StepExpired] = 401,
             [AuthResultCode.Conflict] = 409,
             [AuthResultCode.SendFailed] = 503,
             [AuthResultCode.SessionHeld] = 503,

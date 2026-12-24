@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using ShiftSoftware.ShiftEntity.Model;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
@@ -9,7 +8,7 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 /// Refuses a call to a signed-in endpoint whose access token is missing, wrong or expired: 400 with
 /// <see cref="AuthResultCode.SessionUnknown"/>, before the request is checked and before any step of the endpoint.
 /// </summary>
-internal sealed class SignedInEndpointFilter : IEndpointFilter
+internal sealed class SignedInEndpointFilter(IAuthAnswerFormat format) : IEndpointFilter
 {
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
@@ -22,13 +21,7 @@ internal sealed class SignedInEndpointFilter : IEndpointFilter
 
         var refusal = http.RequestServices.GetRequiredService<AuthAnswers>().Refuse(AuthResultCode.SessionUnknown);
 
-        var body = new ShiftEntityResponse<object>
-        {
-            Message = refusal.Message,
-            Additional = refusal.AdditionalData,
-        };
-
-        return Results.Json(body, statusCode: refusal.HttpStatusCode);
+        return format.Write(AuthEndpointResult<object>.Refused(refusal));
     }
 }
 

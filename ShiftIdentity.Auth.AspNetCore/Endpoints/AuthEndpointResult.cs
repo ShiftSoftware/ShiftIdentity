@@ -25,6 +25,20 @@ public sealed class AuthEndpointResult<T>
         };
     }
 
+    /// <summary>The refusal an exception carries.</summary>
+    internal static AuthEndpointResult<T> Refused(ShiftEntityException exception)
+    {
+        return new()
+        {
+            StatusCode = exception.HttpStatusCode,
+            Body = new()
+            {
+                Message = exception.Message,
+                Additional = exception.AdditionalData,
+            },
+        };
+    }
+
     /// <summary>
     /// A refusal: <paramref name="title"/> for a person in <c>Message.Title</c>, and <paramref name="code"/> for a program in
     /// <c>Additional["Code"]</c>.

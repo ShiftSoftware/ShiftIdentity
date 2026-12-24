@@ -306,7 +306,7 @@ public sealed class SampleHostTests : IAsyncLifetime
         var first = Member((await RegisterAsync()).Entity, "Session");
         var second = Member((await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Entity, "Session");
 
-        Assert.Equal(401, (await SendAsync(HttpMethod.Post, "sessions/sign-out-all", null)).Status);
+        Assert.Equal((400, "SessionUnknown"), (await SendAsync(HttpMethod.Post, "sessions/sign-out-all", null)).Refusal);
         Assert.Equal(200, (await SendAsync(HttpMethod.Post, "sessions/sign-out-all", null, Text(first, "AccessToken"))).Status);
 
         Assert.Equal(400, (await SendAsync(HttpMethod.Get, "me", null, Text(first, "AccessToken"))).Status);
@@ -315,7 +315,7 @@ public sealed class SampleHostTests : IAsyncLifetime
         // A device that was signed out does not act on the others with the access token it still has.
         var third = Member((await SendAsync(HttpMethod.Post, "login", new { Identifier = Phone, Password })).Entity, "Session");
 
-        Assert.Equal(401, (await SendAsync(HttpMethod.Post, "sessions/sign-out-all", null, Text(first, "AccessToken"))).Status);
+        Assert.Equal((400, "SessionEnded"), (await SendAsync(HttpMethod.Post, "sessions/sign-out-all", null, Text(first, "AccessToken"))).Refusal);
         Assert.Equal(200, (await SendAsync(HttpMethod.Get, "me", null, Text(third, "AccessToken"))).Status);
     }
 

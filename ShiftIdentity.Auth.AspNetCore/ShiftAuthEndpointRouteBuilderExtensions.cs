@@ -60,7 +60,7 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
 
         configure?.Invoke(options);
 
-        RequireKnownNames(registration, options);
+        RequireKnownNames(registration.Endpoints, options);
 
         // Chosen now, so an ambiguous or wrong registration stops the host at startup, not at the first sign-in.
         _ = registration.AccountStore.Kind;
@@ -68,23 +68,62 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
         using (var scope = app.ServiceProvider.CreateScope())
             registration.RequireReady(scope.ServiceProvider);
 
-        var endpoints = registration.Endpoints.Endpoints
-            .Where(x => options.Groups[x.Group])
-            .Where(x => x.Replaced || !x.OnlyWhenReplaced)
-            .ToList();
+        var endpoints = MappedOf(registration.Endpoints, options);
 
         RequireMaps(app.ServiceProvider, registration, endpoints);
 
-        // Reads the caller from the package's scheme and refuses nobody: the filter below does, in the endpoints' own answer.
-        // A policy the host adds to an endpoint is checked with the same caller.
+        // Reads the caller from the package's scheme and refuses nobody: the filter does, in the endpoints' own answer. A
+        // policy the host adds to an endpoint is checked with the same caller.
         var readCaller = new AuthorizationPolicyBuilder(registration.Scheme)
             .RequireAssertion(_ => true)
             .Build();
 
+        return MapAll(app, endpoints, options, readCaller);
+    }
+
+    /// <summary>
+    /// Maps the endpoints of a host's own <see cref="AuthEndpointSet"/> and returns their group. The options are those of
+    /// <see cref="MapShiftAuthEndpoints"/>; who may call each endpoint is the host's to say, with
+    /// <see cref="ShiftAuthEndpointOptions.Configure"/>.
+    /// </summary>
+    public static RouteGroupBuilder MapAuthEndpointSet(
+        this IEndpointRouteBuilder app,
+        AuthEndpointSet set,
+        Action<ShiftAuthEndpointOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(set);
+
+        var options = new ShiftAuthEndpointOptions();
+
+        configure?.Invoke(options);
+
+        RequireKnownNames(set.Registry, options);
+
+        return MapAll(app, MappedOf(set.Registry, options), options, readCaller: null);
+    }
+
+    private static List<AuthEndpointDescriptor> MappedOf(AuthEndpointRegistry registry, ShiftAuthEndpointOptions options)
+    {
+        return registry.Endpoints
+            .Where(x => options.Groups[x.Group] && options.Endpoints[x.Name])
+            .Where(x => x.Replaced || !x.OnlyWhenReplaced)
+            .ToList();
+    }
+
+    // Without readCaller the endpoints are a host's own set, whose exceptions are the host's.
+    private static RouteGroupBuilder MapAll(
+        IEndpointRouteBuilder app,
+        IReadOnlyList<AuthEndpointDescriptor> endpoints,
+        ShiftAuthEndpointOptions options,
+        AuthorizationPolicy? readCaller)
+    {
         var group = app.MapGroup(options.Prefix);
 
-        group.AddEndpointFilter<RouteGroupBuilder, SignedInEndpointFilter>();
-        group.AddEndpointFilter<RouteGroupBuilder, AuthValidationEndpointFilter>();
+        if (readCaller is not null)
+            group.AddEndpointFilter(new SignedInEndpointFilter(options.AnswerFormat));
+
+        group.AddEndpointFilter(new AuthValidationEndpointFilter(options.AnswerFormat));
 
         foreach (var endpoint in endpoints)
         {
@@ -93,9 +132,9 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
 
             var builder = (RouteHandlerBuilder)MapOneMethod
                 .MakeGenericMethod(request, response)
-                .Invoke(null, [group, endpoint, route])!;
+                .Invoke(null, [group, endpoint, route, options.AnswerFormat, readCaller is not null])!;
 
-            if (endpoint.SignedIn)
+            if (endpoint.SignedIn && readCaller is not null)
                 builder.RequireAuthorization(readCaller).WithMetadata(new SignedInEndpointMetadata());
 
             if (options.Conventions.TryGetValue(endpoint.Name, out var conventions))
@@ -108,10 +147,22 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
         return group;
     }
 
-    private static RouteHandlerBuilder MapOne<TRequest, TResponse>(RouteGroupBuilder group, AuthEndpointDescriptor endpoint, string route)
+    private static RouteHandlerBuilder MapOne<TRequest, TResponse>(
+        RouteGroupBuilder group,
+        AuthEndpointDescriptor endpoint,
+        string route,
+        IAuthAnswerFormat format,
+        bool answersExceptions)
         where TRequest : class
     {
         var endpointType = endpoint.EndpointType;
+
+        Task<IResult> Run(TRequest request, HttpContext http)
+        {
+            return answersExceptions
+                ? RunAnsweringExceptionsAsync<TRequest, TResponse>(endpointType, request, http, format)
+                : RunAsync<TRequest, TResponse>(endpointType, request, http, format);
+        }
 
         RouteHandlerBuilder builder;
 
@@ -119,35 +170,48 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
         {
             // Cast to Delegate: a lambda over HttpContext alone would otherwise bind as a RequestDelegate and drop the result.
             builder = group.MapMethods(route, [endpoint.Method],
-                (Delegate)((HttpContext http) => RunAsync<TRequest, TResponse>(endpointType, (TRequest)(object)AuthNoRequest.Instance, http)));
+                (Delegate)((HttpContext http) => Run((TRequest)(object)AuthNoRequest.Instance, http)));
         }
         else
         {
             builder = group.MapMethods(route, [endpoint.Method],
-                ([FromBody] TRequest request, HttpContext http) => RunAsync<TRequest, TResponse>(endpointType, request, http));
+                ([FromBody] TRequest request, HttpContext http) => Run(request, http));
         }
 
         builder.WithMetadata(new ShiftAuthEndpointMetadata(endpoint.Name, endpoint.Group));
 
-        builder.Produces<ShiftEntityResponse<TResponse>>(endpoint.SuccessStatus);
+        if (format.BodyOf(typeof(TResponse)) is { } body)
+            builder.Produces(endpoint.SuccessStatus, body);
 
         return builder;
     }
 
-    private static async Task<IResult> RunAsync<TRequest, TResponse>(Type endpointType, TRequest request, HttpContext http)
+    private static async Task<IResult> RunAsync<TRequest, TResponse>(
+        Type endpointType,
+        TRequest request,
+        HttpContext http,
+        IAuthAnswerFormat format)
         where TRequest : class
     {
         var endpoint = (AuthEndpoint<TRequest, TResponse>)ActivatorUtilities.GetServiceOrCreateInstance(http.RequestServices, endpointType);
 
+        return format.Write(await endpoint.HandleAsync(request, new AuthEndpointContext(http)));
+    }
+
+    private static async Task<IResult> RunAnsweringExceptionsAsync<TRequest, TResponse>(
+        Type endpointType,
+        TRequest request,
+        HttpContext http,
+        IAuthAnswerFormat format)
+        where TRequest : class
+    {
         try
         {
-            var result = await endpoint.HandleAsync(request, new AuthEndpointContext(http));
-
-            return Results.Json(result.Body, statusCode: result.StatusCode);
+            return await RunAsync<TRequest, TResponse>(endpointType, request, http, format);
         }
         catch (ShiftEntityException exception)
         {
-            return Refused<TResponse>(exception);
+            return format.Write(AuthEndpointResult<TResponse>.Refused(exception));
         }
         catch (Exception exception) when (exception
             is AuthThrottleUnavailableException
@@ -155,29 +219,21 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
             or PhoneCodeUnavailableException
             or EmailCodeUnavailableException)
         {
-            return Refused<TResponse>(http.RequestServices.GetRequiredService<AuthAnswers>().Refuse(AuthResultCode.Unavailable));
+            var refusal = http.RequestServices.GetRequiredService<AuthAnswers>().Refuse(AuthResultCode.Unavailable);
+
+            return format.Write(AuthEndpointResult<TResponse>.Refused(refusal));
         }
     }
 
-    private static IResult Refused<TResponse>(ShiftEntityException exception)
-    {
-        var body = new ShiftEntityResponse<TResponse>
-        {
-            Message = exception.Message,
-            Additional = exception.AdditionalData,
-        };
-
-        return Results.Json(body, statusCode: exception.HttpStatusCode);
-    }
-
-    private static void RequireKnownNames(ShiftAuthRegistration registration, ShiftAuthEndpointOptions options)
+    private static void RequireKnownNames(AuthEndpointRegistry registry, ShiftAuthEndpointOptions options)
     {
         var unknown = options.Routes.Values.Keys
             .Concat(options.Conventions.Keys)
-            .Where(x => !registration.Endpoints.HasName(x))
+            .Concat(options.Endpoints.Values.Keys)
+            .Where(x => !registry.HasName(x))
             .Select(x => $"endpoint '{x}'")
             .Concat(options.Groups.Values.Keys
-                .Where(x => !registration.Endpoints.HasGroup(x))
+                .Where(x => !registry.HasGroup(x))
                 .Select(x => $"group '{x}'"))
             .Distinct()
             .ToList();

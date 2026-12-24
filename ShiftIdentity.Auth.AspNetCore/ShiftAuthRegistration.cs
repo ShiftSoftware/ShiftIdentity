@@ -48,6 +48,26 @@ public sealed class ShiftAuthEndpointsBuilder
         return this;
     }
 
+    /// <summary>
+    /// Adds an endpoint of the host's own beside the ready-made ones: it answers and refuses as they do, and its route, its
+    /// group and its configuration are set the same way.
+    /// </summary>
+    /// <typeparam name="TEndpoint">The class that handles it, on <see cref="AuthEndpoint{TRequest, TResponse}"/>.</typeparam>
+    /// <param name="name">Its name, for the options.</param>
+    /// <param name="group">Its group: one of <see cref="AuthEndpointGroups"/>, or a new one.</param>
+    /// <param name="method">The HTTP method.</param>
+    /// <param name="route">Its default route under the prefix.</param>
+    /// <param name="signedIn">Whether it takes a signed-in account: a call without one is refused before the endpoint runs.</param>
+    public ShiftAuthEndpointsBuilder Add<TEndpoint>(string name, string group, string method, string route, bool signedIn = false)
+        where TEndpoint : class
+    {
+        Registration.Endpoints.Add(new(name, group, method, route, typeof(TEndpoint)) { SignedIn = signedIn });
+
+        AddMapsOf(typeof(TEndpoint));
+
+        return this;
+    }
+
     // The maps of an endpoint over the host's own types are generated into the project that declares the class. Registered
     // here, so a host writes no mapping line; a project without any has nothing to register, and a repeat changes nothing.
     private void AddMapsOf(Type endpoint)
@@ -55,7 +75,7 @@ public sealed class ShiftAuthEndpointsBuilder
         Services.AddShiftMapper(endpoint.Assembly);
     }
 
-    // For the package's own groups as each stage adds them, and for the tests.
+    // For the tests.
     internal ShiftAuthEndpointsBuilder Add(string name, string group, string method, string route, Type endpointType)
     {
         Registration.Endpoints.Add(new(name, group, method, route, endpointType));

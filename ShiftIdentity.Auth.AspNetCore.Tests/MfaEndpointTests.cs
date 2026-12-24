@@ -221,20 +221,20 @@ public sealed class MfaEndpointTests
 
         clock.Advance(600);
 
-        Assert.Equal((400, "StepExpired"), (await TrySignInAsync(host, expired, secret)).Refusal);
+        Assert.Equal((401, "StepExpired"), (await TrySignInAsync(host, expired, secret)).Refusal);
 
         var pending = PendingOf(await SignInAsync(host));
 
-        Assert.Equal((400, "StepExpired"), (await TrySignInAsync(host, pending[..^2] + (pending[^2] == 'A' ? "BA" : "AA"), secret)).Refusal);
-        Assert.Equal((400, "StepExpired"), (await TrySignInAsync(host, "not one of ours", secret)).Refusal);
+        Assert.Equal((401, "StepExpired"), (await TrySignInAsync(host, pending[..^2] + (pending[^2] == 'A' ? "BA" : "AA"), secret)).Refusal);
+        Assert.Equal((401, "StepExpired"), (await TrySignInAsync(host, "not one of ours", secret)).Refusal);
 
         // The other kind of pending value.
-        Assert.Equal((400, "StepExpired"), (await TrySignInAsync(host, PendingOf(setup), secret)).Refusal);
+        Assert.Equal((401, "StepExpired"), (await TrySignInAsync(host, PendingOf(setup), secret)).Refusal);
 
         // As a new password does.
         await host.WithAsync((TestDb db) => db.Set<AuthSecurityState>().ExecuteUpdateAsync(x => x.SetProperty(s => s.SecurityVersion, s => s.SecurityVersion + 1), Ct));
 
-        Assert.Equal((400, "StepExpired"), (await TrySignInAsync(host, pending, secret)).Refusal);
+        Assert.Equal((401, "StepExpired"), (await TrySignInAsync(host, pending, secret)).Refusal);
         Assert.Equal(0, (await StateAsync(host)).FailedProofs);
     }
 
@@ -252,8 +252,8 @@ public sealed class MfaEndpointTests
 
         object Activation() => new { Pending = PendingOf(setup), Code = Code(secret) };
 
-        Assert.Equal((400, "StepExpired"), (await PostAsync(host, "mfa/activate", Activation(), other)).Refusal);
-        Assert.Equal((400, "StepExpired"), (await PostAsync(host, "mfa/activate", Activation(), stranger)).Refusal);
+        Assert.Equal((401, "StepExpired"), (await PostAsync(host, "mfa/activate", Activation(), other)).Refusal);
+        Assert.Equal((401, "StepExpired"), (await PostAsync(host, "mfa/activate", Activation(), stranger)).Refusal);
         Assert.Equal((400, "CodeWrong"), (await PostAsync(host, "mfa/activate", new { Pending = PendingOf(setup), Code = WrongCode(secret) }, token)).Refusal);
 
         // A wrong code costs an attempt, not the setup.
@@ -261,13 +261,13 @@ public sealed class MfaEndpointTests
 
         clock.Advance(30);
 
-        Assert.Equal((400, "StepExpired"), (await PostAsync(host, "mfa/activate", Activation(), token)).Refusal);
+        Assert.Equal((401, "StepExpired"), (await PostAsync(host, "mfa/activate", Activation(), token)).Refusal);
 
         var late = await PostAsync(host, "mfa/setup", new { Code = Code(secret) }, token);
 
         clock.Advance(600);
 
-        Assert.Equal((400, "StepExpired"), (await PostAsync(host, "mfa/activate", new { Pending = PendingOf(late), Code = Code(SecretOf(late)) }, token)).Refusal);
+        Assert.Equal((401, "StepExpired"), (await PostAsync(host, "mfa/activate", new { Pending = PendingOf(late), Code = Code(SecretOf(late)) }, token)).Refusal);
     }
 
     [Fact]
@@ -393,7 +393,7 @@ public sealed class MfaEndpointTests
 
         Assert.Equal(404, (await host.Client.GetJsonAsync("api/auth/mfa", token)).Status);
         Assert.Equal(404, (await host.Client.PostJsonAsync("api/auth/mfa/setup", new { Password })).Status);
-        Assert.Equal((400, "StepExpired"), (await PostAsync(host, "login/mfa", new { Pending = "x", Code = "1" })).Refusal);
+        Assert.Equal((401, "StepExpired"), (await PostAsync(host, "login/mfa", new { Pending = "x", Code = "1" })).Refusal);
     }
 
     [Fact]
