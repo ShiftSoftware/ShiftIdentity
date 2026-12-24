@@ -189,25 +189,15 @@ public sealed class AuthPasswordSignIn
 
     /// <summary>
     /// Checks the password against the account as the host read it, outside its lock, and prepares a new hash when the
-    /// stored one is of an older form. An account without a password (an empty hash) is a wrong password. Both, and a wrong
-    /// password on an older hash, take the same hashing work.
+    /// stored one is of an older form. An account without a password (an empty hash) is a wrong password. A refusal takes the
+    /// same hashing work for every account (<see cref="CheckPassword"/>).
     /// </summary>
     public AuthPasswordCheck Check(IPasswordAuthAccount account, string? password)
     {
         ArgumentNullException.ThrowIfNull(account);
 
-        if (account.PasswordHash.Length == 0)
-            AuthPasswordHash.Spend(password);
-
-        var valid = AuthPasswordHash.Verify(password, account.Salt, account.PasswordHash);
-
-        var old = AuthPasswordHash.NeedsUpgrade(account.PasswordHash);
-        var upgrade = valid && old ? AuthPasswordHash.Create(password!) : null;
-
-        // An old hash is fast to check. Without this work a wrong password would be answered sooner than for an account that
-        // does not exist.
-        if (old && !valid)
-            AuthPasswordHash.Spend(password);
+        var valid = CheckPassword(account, password);
+        var upgrade = valid && AuthPasswordHash.NeedsUpgrade(account.PasswordHash) ? AuthPasswordHash.Create(password!) : null;
 
         return new(
             account.ID,
@@ -215,6 +205,23 @@ public sealed class AuthPasswordSignIn
             [.. account.Salt],
             valid,
             upgrade);
+    }
+
+    /// <summary>
+    /// Whether the password is the account's, for a host that needs no more than that. A refusal takes the hashing work of
+    /// today's hash, also for an account without a password and for a hash of an older form, which is fast to check. Without
+    /// it, those would be answered sooner than an account that does not exist (<see cref="CheckNoAccount"/>).
+    /// </summary>
+    public static bool CheckPassword(IPasswordAuthAccount account, string? password)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+
+        var valid = AuthPasswordHash.Verify(password, account.Salt, account.PasswordHash);
+
+        if (!valid && (account.PasswordHash.Length == 0 || AuthPasswordHash.NeedsUpgrade(account.PasswordHash)))
+            AuthPasswordHash.Spend(password);
+
+        return valid;
     }
 
     /// <summary>

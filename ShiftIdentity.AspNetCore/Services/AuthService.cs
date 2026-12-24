@@ -70,10 +70,15 @@ public partial class AuthService
         var user = await userRepo.GetUserByUsernameAsync(username);
 
         if (user is null)
+        {
+            // As long as a wrong password takes, so the time does not say that the username is unknown.
+            AuthPasswordSignIn.CheckNoAccount(loginDto.Password);
+
             return new LoginResultModel(LoginResultEnum.UsernameIncorrect, Loc["Username or password is incorrect"]);
+        }
 
         // Both credential formats verify: the legacy HMAC and the versioned adaptive hash the staged writers store.
-        if (!AuthPasswordHash.Verify(loginDto.Password, user.Salt, user.PasswordHash))
+        if (!AuthPasswordSignIn.CheckPassword(user, loginDto.Password))
         {
             //If password is incorrect update logigattempts
             user.LoginAttempts++;

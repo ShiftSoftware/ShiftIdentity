@@ -101,9 +101,14 @@ internal static partial class AccountSecurityService
             : null;
 
         if (snapshot?.Security.MfaRecoveryOperationID is not { } rootID)
-            return Refuse(AuthenticationFailure.InvalidProof);
+        {
+            // As long as a wrong password takes, so the time does not say whether the username exists or has a recovery.
+            AuthPasswordSignIn.CheckNoAccount(request.CurrentPassword);
 
-        var passwordValid = AuthPasswordHash.Verify(request.CurrentPassword, snapshot.User.Salt, snapshot.User.PasswordHash);
+            return Refuse(AuthenticationFailure.InvalidProof);
+        }
+
+        var passwordValid = services.PasswordSignIn.Check(snapshot.User, request.CurrentPassword).Valid;
         var provenAt = services.Clock.GetUtcNow();
 
         services.Observe?.Invoke("RecoveryProof");
