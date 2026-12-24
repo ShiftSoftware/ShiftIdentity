@@ -21,6 +21,7 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Model;
 using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.Challenges;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
@@ -124,6 +125,7 @@ public static class ShiftAuthServiceCollectionExtensions
 
         services.AddScoped(x => (IAuthAccountStore<TAccount>)x.GetRequiredService<ShiftAuthRegistration>().AccountStore.Create(x));
         services.AddScoped(x => new AuthSessions<TSession, TAccount>(x.GetRequiredService<TDbContext>(), x.GetRequiredService<SigningKeyRing>(), options.Sessions));
+        services.TryAddScoped<AuthSignOutFlow<TAccount, TSession>>();
         services.AddScoped(x => new AuthIdentifiers(x.GetRequiredService<TDbContext>(), x.GetRequiredService<AuthIdentifierKeys>()));
         services.AddScoped(x => new AuthAccountSecurity(x.GetRequiredService<TDbContext>()));
         services.AddScoped(x => new AuthThrottle(x.GetRequiredService<TDbContext>()));

@@ -215,67 +215,10 @@ internal static partial class AccountSecurityService
         if (!Valid(request))
             return Refuse(AuthenticationFailure.InvalidRequest);
 
-        if (!services.Options.RotateRefreshTokens || services.Tokens.ReadRefresh(request.RefreshToken) is not { } credential)
-            return new DevicesSignedOut(0);
+        var ended = await new IdentitySignOutFlow(services).SignOutAsync(request.RefreshToken, ct);
 
-        if (credential.SessionID is not null)
-            return await LogOutSessionAsync(services, credential, ct);
-
-        return await services.Store.AdmitAsync<AuthOutcome>(credential.Proof.UserID, null, services.Client, async unit =>
-        {
-            var now = services.Clock.GetUtcNow();
-            var digest = AuthService.UsedTokenDigest(services, request.RefreshToken);
-            var used = await services.Store.FindUsedRefreshTokenAsync(digest, ct);
-
-            if (used is null)
-            {
-                // An expired token can no longer start a session: nothing to record.
-                if (credential.ExpiresAt > now)
-                {
-                    services.Store.AddUsedRefreshToken(new UsedRefreshToken
-                    {
-                        UserID = unit.User.ID,
-                        TokenDigest = digest,
-                        UsedAt = now,
-                        ExpiresAt = credential.ExpiresAt,
-                    });
-                }
-
-                return new DevicesSignedOut(0);
-            }
-
-            if (used.UserID != unit.User.ID || used.SessionID is not { } sessionID)
-                return new DevicesSignedOut(0);
-
-            var ended = await services.Sessions.RevokeAsync(unit.User.ID, sessionID, SessionRevokeReason.SignedOut, ct);
-
-            if (ended)
-                unit.Audit("SignedOut", now);
-
-            return new DevicesSignedOut(ended ? 1 : 0);
-        }, ct);
+        return new DevicesSignedOut(ended ? 1 : 0);
     });
-
-    // Logging out with a refresh token that names its session: the session ends when the token is its current one or
-    // the one it replaced.
-    private static async Task<AuthOutcome> LogOutSessionAsync(IdentityAdmissionServices services, SignedInContext credential,
-        CancellationToken ct)
-    {
-        var session = await services.Sessions.FindAsync(credential.Proof.UserID, credential.SessionID!.Value, ct);
-
-        if (session is null)
-            return new DevicesSignedOut(0);
-
-        return await services.Store.AdmitAsync<AuthOutcome>(session.AccountID, null, services.Client, async unit =>
-        {
-            var ended = await services.Sessions.SignOutAsync(session.AccountID, session.ID, credential.TokenID!, ct);
-
-            if (ended)
-                unit.Audit("SignedOut", services.Clock.GetUtcNow());
-
-            return new DevicesSignedOut(ended ? 1 : 0);
-        }, ct);
-    }
 
     private static bool CanEditUsers(ShiftSoftware.TypeAuth.Core.TypeAuthContext permissions) =>
         permissions.CanWrite(ShiftIdentityActions.Users);
