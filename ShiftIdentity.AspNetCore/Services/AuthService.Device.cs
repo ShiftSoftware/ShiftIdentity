@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
-using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.DTOs.User;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;

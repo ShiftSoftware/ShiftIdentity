@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using OtpNet;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using static ShiftSoftware.ShiftIdentity.AspNetCore.Authentication.AdmissionRules;
@@ -196,15 +195,13 @@ internal static class AdmissionOperations
         return Challenge(op, credential.Handle, setup);
     }
 
-    // The operation defaults to the admitted one; a bridge that adds its row in the same transaction passes that row.
     internal static AuthenticationRefused? VerifyMfa(
         IdentityAdmissionServices services,
         IdentitySecurityTransaction unit,
         string code,
-        bool requireEnabled = true,
-        AuthenticationOperation? operation = null)
+        bool requireEnabled = true)
     {
-        var op = operation ?? unit.Operation!;
+        var op = unit.Operation!;
 
         if (unit.Security.ProtectedTotpSecret is null ||
             (requireEnabled && !unit.Policy.MfaEnabled) ||

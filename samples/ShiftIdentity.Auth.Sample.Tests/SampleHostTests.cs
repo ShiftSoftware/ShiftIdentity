@@ -158,7 +158,17 @@ public sealed class SampleHostTests : IAsyncLifetime
         // Turn it off. The test does not wait for a code of a later period: it forgets that the last one was used.
         await host.ForgetLastMfaCodeAsync();
 
+        var wrong = app.ComputeTotp(DateTime.UtcNow.AddMinutes(10));
+
+        Assert.Equal((400, "CodeWrong"), (await SendAsync(HttpMethod.Post, "mfa/turn-off", new { Code = wrong }, accessToken)).Refusal);
         Assert.Equal((200, "mfaChanged"), (await SendAsync(HttpMethod.Post, "mfa/turn-off", new { Code = app.ComputeTotp() }, accessToken)).Outcome);
+
+        // The sample's own step of the flow ran on both endpoints.
+        var id = (await host.CustomerAsync()).ID;
+
+        Assert.Equal(
+            Enumerable.Repeat($"Customer {id} gave a wrong authenticator code.", 2),
+            host.Codes.Lines.Where(x => x.Contains("wrong authenticator code")));
         Assert.Equal((200, "session"), (await SignInAsync()).Outcome);
     }
 

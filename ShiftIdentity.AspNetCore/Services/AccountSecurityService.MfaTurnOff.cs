@@ -3,7 +3,6 @@ using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
-using ShiftSoftware.TypeAuth.Core;
 using static ShiftSoftware.ShiftIdentity.AspNetCore.Authentication.AdmissionRules;
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Services;

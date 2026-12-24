@@ -4,8 +4,10 @@ using Scalar.AspNetCore;
 using ShiftIdentity.Auth.Sample.Codes;
 using ShiftIdentity.Auth.Sample.Data;
 using ShiftIdentity.Auth.Sample.Endpoints;
+using ShiftIdentity.Auth.Sample.Flows;
 using ShiftIdentity.Auth.Sample.Localization;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.TypeAuth.AspNetCore.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -60,6 +62,9 @@ builder.Services
     .Replace<CustomerUpdateMe>()
     // One of the sample's own, for a signed-in customer.
     .Add<SignOutEverywhere>("SignOutEverywhere", AuthEndpointGroups.Sessions, "POST", "sessions/sign-out-all", signedIn: true);
+
+// One step of the sign-in logic itself, for every endpoint that runs it.
+builder.Services.AddScoped<AuthAuthenticatorFlow, CustomerAuthenticatorFlow>();
 
 var app = builder.Build();
 
