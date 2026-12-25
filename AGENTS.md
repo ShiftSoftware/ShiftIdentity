@@ -43,8 +43,8 @@ encrypted handle (`AuthOperation`). ShiftIdentity derives from each flow (`Ident
 that holds for both goes in the shared flow, and one that is only ShiftIdentity's in its derived class. Never write a second
 copy of a step.
 
-The endpoint classes are the package's too, one group after another. `logout` and the routes under `sessions` run
-`SignOutEndpoint<User, UserSession>` and its neighbours. An endpoint asks its host through `AuthEndpointHost`: the package's is
+The endpoint classes are the package's too, one group after another. `refresh`, `logout` and the routes under `sessions` run
+`RefreshEndpoint<User, UserSession>` and its neighbours. An endpoint asks its host through `AuthEndpointHost`: the package's is
 `AccountServices`, ShiftIdentity's is `IdentityEndpointHost`. `AuthorityAnswerFilter` makes a refusal of the package
 ShiftIdentity's own. A route both have takes the package's class and gets what differs from the host, not a class of its own.
 Only generic flows (`AuthSignOutFlow<User, UserSession>`) are registered for ShiftIdentity: a host may run both sign-ins, and

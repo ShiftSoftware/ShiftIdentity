@@ -145,16 +145,19 @@ internal sealed partial class AccountServices<TAccount, TSession> : AuthEndpoint
     }
 
     /// <inheritdoc/>
-    public override AuthSessionHooks<TSession, TAccount> HooksFor(string refreshToken)
+    public override AuthSessionHooks<TSession, TAccount> HooksFor(string refreshToken, Action<TAccount>? found = null)
     {
-        return SessionHooks(ProviderOf(refreshToken));
+        return SessionHooks(ProviderOf(refreshToken), found);
     }
 
     /// <inheritdoc/>
-    public override async Task<SignInAnswer> SessionAnswerAsync(AuthCaller<TAccount> caller, AuthTokens tokens, CancellationToken cancellationToken)
+    public override async Task<SignInAnswer> SessionAnswerAsync(TAccount? account, AuthTokens? tokens, CancellationToken cancellationToken)
     {
-        return new() { Session = await TokensOfAsync(caller.Account, tokens, cancellationToken) };
+        return new() { Session = await TokensOfAsync(account!, tokens!, cancellationToken) };
     }
+
+    /// <inheritdoc/>
+    public override SignInAnswer HeldAnswer() => new() { Challenge = OwedPasswordStep() };
 
     /// <inheritdoc/>
     public override Exception Refuse(AuthResultCode code) => Answers.Refuse(code);

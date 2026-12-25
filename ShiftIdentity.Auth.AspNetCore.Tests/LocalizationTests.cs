@@ -211,7 +211,7 @@ public sealed class LocalizationTests
     /// <summary>Answers what the base's refusal said when the override caught it.</summary>
     public sealed class SeeingRefresh : RefreshEndpoint<Customer, CustomerSession>
     {
-        public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(RefreshRequest request, AuthEndpointContext context)
+        public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(RenewSessionRequest request, AuthEndpointContext context)
         {
             try
             {
@@ -227,7 +227,7 @@ public sealed class LocalizationTests
     /// <summary>Refuses every refresh with a text it writes itself, in English.</summary>
     public sealed class PlainRefresh : RefreshEndpoint<Customer, CustomerSession>
     {
-        public override Task<AuthEndpointResult<SignInAnswer>> HandleAsync(RefreshRequest request, AuthEndpointContext context)
+        public override Task<AuthEndpointResult<SignInAnswer>> HandleAsync(RenewSessionRequest request, AuthEndpointContext context)
         {
             throw AuthFailure.Exception(401, AuthResultCode.SessionUnknown, "Sign in again.");
         }

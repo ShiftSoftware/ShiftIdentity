@@ -42,7 +42,7 @@ public class SignOutOthersEndpoint<TAccount, TSession> : AuthEndpoint<SignOutOth
 
         await OnSignedOutAsync(request, result.Session!, context);
 
-        return AuthEndpointResult<SignInAnswer>.Ok(await host.SessionAnswerAsync(caller, result.Tokens!, context.CancellationToken));
+        return AuthEndpointResult<SignInAnswer>.Ok(await host.SessionAnswerAsync(caller.Account, result.Tokens, context.CancellationToken));
     }
 
     /// <summary>The host's own check, before the account is read. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>

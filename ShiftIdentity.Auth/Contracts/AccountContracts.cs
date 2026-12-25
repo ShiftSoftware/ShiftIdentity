@@ -63,7 +63,7 @@ public record SignInRequest : IShiftEntityValidatable
 }
 
 /// <summary>Gets new tokens for a session.</summary>
-public record RefreshRequest : IShiftEntityValidatable
+public record RenewSessionRequest : IShiftEntityValidatable
 {
     [Required]
     [MaxLength(16384)]

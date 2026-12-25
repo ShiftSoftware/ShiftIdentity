@@ -25,10 +25,16 @@ internal sealed class IdentityEndpointHost(IdentityAdmissionServices services) :
     internal SignedInContext SignedIn => signedIn ?? throw new InvalidOperationException("The access token was not read.");
 
     /// <summary>The session an admission issued, for the answer.</summary>
-    internal SessionIssued? Issued { get; set; }
+    internal SessionIssued? Issued { get; private set; }
 
-    /// <summary>Keeps the user as the admission locked it.</summary>
+    /// <summary>Keeps the signed-in user as the admission locked it.</summary>
     internal void Admitted(User user) => caller!.Account = user;
+
+    /// <summary>
+    /// Keeps the session an admission issued, for the answer. What else it answered, a refusal or a step that is owed, ends
+    /// the endpoint.
+    /// </summary>
+    internal void Answered(AuthOutcome answer) => Issued = answer as SessionIssued ?? throw new AuthorityAnswerException(answer);
 
     /// <summary>Reads the access token alone: the admission of the step checks the user, under its lock.</summary>
     public override Task<AuthCaller<User>> SignedInAsync(AuthEndpointContext context)
@@ -66,10 +72,13 @@ internal sealed class IdentityEndpointHost(IdentityAdmissionServices services) :
     }
 
     // The admission makes them: they need the user as it locked it.
-    public override AuthSessionHooks<UserSession, User> HooksFor(string refreshToken) => new();
+    public override AuthSessionHooks<UserSession, User> HooksFor(string refreshToken, Action<User>? found = null) => new();
 
-    public override Task<SignInAnswer> SessionAnswerAsync(AuthCaller<User> caller, AuthTokens tokens, CancellationToken cancellationToken) =>
+    public override Task<SignInAnswer> SessionAnswerAsync(User? account, AuthTokens? tokens, CancellationToken cancellationToken) =>
         Task.FromResult<SignInAnswer>(new AuthoritySessionAnswer { Session = Issued!.Session });
+
+    // The flow answers it from the admission, which knows what the user owes.
+    public override SignInAnswer HeldAnswer() => throw Refuse(AuthResultCode.SessionHeld);
 
     public override Exception Refuse(AuthResultCode code) =>
         new AuthorityAnswerException(AdmissionRules.Refuse((AuthenticationFailure)AuthFailureCodes.Of(code)));

@@ -234,14 +234,14 @@ public sealed class AccountStepTests
 
     public sealed class LoggedRefresh(StepLog log) : RefreshEndpoint<Customer, CustomerSession>
     {
-        protected override Task CheckAsync(RefreshRequest request, AuthEndpointContext context)
+        protected override Task CheckAsync(RenewSessionRequest request, AuthEndpointContext context)
         {
             log.Add("check");
 
             return Task.CompletedTask;
         }
 
-        protected override Task OnRefreshedAsync(RefreshRequest request, CustomerSession session, AuthEndpointContext context)
+        protected override Task OnRefreshedAsync(RenewSessionRequest request, CustomerSession session, AuthEndpointContext context)
         {
             log.Add("refreshed");
 

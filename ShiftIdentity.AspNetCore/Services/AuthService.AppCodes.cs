@@ -136,65 +136,18 @@ public partial class AuthService
             return Refuse(AuthenticationFailure.InvalidRequest);
         }
 
-        var credential = services.Tokens.ReadRefresh(request.RefreshToken);
-
-        if (credential is null)
+        if (services.Tokens.ReadRefresh(request.RefreshToken) is null)
         {
             return await ExchangeLegacyRefreshAsync(services, request, ct);
         }
 
-        return await RenewSignedAsync(services, credential, request, ct);
+        return await IdentityRefreshFlow.RunAsync(services, request.RefreshToken, ct);
     });
-
-    /// <summary>
-    /// v2/refresh. Refreshes the session the refresh token belongs to: an app's session as a session of the same app, and
-    /// Identity's own session as Identity's own. It refuses a refresh token of the old format: only the deployed address
-    /// exchanges those.
-    /// </summary>
-    internal static Task<AuthOutcome> RenewSignedSessionAsync(IdentityAdmissionServices services,
-        RenewSessionRequest request, CancellationToken ct) => AtBoundary(async () =>
-    {
-        if (!Valid(request))
-        {
-            return Refuse(AuthenticationFailure.InvalidRequest);
-        }
-
-        var credential = services.Tokens.ReadRefresh(request.RefreshToken);
-
-        if (credential is null)
-        {
-            return Refuse(AuthenticationFailure.InvalidGrant);
-        }
-
-        return await RenewSignedAsync(services, credential, request, ct);
-    });
-
-    /// <summary>
-    /// A signed refresh token. With rotation off it renews as it always did, with or without a session in it (a token from
-    /// a time with rotation on keeps working until it expires). With rotation on, a token that names a session refreshes
-    /// that session; one without a session (issued before rotation was turned on, or while it was off) starts one, once.
-    /// An expired token is refused; with rotation on, its session ends if it was not refreshed since.
-    /// </summary>
-    private static async Task<AuthOutcome> RenewSignedAsync(IdentityAdmissionServices services, SignedInContext credential,
-        RenewSessionRequest request, CancellationToken ct)
-    {
-        if (services.Options.RotateRefreshTokens)
-        {
-            return await new IdentityRefreshFlow(services, credential).RefreshAsync(request.RefreshToken, ct);
-        }
-
-        if (credential.ExpiresAt <= services.Clock.GetUtcNow())
-        {
-            return Refuse(AuthenticationFailure.InvalidGrant);
-        }
-
-        return await RenewProvenSessionAsync(services, credential.Proof, request, ct);
-    }
 
     // A refresh request names no app, so the app comes from the signed token. Identity's own session stays bound to
     // this authority. An app's session carries its own signed destination and app binding, and RenewSessionAsync
     // checks both again against the app as it is now.
-    private static async Task<AuthOutcome> RenewProvenSessionAsync(IdentityAdmissionServices services, SessionProof proof,
+    internal static async Task<AuthOutcome> RenewProvenSessionAsync(IdentityAdmissionServices services, SessionProof proof,
         RenewSessionRequest request, CancellationToken ct)
     {
         var client = new AuthenticationClient(proof.ClientID, proof.Audience, proof.External);

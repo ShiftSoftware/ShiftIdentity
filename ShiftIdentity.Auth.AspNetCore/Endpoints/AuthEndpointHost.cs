@@ -31,10 +31,18 @@ internal abstract class AuthEndpointHost<TAccount, TSession>
     }
 
     /// <summary>What the session methods get for a refresh token.</summary>
-    public abstract AuthSessionHooks<TSession, TAccount> HooksFor(string refreshToken);
+    /// <param name="refreshToken">The token.</param>
+    /// <param name="found">Gets the account, as the check of the session read it.</param>
+    public abstract AuthSessionHooks<TSession, TAccount> HooksFor(string refreshToken, Action<TAccount>? found = null);
 
-    /// <summary>The answer that gives the caller's device its new tokens.</summary>
-    public abstract Task<SignInAnswer> SessionAnswerAsync(AuthCaller<TAccount> caller, AuthTokens tokens, CancellationToken cancellationToken);
+    /// <summary>The answer that gives a device its new tokens.</summary>
+    /// <param name="account">The account; null from a host whose flow kept what it issued.</param>
+    /// <param name="tokens">The tokens; null as the account.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public abstract Task<SignInAnswer> SessionAnswerAsync(TAccount? account, AuthTokens? tokens, CancellationToken cancellationToken);
+
+    /// <summary>The answer of a session that goes on but gets no tokens now, as its account owes a step first.</summary>
+    public abstract SignInAnswer HeldAnswer();
 
     /// <summary>A refusal to throw.</summary>
     public abstract Exception Refuse(AuthResultCode code);

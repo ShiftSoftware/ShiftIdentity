@@ -68,7 +68,7 @@ internal sealed class IdentityDevicesFlow(IdentityAdmissionServices services, Id
             return result;
         }, cancellationToken);
 
-        host.Issued = answer as SessionIssued ?? throw new AuthorityAnswerException(answer!);
+        host.Answered(answer!);
 
         return result;
     }

@@ -1,52 +1,22 @@
-using System.Data.Common;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text;
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using ShiftIdentity.Tests.Infrastructure;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
-using ShiftSoftware.ShiftIdentity.Core.DTOs;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using Xunit;
 
 namespace ShiftIdentity.Tests.Sqlite;
 
 /// <summary>
-/// The exact status code and body of logging out, the device list and the device sign-outs, field by field: a client of
-/// another version reads them. What they do is in <see cref="LogOutTests"/> and <see cref="DeviceSignOutTests"/>.
+/// The exact answers of logging out, the device list and the device sign-outs. What they do is in <see cref="LogOutTests"/> and <see cref="DeviceSignOutTests"/>.
 /// </summary>
 [Trait("Category", "Http")]
-public sealed partial class DeviceAnswerTests(SqliteIdentityFixture fixture) : IClassFixture<SqliteIdentityFixture>, IAsyncLifetime
+public sealed class DeviceAnswerTests(SqliteIdentityFixture fixture) : ExactAnswers(fixture), IClassFixture<SqliteIdentityFixture>
 {
     private const string Chrome =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
     private const string NoDevice = """200 {"kind":"devicesSignedOut","count":0}""";
     private const string OneDevice = """200 {"kind":"devicesSignedOut","count":1}""";
-    private const string InvalidRequest = """400 {"kind":"refused","code":0,"passwordFailure":null}""";
-    private const string InvalidGrant = """400 {"kind":"refused","code":2,"passwordFailure":null}""";
-    private const string Stale = """409 {"kind":"refused","code":3,"passwordFailure":null}""";
-    private const string AccountUnavailable = """400 {"kind":"refused","code":6,"passwordFailure":null}""";
-    private const string Unavailable = """503 {"kind":"refused","code":8,"passwordFailure":null}""";
-    private const string SignInAgain = """403 {"kind":"refused","code":11,"passwordFailure":null}""";
-
-    private readonly ControlledClock clock = new(new(2026, 1, 5, 9, 0, 0, TimeSpan.Zero));
-
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    public async ValueTask InitializeAsync()
-    {
-        fixture.Clock = clock;
-
-        await fixture.ResetAsync();
-
-        fixture.RotateRefreshTokens(true);
-    }
-
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
     [Fact]
     public async Task The_list_says_the_app_the_provider_and_the_browser_of_each_device()
     {
@@ -55,7 +25,7 @@ public sealed partial class DeviceAnswerTests(SqliteIdentityFixture fixture) : I
         await SignInAsync(host);
         await SignInAsync(host, Chrome);
 
-        clock.Advance(TimeSpan.FromMinutes(1));
+        Clock.Advance(TimeSpan.FromMinutes(1));
 
         var asking = await SignInAsync(host);
 
@@ -106,13 +76,7 @@ public sealed partial class DeviceAnswerTests(SqliteIdentityFixture fixture) : I
 
         var others = await SendAsync(host, "sessions/sign-out-others", asking.Token, new SignOutOtherDevicesRequest(asking.RefreshToken));
 
-        var user = $$"""{"id":"{{asking.UserData.ID}}","username":"{{fixture.Username}}","fullName":"{{asking.UserData.FullName}}","emails":null""";
-
-        Assert.Equal(
-            """200 {"kind":"session","session":{"token":"…","tokenLifeTimeInSeconds":900,"refreshToken":"…","refreshTokenLifeTimeInSeconds":2592000""" +
-            $$""","flow":0,"userData":{{user}}""" +
-            ""","phones":null,"userSignature":null,"companyType":0}}}""",
-            Tokens().Replace(others, "oken\":\"…\""));
+        AssertSession(asking, others);
 
         Assert.Equal(OneDevice, await SendAsync(host, "logout", null, new LogOutRequest(asking.RefreshToken)));
         Assert.Equal(NoDevice, await SendAsync(host, "logout", null, new LogOutRequest(asking.RefreshToken)));
@@ -172,7 +136,7 @@ public sealed partial class DeviceAnswerTests(SqliteIdentityFixture fixture) : I
 
         Assert.Equal(SignInAgain, await SendAsync(host, "sessions/sign-out-others", asking.Token, new SignOutOtherDevicesRequest(asking.RefreshToken)));
 
-        clock.Advance(TimeSpan.FromMinutes(15));
+        Clock.Advance(TimeSpan.FromMinutes(15));
 
         Assert.Equal(InvalidGrant, await SendAsync(host, "sessions", asking.Token));
     }
@@ -218,62 +182,11 @@ public sealed partial class DeviceAnswerTests(SqliteIdentityFixture fixture) : I
         Assert.Equal(InvalidGrant, await SendAsync(host, "sessions/sign-out-others", null, new SignOutOtherDevicesRequest(asking.RefreshToken)));
     }
 
-    private async Task<TokenDTO> SignInAsync(IdentityHttpHost host, string? userAgent = null)
-    {
-        using var message = new HttpRequestMessage(HttpMethod.Post, "api/identity/v2/login")
-        {
-            Content = JsonContent.Create(new PasswordLoginRequest(fixture.Username, fixture.Password, IdentityHttpHost.Pkce().Challenge)),
-        };
-
-        if (userAgent is not null)
-            message.Headers.TryAddWithoutValidation("User-Agent", userAgent);
-
-        return Assert.IsType<SessionIssued>(await IdentityHttpHost.Read(await host.Client.SendAsync(message, Ct))).Session;
-    }
-
     // The oldest device.
     private async Task<long> SessionIDAsync()
     {
         await using var db = fixture.CreateContext();
 
         return await db.Set<UserSession>().Where(x => x.AccountID == fixture.UserID).MinAsync(x => x.ID, Ct);
-    }
-
-    // Without a body it is a GET. The status code and the body as it was sent.
-    private static async Task<string> SendAsync(IdentityHttpHost host, string route, string? token, object? body = null)
-    {
-        using var message = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, "api/identity/v2/" + route);
-
-        if (body is not null)
-            message.Content = JsonContent.Create(body, body.GetType());
-
-        if (token is not null)
-            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-        using var response = await host.Client.SendAsync(message, Ct);
-
-        Assert.Equal("application/json; charset=utf-8", response.Content.Headers.ContentType?.ToString());
-        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
-
-        return $"{(int)response.StatusCode} {Encoding.UTF8.GetString(await response.Content.ReadAsByteArrayAsync(Ct))}";
-    }
-
-    [GeneratedRegex("oken\":\"[^\"]+\"")]
-    private static partial Regex Tokens();
-
-    private sealed class CommitFault(bool conflict) : DbTransactionInterceptor
-    {
-        public bool On { get; set; }
-
-        public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData,
-            InterceptionResult result, CancellationToken cancellationToken = default)
-        {
-            if (!On)
-                return ValueTask.FromResult(result);
-
-            throw conflict
-                ? new DbUpdateConcurrencyException("A change at the same time.")
-                : new IOException("The database is gone.");
-        }
     }
 }

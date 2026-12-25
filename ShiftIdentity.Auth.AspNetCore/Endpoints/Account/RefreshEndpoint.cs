@@ -14,14 +14,14 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 /// <remarks>The steps, in order: <see cref="CheckAsync"/>, the refresh, <see cref="OnRefreshedAsync"/>.</remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
-public class RefreshEndpoint<TAccount, TSession> : AuthEndpoint<RefreshRequest, SignInAnswer>
+public class RefreshEndpoint<TAccount, TSession> : AuthEndpoint<RenewSessionRequest, SignInAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(RefreshRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(RenewSessionRequest request, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var host = context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>();
         var flow = context.Services.GetRequiredService<AuthRefreshFlow<TAccount, TSession>>();
 
         await CheckAsync(request, context);
@@ -30,33 +30,32 @@ public class RefreshEndpoint<TAccount, TSession> : AuthEndpoint<RefreshRequest, 
 
         var result = await flow.RefreshAsync(
             request.RefreshToken,
-            services.SessionHooks(services.ProviderOf(request.RefreshToken), found => account = found),
+            host.HooksFor(request.RefreshToken, found => account = found),
             context.CancellationToken);
 
         if (result.Status == AuthRefreshStatus.Held)
-            return AuthEndpointResult<SignInAnswer>.Ok(new() { Challenge = services.OwedPasswordStep() });
+            return AuthEndpointResult<SignInAnswer>.Ok(host.HeldAnswer());
 
         // Why a session ended is said once, by the refresh that found it out. After that it is one that is no longer there.
         if (result is { Status: AuthRefreshStatus.Ended, EndedBefore: false, Session: { } ended })
-            throw context.Answers.Refuse(await services.EndedAsync(ended.AccountID, result.Reason, context.CancellationToken));
+            throw await host.RefuseEndedAsync(ended.AccountID, result.Reason, context.CancellationToken);
 
         if (AuthResultCodes.Of(result.Status) is { } refusal)
-            throw context.Answers.Refuse(refusal);
+            throw host.Refuse(refusal);
 
-        await OnRefreshedAsync(request, result.Session!, context);
+        // ShiftIdentity stores no session while its refresh tokens do not rotate.
+        if (result.Session is { } session)
+            await OnRefreshedAsync(request, session, context);
 
-        return AuthEndpointResult<SignInAnswer>.Ok(new()
-        {
-            Session = await services.TokensOfAsync(account!, result.Tokens!, context.CancellationToken),
-        });
+        return AuthEndpointResult<SignInAnswer>.Ok(await host.SessionAnswerAsync(account, result.Tokens, context.CancellationToken));
     }
 
     /// <summary>The host's own check, before the refresh. Throw <see cref="AuthFailure.Exception"/> to refuse; the session goes on.</summary>
-    protected virtual Task CheckAsync(RefreshRequest request, AuthEndpointContext context) => Task.CompletedTask;
+    protected virtual Task CheckAsync(RenewSessionRequest request, AuthEndpointContext context) => Task.CompletedTask;
 
     /// <summary>
     /// The host's own work after the new tokens were saved. Keep it short and safe: an exception here loses the answer, and
     /// the device tries the old token again.
     /// </summary>
-    protected virtual Task OnRefreshedAsync(RefreshRequest request, TSession session, AuthEndpointContext context) => Task.CompletedTask;
+    protected virtual Task OnRefreshedAsync(RenewSessionRequest request, TSession session, AuthEndpointContext context) => Task.CompletedTask;
 }

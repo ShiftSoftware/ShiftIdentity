@@ -18,7 +18,7 @@ namespace ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 
 /// <summary>
 /// The authority's routes that ShiftIdentity.Auth.AspNetCore has a ready-made endpoint for, mapped through that package
-/// under the same names. Signing out and the devices are the package's own endpoint classes, on the authority's
+/// under the same names. The refresh, signing out and the devices are the package's own endpoint classes, on the authority's
 /// <see cref="IdentityEndpointHost"/> and flows. The others are still classes of the authority, whose body is an
 /// <see cref="AuthOutcome"/>.
 /// </summary>
@@ -27,7 +27,7 @@ internal static class AuthoritySignInEndpoints
     private static readonly AuthEndpointSet Set = new AuthEndpointSet()
         .Add<LoginEndpoint>(AuthEndpoints.SignIn, AuthEndpointGroups.Account, "POST", IdentityV2Routes.Login)
         .Add<LoginMfaEndpoint>(AuthEndpoints.SignInMfa, AuthEndpointGroups.Account, "POST", IdentityV2Routes.LoginMfa)
-        .Add<RefreshEndpoint>(AuthEndpoints.Refresh, AuthEndpointGroups.Account, "POST", IdentityV2Routes.Refresh)
+        .Add<RefreshEndpoint<User, UserSession>>(AuthEndpoints.Refresh, AuthEndpointGroups.Account, "POST", IdentityV2Routes.Refresh)
         .Add<SignOutEndpoint<User, UserSession>>(AuthEndpoints.SignOut, AuthEndpointGroups.Account, "POST", IdentityV2Routes.Logout)
         .Add<SessionsEndpoint<User, UserSession>>(AuthEndpoints.Sessions, AuthEndpointGroups.Sessions, "GET", IdentityV2Routes.Sessions)
         .Add<SignOutSessionEndpoint<User, UserSession>>(AuthEndpoints.SignOutSession, AuthEndpointGroups.Sessions, "POST", IdentityV2Routes.SessionsSignOut)
@@ -41,6 +41,7 @@ internal static class AuthoritySignInEndpoints
         services.AddScoped<IdentityEndpointHost>();
         services.AddScoped<AuthEndpointHost<User, UserSession>>(x => x.GetRequiredService<IdentityEndpointHost>());
 
+        services.AddScoped<AuthRefreshFlow<User, UserSession>, IdentityRefreshFlow>();
         services.AddScoped<AuthSignOutFlow<User, UserSession>, IdentitySignOutFlow>();
         services.AddScoped<AuthDevicesFlow<User, UserSession>, IdentityDevicesFlow>();
     }
@@ -96,14 +97,6 @@ internal sealed class LoginMfaEndpoint(IdentityAdmissionServices services) : Aut
         var handle = http.Headers.Authorization.ToString()[10..];
 
         return AuthService.CompleteLoginMfaAsync(services, handle, request, ct);
-    }
-}
-
-internal sealed class RefreshEndpoint(IdentityAdmissionServices services) : AuthorityEndpoint<RenewSessionRequest>
-{
-    protected override Task<AuthOutcome> RunAsync(RenewSessionRequest request, HttpRequest http, CancellationToken ct)
-    {
-        return AuthService.RenewSignedSessionAsync(services, request, ct);
     }
 }
 
