@@ -35,8 +35,10 @@ The two servers take the same sign-in requests and give the same answers, status
 ShiftIdentity's own routes. ShiftIdentity's requests, answers, status codes and logic stay as they are: when the two differ,
 change the package.
 
-Both run one sign-in logic, in `ShiftIdentity.Auth/Flows`: the password step, a code of the authenticator and turning it
-off, refresh, sign-out and the device sign-outs. ShiftIdentity derives from each flow (`Identity*Flow` in
+Both run one sign-in logic, in `ShiftIdentity.Auth/Flows`: the password step, a password change, a code of the
+authenticator, adding, replacing and turning it off, refresh, sign-out and the device sign-outs. A flow does not know where a
+step is kept between two requests: ShiftIdentity stores it (`AuthenticationOperation`), the package gives the client an
+encrypted handle (`AuthOperation`). ShiftIdentity derives from each flow (`Identity*Flow` in
 `ShiftIdentity.AspNetCore/Services`) for what is its own: its transaction, its checks, its audit rows and its answers. A rule
 that holds for both goes in the shared flow, and one that is only ShiftIdentity's in its derived class. Never write a second
 copy of a step.

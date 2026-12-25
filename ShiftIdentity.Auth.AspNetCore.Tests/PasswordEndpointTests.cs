@@ -1,10 +1,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using OtpNet;
 using ShiftSoftware.ShiftEntity.EFCore;
+using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
+using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using Xunit;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Tests;
@@ -321,6 +324,35 @@ public sealed class PasswordEndpointTests
     }
 
     [Fact]
+    public async Task A_hosts_own_flow_takes_the_current_password_of_a_change_and_of_a_new_authenticator()
+    {
+        await using var host = await StartWithMfaAsync(services: x => x.AddScoped<AuthPasswordChangeFlow, HeldFlow>());
+
+        var session = await host.RegisterAsync(outbox);
+        var change = await host.PostAsync("password-change", new { CodeChallenge = Proof.Challenge }, session.AccessToken);
+        var enrollment = await host.StartMfaAsync(session.AccessToken);
+
+        foreach (var (route, step) in new[] { ("password-change/password", change), ("mfa/password", enrollment) })
+        {
+            HeldFlow.Held = true;
+
+            Assert.Equal((400, "TooManyAttempts"), (await host.ContinueAsync(route, step, new { CurrentPassword = Password })).Refusal);
+
+            HeldFlow.Held = false;
+
+            Assert.Equal(200, (await host.ContinueAsync(route, step, new { CurrentPassword = Password })).Status);
+        }
+    }
+
+    private sealed class HeldFlow(AuthPasswordSignIn signIn, AuthPasswords passwords, AuthProofBudget budget)
+        : AuthPasswordChangeFlow(signIn, passwords, budget)
+    {
+        public static bool Held { get; set; }
+
+        protected override bool IsLocked(IPasswordAuthAccount account) => Held;
+    }
+
+    [Fact]
     public async Task The_new_password_is_saved_through_the_hosts_repository()
     {
         var log = new List<string>();
@@ -508,17 +540,22 @@ public sealed class PasswordEndpointTests
         Assert.Equal(200, answer.Status);
     }
 
-    private Task<TestHost> StartWithMfaAsync(Action<ShiftAuthOptions<Customer>>? options = null)
+    private Task<TestHost> StartWithMfaAsync(
+        Action<ShiftAuthOptions<Customer>>? options = null,
+        Action<IServiceCollection>? services = null)
     {
-        return Flow.StartAsync(outbox, o =>
-        {
-            o.Mfa.Enabled = true;
-            o.Mfa.AppName = "Example";
-            o.Mfa.ActiveKeyId = "test";
-            o.Mfa.Keys["test"] = Convert.ToBase64String(new byte[32]);
+        return Flow.StartAsync(
+            outbox,
+            o =>
+            {
+                o.Mfa.Enabled = true;
+                o.Mfa.AppName = "Example";
+                o.Mfa.ActiveKeyId = "test";
+                o.Mfa.Keys["test"] = Convert.ToBase64String(new byte[32]);
 
-            options?.Invoke(o);
-        });
+                options?.Invoke(o);
+            },
+            services: services);
     }
 
     // The code that turned the authenticator on was used: the one of the next period is accepted already.

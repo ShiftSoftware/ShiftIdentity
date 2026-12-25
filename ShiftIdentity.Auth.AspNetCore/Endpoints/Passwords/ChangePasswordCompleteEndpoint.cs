@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
@@ -51,11 +52,13 @@ public class ChangePasswordCompleteEndpoint<TAccount, TSession, TRequest> : NewP
         if (prepared.Failure is { } failure)
             throw context.Answers.Refuse(AuthResultCodes.Of(failure), nameof(request.NewPassword));
 
-        if (!operation.MfaProven && services.OwesCode(read))
+        var owesCode = !operation.MfaProven && services.OwesCode(read);
+
+        if (AuthPasswordChangeFlow.NextStep(owesCode, owesNewAuthenticator: false, hasNewPassword: true) is { } step)
         {
             var next = operation with
             {
-                Step = AuthOperationStep.ExistingMfa,
+                Step = step,
                 NewPasswordHash = prepared.Password!.Hash,
                 NewPasswordSalt = prepared.Password.Salt,
             };
@@ -78,11 +81,8 @@ public class ChangePasswordCompleteEndpoint<TAccount, TSession, TRequest> : NewP
         AuthSecurityState state,
         AccountServices<TAccount, TSession> services)
     {
-        if (!services.Passwords.Set(prepared, (IPasswordAuthAccount)account, state))
-            return AuthResultCode.StepOutdated;
-
-        services.Budget.Clear(state);
-
-        return null;
+        return services.PasswordChange.Set(prepared, (IPasswordAuthAccount)account, state)
+            ? null
+            : AuthResultCode.StepOutdated;
     }
 }

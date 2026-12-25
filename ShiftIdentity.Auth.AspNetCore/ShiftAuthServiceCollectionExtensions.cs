@@ -128,6 +128,7 @@ public static class ShiftAuthServiceCollectionExtensions
         services.TryAddScoped<AuthRefreshFlow<TAccount, TSession>>();
         services.TryAddScoped<AuthSignOutFlow<TAccount, TSession>>();
         services.TryAddScoped<AuthDevicesFlow<TAccount, TSession>>();
+        services.TryAddScoped<AuthPasswordChangeFlow>();
         services.AddScoped(x => new AuthIdentifiers(x.GetRequiredService<TDbContext>(), x.GetRequiredService<AuthIdentifierKeys>()));
         services.AddScoped(x => new AuthAccountSecurity(x.GetRequiredService<TDbContext>()));
         services.AddScoped(x => new AuthThrottle(x.GetRequiredService<TDbContext>()));

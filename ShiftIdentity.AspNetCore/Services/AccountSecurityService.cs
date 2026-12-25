@@ -1,3 +1,5 @@
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
+using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using System.Security.Cryptography;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
@@ -92,16 +94,12 @@ internal static partial class AccountSecurityService
 
             var now = services.Clock.GetUtcNow();
 
-            if (!check.Valid)
-            {
-                AdmissionOperations.FailedAttempt(services, unit, now, "InvalidPassword");
+            refusal = new IdentityPasswordChangeFlow(services, unit, now).AcceptPassword(check);
 
-                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidProof));
-            }
+            if (refusal is not null)
+                return Task.FromResult<AuthOutcome>(refusal);
 
             unit.Operation.PasswordProvenAt = provenAt;
-
-            services.PasswordSignIn.Upgrade(check, unit.User);
 
             var next = LocalStep(unit, false, ignorePasswordChange: true);
 
@@ -110,12 +108,9 @@ internal static partial class AccountSecurityService
 
             unit.Audit("PasswordChangePasswordProven", now, reference.ID);
 
-            return Task.FromResult<AuthOutcome>(AdmissionOperations.Advance(
-                services,
-                unit.Operation,
-                next == AuthenticationStep.ExistingMfa
-                    ? AuthenticationOperationState.AwaitingMfa
-                    : AuthenticationOperationState.AwaitingNewPassword));
+            var step = NextStep(next, hasNewPassword: false)!.Value;
+
+            return Task.FromResult<AuthOutcome>(AdmissionOperations.Advance(services, unit.Operation, AdmissionOperations.Awaiting(step)));
         }, ct);
     });
 
@@ -176,18 +171,16 @@ internal static partial class AccountSecurityService
             if (next is AuthenticationStep.MfaRecovery)
                 return StopRestricted(unit, next.Value, now);
 
-            if (next is AuthenticationStep.ExistingMfa or AuthenticationStep.NewMfa)
-            {
-                op.PendingPasswordHash = candidate.Hash;
-                op.PendingPasswordSalt = candidate.Salt;
+            if (NextStep(next, hasNewPassword: true) is not { } step)
+                return await ApplyPasswordChangeAsync(services, unit, candidate, now, ct);
 
-                if (next == AuthenticationStep.NewMfa)
-                    return PrepareNewFactor(services, unit);
+            // Kept on the operation until the step that is owed.
+            op.PendingPasswordHash = candidate.Hash;
+            op.PendingPasswordSalt = candidate.Salt;
 
-                return AdmissionOperations.Advance(services, op, AuthenticationOperationState.AwaitingMfa);
-            }
-
-            return await ApplyPasswordChangeAsync(services, unit, candidate, now, ct);
+            return step == AuthOperationStep.NewMfa
+                ? PrepareNewFactor(services, unit)
+                : AdmissionOperations.Advance(services, op, AdmissionOperations.Awaiting(step));
         }, ct);
     });
 
@@ -225,9 +218,14 @@ internal static partial class AccountSecurityService
             if (refusal is not null)
                 return refusal;
 
-            return op.PendingPasswordHash is { } hash && op.PendingPasswordSalt is { } salt
-                ? await ApplyPasswordChangeAsync(services, unit, new(hash, salt), services.Clock.GetUtcNow(), ct)
-                : AdmissionOperations.Advance(services, op, AuthenticationOperationState.AwaitingNewPassword);
+            var password = op.PendingPasswordHash is { } hash && op.PendingPasswordSalt is { } salt
+                ? new AuthHashedPassword(hash, salt)
+                : null;
+
+            // The code was the last thing owed besides the new password.
+            return NextStep(null, hasNewPassword: password is not null) is { } step
+                ? AdmissionOperations.Advance(services, op, AdmissionOperations.Awaiting(step))
+                : await ApplyPasswordChangeAsync(services, unit, password!, services.Clock.GetUtcNow(), ct);
         }, ct);
     });
 
@@ -281,7 +279,7 @@ internal static partial class AccountSecurityService
     {
         var op = unit.Operation!;
 
-        services.Passwords.Set(password, unit.User, unit.Security);
+        new IdentityPasswordChangeFlow(services, unit, now).Set(password);
 
         services.Observe?.Invoke("PasswordMutation");
 
@@ -297,6 +295,12 @@ internal static partial class AccountSecurityService
 
         return new PasswordChanged(continuation);
     }
+
+    // What the user owes, as the shared order of a password change takes it. A verified email is asked for after the change.
+    private static AuthOperationStep? NextStep(AuthenticationStep? owed, bool hasNewPassword) => AuthPasswordChangeFlow.NextStep(
+        owesCode: owed == AuthenticationStep.ExistingMfa,
+        owesNewAuthenticator: owed == AuthenticationStep.NewMfa,
+        hasNewPassword);
 
     private static ChallengeRequired StopRestricted(IdentitySecurityTransaction unit, AuthenticationStep step, DateTimeOffset now)
     {

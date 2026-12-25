@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
@@ -39,7 +40,7 @@ public class ChangePasswordProofEndpoint<TAccount, TSession> : AuthEndpoint<Curr
 
         var next = operation with
         {
-            Step = services.OwesCode(state) ? AuthOperationStep.ExistingMfa : AuthOperationStep.PasswordChange,
+            Step = AuthPasswordChangeFlow.NextStep(services.OwesCode(state), owesNewAuthenticator: false, hasNewPassword: false)!.Value,
         };
 
         return AuthEndpointResult<PasswordChangeAnswer>.Ok(new() { Challenge = services.ChallengeFor(next) });

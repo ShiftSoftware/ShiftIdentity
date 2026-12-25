@@ -161,13 +161,9 @@ internal sealed partial class AccountServices<TAccount, TSession>
     /// <summary>Checks the current password under the lock. A right one proves it; the caller's operation goes on.</summary>
     public AuthResultCode? AcceptPassword(AuthPasswordCheck check, TAccount account, AuthSecurityState state)
     {
-        var withPassword = (IPasswordAuthAccount)account;
-
-        switch (PasswordSignIn.Admit(check, withPassword, state))
+        switch (PasswordChange.AcceptPassword(check, (IPasswordAuthAccount)account, state))
         {
             case AuthPasswordAdmission.Proven:
-                PasswordSignIn.Upgrade(check, withPassword);
-
                 return null;
 
             case AuthPasswordAdmission.WrongPassword:

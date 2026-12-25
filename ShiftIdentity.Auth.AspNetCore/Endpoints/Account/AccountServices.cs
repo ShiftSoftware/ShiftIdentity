@@ -97,6 +97,9 @@ internal sealed partial class AccountServices<TAccount, TSession>
 
     public AuthProofBudget Budget { get; }
 
+    /// <summary>The steps of a password change; the host may have its own.</summary>
+    public AuthPasswordChangeFlow PasswordChange => provider.GetRequiredService<AuthPasswordChangeFlow>();
+
     /// <summary>The authenticator's services; null while the host has it off.</summary>
     public MfaServices? Mfa => provider.GetService<MfaServices>();
 
@@ -201,6 +204,17 @@ internal sealed partial class AccountServices<TAccount, TSession>
         var flow = provider.GetRequiredService<AuthAuthenticatorFlow>();
 
         return AuthResultCodes.Of(flow.AcceptCode(state, code, Mfa!.Policy, completes: clearBudget));
+    }
+
+    /// <summary>Makes the new authenticator of an operation the account's, with its first code, and answers null or the refusal.</summary>
+    /// <param name="state">The account's state, locked.</param>
+    /// <param name="code">The code.</param>
+    /// <param name="operation">The operation, with the new secret.</param>
+    public AuthResultCode? ActivateAuthenticator(AuthSecurityState state, string code, AuthOperation operation)
+    {
+        var flow = provider.GetRequiredService<AuthAuthenticatorFlow>();
+
+        return AuthResultCodes.Of(flow.Activate(state, operation.NewSecret, MfaServices.PurposeOf(operation), code, Mfa!.Policy));
     }
 
     /// <summary>

@@ -1,7 +1,5 @@
-using ShiftSoftware.ShiftIdentity.Auth.Passwords;
-using System.Security.Cryptography;
-using OtpNet;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
@@ -67,14 +65,14 @@ internal static partial class AccountSecurityService
             if (unit.User.RequireChangePassword)
                 return Task.FromResult<AuthOutcome>(Restricted(AuthenticationStep.PasswordChange, now));
 
-            if (request.Replace != (unit.Security.ProtectedTotpSecret is not null))
+            if (AuthAuthenticatorFlow.FirstStep(unit.Security, request.Replace) is not { } step)
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidGrant));
 
             return Task.FromResult<AuthOutcome>(AdmissionOperations.Create(
                 services,
                 unit,
                 request.Replace ? AuthenticationOperationPurpose.MfaReplacement : AuthenticationOperationPurpose.MfaEnrollment,
-                request.Replace ? AuthenticationOperationState.AwaitingMfa : AuthenticationOperationState.AwaitingPassword,
+                AdmissionOperations.Awaiting(step),
                 request.CodeChallenge,
                 now,
                 Earlier(now.AddMinutes(10), signedIn.ExpiresAt)));
@@ -104,7 +102,7 @@ internal static partial class AccountSecurityService
             return read.Failure;
 
         var snapshot = read.Snapshot!;
-        var valid = AuthPasswordHash.Verify(request.CurrentPassword, snapshot.User.Salt, snapshot.User.PasswordHash);
+        var check = services.PasswordSignIn.Check(snapshot.User, request.CurrentPassword);
         var provenAt = services.Clock.GetUtcNow();
 
         services.Observe?.Invoke("MfaPasswordProof");
@@ -127,15 +125,15 @@ internal static partial class AccountSecurityService
                 unit.Security.LocalMfaRecoveryRequired)
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.StaleOperation));
 
-            if (services.Clock.GetUtcNow() >= provenAt.AddMinutes(5))
+            var now = services.Clock.GetUtcNow();
+
+            if (now >= provenAt.AddMinutes(5))
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.Expired));
 
-            if (!valid)
-            {
-                AdmissionOperations.FailedAttempt(services, unit, services.Clock.GetUtcNow(), "InvalidPassword");
+            refusal = new IdentityPasswordChangeFlow(services, unit, now).AcceptPassword(check);
 
-                return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidProof));
-            }
+            if (refusal is not null)
+                return Task.FromResult<AuthOutcome>(refusal);
 
             unit.Operation!.PasswordProvenAt = provenAt;
 
@@ -213,65 +211,49 @@ internal static partial class AccountSecurityService
                     (op.PendingPasswordHash is null || op.PendingPasswordSalt is null)))
                 return Refuse(AuthenticationFailure.StaleOperation);
 
-            var secret = MfaMaterial.ReadPending(services, op);
+            var now = services.Clock.GetUtcNow();
+            var authenticatedAt = replacing ? op.MfaProvenAt!.Value : op.PasswordProvenAt!.Value;
 
-            try
+            refusal = new IdentityAuthenticatorFlow(services, unit, now, op).Activate(request.Code);
+
+            if (refusal is not null)
+                return refusal;
+
+            services.Observe?.Invoke("MfaMutation");
+
+            unit.Security.LocalMfaRecoveryRequired = false;
+            op.MfaProvenAt = now;
+
+            if (op.Purpose == AuthenticationOperationPurpose.PasswordChange)
             {
-                var now = services.Clock.GetUtcNow();
+                var changed = (PasswordChanged)await ApplyPasswordChangeAsync(
+                    services,
+                    unit,
+                    new(op.PendingPasswordHash!, op.PendingPasswordSalt!),
+                    now,
+                    ct);
 
-                if (!services.Authenticator.VerifyPending(secret, request.Code, MfaMaterial.Policy(unit), out var step))
-                {
-                    AdmissionOperations.FailedAttempt(services, unit, now, "InvalidNewMfa");
+                unit.Audit("MfaEnrolled", now, op.ID);
 
-                    return Refuse(AuthenticationFailure.InvalidProof);
-                }
-
-                var authenticatedAt = replacing ? op.MfaProvenAt!.Value : op.PasswordProvenAt!.Value;
-
-                services.Authenticator.Activate(unit.Security, secret, step);
-
-                services.Observe?.Invoke("MfaMutation");
-
-                unit.Security.LocalMfaRecoveryRequired = false;
-                op.MfaProvenAt = now;
-
-                if (op.Purpose == AuthenticationOperationPurpose.PasswordChange)
-                {
-                    var changed = (PasswordChanged)await ApplyPasswordChangeAsync(
-                        services,
-                        unit,
-                        new(op.PendingPasswordHash!, op.PendingPasswordSalt!),
-                        now,
-                        ct);
-
-                    unit.Audit("MfaEnrolled", now, op.ID);
-
-                    return new MfaChanged(changed.Continuation, PasswordAlsoChanged: true);
-                }
-
-                unit.Security.SecurityVersion = checked(unit.Security.SecurityVersion + 1);
-
-                AdmissionOperations.Finish(op, now);
-
-                unit.Audit(recovering ? "MfaRecovered" : replacing ? "MfaReplaced" : "MfaEnrolled", now, op.ID);
-
-                if (recovering)
-                {
-                    unit.Security.MfaRecoveryOperationID = null;
-
-                    return new MfaChanged(new ReturnToLogin());
-                }
-
-                var remaining = SessionStep(services, unit, op.SessionProvider, true, op.SessionTenant);
-
-                return new MfaChanged(remaining is { } next
-                    ? Restricted(next, now)
-                    : await IssueAsync(services, unit, Proof(unit, services, true, authenticatedAt), now, ct));
+                return new MfaChanged(changed.Continuation, PasswordAlsoChanged: true);
             }
-            finally
+
+            AdmissionOperations.Finish(op, now);
+
+            unit.Audit(recovering ? "MfaRecovered" : replacing ? "MfaReplaced" : "MfaEnrolled", now, op.ID);
+
+            if (recovering)
             {
-                CryptographicOperations.ZeroMemory(secret);
+                unit.Security.MfaRecoveryOperationID = null;
+
+                return new MfaChanged(new ReturnToLogin());
             }
+
+            var remaining = SessionStep(services, unit, op.SessionProvider, true, op.SessionTenant);
+
+            return new MfaChanged(remaining is { } next
+                ? Restricted(next, now)
+                : await IssueAsync(services, unit, Proof(unit, services, true, authenticatedAt), now, ct));
         }, ct);
     });
 

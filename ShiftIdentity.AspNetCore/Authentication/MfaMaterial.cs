@@ -28,9 +28,6 @@ internal static class MfaMaterial
             setup.QrCodeSvg);
     }
 
-    internal static byte[] ReadPending(IdentityAdmissionServices services, AuthenticationOperation op) =>
-        services.Authenticator.ReadPending(op.ProtectedPendingTotpSecret, PendingPurpose(op));
-
     internal static byte[] ReadActive(IdentityAdmissionServices services, UserSecurityState security) =>
         services.Authenticator.ReadActive(security);
 
@@ -48,6 +45,7 @@ internal static class MfaMaterial
 
     internal static AuthAuthenticator Authenticator(IdentityMaterialProtector protector) => new(protector.Material, Issuer);
 
-    private static string PendingPurpose(AuthenticationOperation op) => FormattableString.Invariant(
+    /// <summary>What a pending secret is protected for: its operation, as it was started.</summary>
+    internal static string PendingPurpose(AuthenticationOperation op) => FormattableString.Invariant(
         $"Pending.v1:{op.ID:N}:{op.UserID}:{op.SecurityVersion}:{op.FactorGeneration}:{op.PolicyRevision}:{(int)op.Purpose}");
 }

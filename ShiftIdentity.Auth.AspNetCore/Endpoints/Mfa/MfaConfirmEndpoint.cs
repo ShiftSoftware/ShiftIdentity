@@ -4,7 +4,6 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
-using System.Security.Cryptography;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 
@@ -32,7 +31,7 @@ public class MfaConfirmEndpoint<TAccount, TSession> : AuthEndpoint<MfaCodeReques
         var (_, answer) = await services.FinishAsync(
             operation,
             account,
-            state => Activate(request.Code, operation, state, services),
+            state => services.ActivateAuthenticator(state, request.Code, operation),
             context.CancellationToken);
 
         await OnActivatedAsync(account, context);
@@ -48,36 +47,4 @@ public class MfaConfirmEndpoint<TAccount, TSession> : AuthEndpoint<MfaCodeReques
 
     /// <summary>The host's own work after the authenticator was added or replaced, such as a message to the account.</summary>
     protected virtual Task OnActivatedAsync(TAccount account, AuthEndpointContext context) => Task.CompletedTask;
-
-    private static AuthResultCode? Activate(
-        string code,
-        AuthOperation operation,
-        AuthSecurityState state,
-        AccountServices<TAccount, TSession> services)
-    {
-        var mfa = services.Mfa!;
-        var secret = mfa.Authenticator.ReadPending(operation.NewSecret, MfaServices.PurposeOf(operation));
-
-        try
-        {
-            if (!mfa.Authenticator.VerifyPending(secret, code, mfa.Policy, out var step))
-            {
-                services.Budget.Fail(state);
-
-                return AuthResultCode.CodeWrong;
-            }
-
-            mfa.Authenticator.Activate(state, secret, step);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(secret);
-        }
-
-        services.Budget.Clear(state);
-
-        state.SecurityVersion = checked(state.SecurityVersion + 1);
-
-        return null;
-    }
 }

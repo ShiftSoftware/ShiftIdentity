@@ -74,10 +74,11 @@ public class ChangePasswordMfaEndpoint<TAccount, TSession, TRequest> : NewPasswo
         AuthSecurityState state,
         AccountServices<TAccount, TSession> services)
     {
-        if (services.AcceptCode(state, code) is { } refusal)
+        if (services.AcceptCode(state, code, clearBudget: false) is { } refusal)
             return refusal;
 
-        services.Passwords.Set(password, (IPasswordAuthAccount)account, state);
+        // Clears the count of wrong proofs too.
+        services.PasswordChange.Set(password, (IPasswordAuthAccount)account, state);
 
         return null;
     }

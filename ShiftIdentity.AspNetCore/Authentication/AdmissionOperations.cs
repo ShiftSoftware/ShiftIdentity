@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using static ShiftSoftware.ShiftIdentity.AspNetCore.Authentication.AdmissionRules;
@@ -194,6 +195,16 @@ internal static class AdmissionOperations
 
         return Challenge(op, credential.Handle, setup);
     }
+
+    /// <summary>What an operation waits for while the shared flows ask for <paramref name="step"/>.</summary>
+    internal static AuthenticationOperationState Awaiting(AuthOperationStep step) => step switch
+    {
+        AuthOperationStep.Password => AuthenticationOperationState.AwaitingPassword,
+        AuthOperationStep.PasswordChange => AuthenticationOperationState.AwaitingNewPassword,
+        AuthOperationStep.ExistingMfa => AuthenticationOperationState.AwaitingMfa,
+        AuthOperationStep.NewMfa => AuthenticationOperationState.AwaitingNewFactor,
+        _ => throw new ArgumentOutOfRangeException(nameof(step)),
+    };
 
     internal static AuthenticationRefused? VerifyMfa(
         IdentityAdmissionServices services,

@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
@@ -34,7 +35,7 @@ public class MfaStartEndpoint<TAccount, TSession> : AuthEndpoint<StartMfaRequest
 
         var state = await services.Security.ReadAsync(account.ID, context.CancellationToken);
 
-        if (request.Replace != state.HasAuthenticator)
+        if (AuthAuthenticatorFlow.FirstStep(state, request.Replace) is not { } step)
             throw context.Answers.Refuse(AuthResultCode.StepUnknown);
 
         var operation = services.StartOperation(
@@ -42,7 +43,7 @@ public class MfaStartEndpoint<TAccount, TSession> : AuthEndpoint<StartMfaRequest
             account,
             state,
             request.Replace ? AuthOperationPurpose.MfaReplacement : AuthOperationPurpose.MfaEnrollment,
-            request.Replace ? AuthOperationStep.ExistingMfa : AuthOperationStep.Password,
+            step,
             request.CodeChallenge,
             services.Options.Mfa.StepLifetime);
 
