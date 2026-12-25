@@ -1,8 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
-using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
@@ -14,36 +12,31 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 /// <remarks>The steps, in order: <see cref="CheckAsync"/>, the account, the code, <see cref="OnTurnedOffAsync"/>.</remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
-public class MfaTurnOffEndpoint<TAccount, TSession> : AuthEndpoint<MfaTurnOffRequest, MfaChangeAnswer>
+public class MfaTurnOffEndpoint<TAccount, TSession> : AuthEndpoint<TurnOffMfaRequest, MfaChangeAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<MfaChangeAnswer>> HandleAsync(MfaTurnOffRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<MfaChangeAnswer>> HandleAsync(TurnOffMfaRequest request, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
-        var flow = context.Services.GetRequiredService<AuthAuthenticatorFlow>();
+        var host = context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
-        var account = await services.SignedInAccountAsync(context);
+        var caller = await host.SignedInAsync(context);
 
-        if (services.OwesPassword(account))
-            return AuthEndpointResult<MfaChangeAnswer>.Ok(new() { Challenge = services.OwedPasswordStep() });
+        if (host.OwedStep(caller) is { } owed)
+            return AuthEndpointResult<MfaChangeAnswer>.Ok(new() { Challenge = owed });
 
-        var (_, answer) = await services.ChangeSecurityAsync(
-            account,
-            context.User.SessionID()!.Value,
-            state => AuthResultCodes.Of(flow.TurnOff(state, request.Code, services.Mfa!.Policy)),
-            context.CancellationToken);
+        var answer = await host.TurnOffMfaAsync(caller, request.Code, context.CancellationToken);
 
-        await OnTurnedOffAsync(account, context);
+        await OnTurnedOffAsync(caller.Account, context);
 
-        return AuthEndpointResult<MfaChangeAnswer>.Ok(new() { Continuation = answer });
+        return AuthEndpointResult<MfaChangeAnswer>.Ok(answer);
     }
 
     /// <summary>The host's own check, before the account is read. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>
-    protected virtual Task CheckAsync(MfaTurnOffRequest request, AuthEndpointContext context) => Task.CompletedTask;
+    protected virtual Task CheckAsync(TurnOffMfaRequest request, AuthEndpointContext context) => Task.CompletedTask;
 
     /// <summary>The host's own work after this call removed the authenticator, such as a message to the account.</summary>
     protected virtual Task OnTurnedOffAsync(TAccount account, AuthEndpointContext context) => Task.CompletedTask;

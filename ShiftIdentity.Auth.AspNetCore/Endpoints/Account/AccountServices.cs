@@ -160,6 +160,31 @@ internal sealed partial class AccountServices<TAccount, TSession> : AuthEndpoint
     public override SignInAnswer HeldAnswer() => new() { Challenge = OwedPasswordStep() };
 
     /// <inheritdoc/>
+    public override AuthChallengeStep? OwedStep(AuthCaller<TAccount> caller) => OwesPassword(caller.Account) ? OwedPasswordStep() : null;
+
+    /// <inheritdoc/>
+    public override async Task<MfaStatusAnswer> MfaStatusAsync(AuthCaller<TAccount> caller, CancellationToken cancellationToken)
+    {
+        var state = await Security.ReadAsync(caller.Device.AccountID, cancellationToken);
+
+        return new() { Enrolled = state.HasAuthenticator };
+    }
+
+    /// <inheritdoc/>
+    public override async Task<MfaChangeAnswer> TurnOffMfaAsync(AuthCaller<TAccount> caller, string code, CancellationToken cancellationToken)
+    {
+        var flow = provider.GetRequiredService<AuthAuthenticatorFlow>();
+
+        var (_, answer) = await ChangeSecurityAsync(
+            caller.Account,
+            caller.Device.SessionID!.Value,
+            state => AuthResultCodes.Of(flow.TurnOff(state, code, Mfa!.Policy)),
+            cancellationToken);
+
+        return new() { Continuation = answer };
+    }
+
+    /// <inheritdoc/>
     public override Exception Refuse(AuthResultCode code) => Answers.Refuse(code);
 
     /// <inheritdoc/>

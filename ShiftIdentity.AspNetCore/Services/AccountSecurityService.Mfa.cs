@@ -13,15 +13,9 @@ internal static partial class AccountSecurityService
     /// The signed-in account's authenticator state for the account screens, read under the same admission lock and
     /// current-version, policy, factor and subject checks as every other bearer route. It transitions nothing.
     /// </summary>
-    internal static Task<AuthOutcome> ReadAuthenticatorAsync(IdentityAdmissionServices services, string? authorization,
-        CancellationToken ct) => AtBoundary(async () =>
-    {
-        var signedIn = ReadSignedIn(services, authorization);
-
-        if (signedIn is null)
-            return Refuse(AuthenticationFailure.InvalidGrant);
-
-        return await services.Store.AdmitAsync<AuthOutcome>(signedIn.Proof.UserID, null, services.Client, unit =>
+    internal static Task<AuthOutcome> ReadAuthenticatorAsync(IdentityAdmissionServices services, SignedInContext signedIn,
+        CancellationToken ct) =>
+        services.Store.AdmitAsync<AuthOutcome>(signedIn.Proof.UserID, null, services.Client, unit =>
         {
             var refusal = SignedInRefusal(services, unit, signedIn);
 
@@ -33,7 +27,6 @@ internal static partial class AccountSecurityService
                     MfaMandatory(unit),
                     MicrosoftOnly: RequiredTenant(services, unit.User) is not null));
         }, ct);
-    });
 
     internal static Task<AuthOutcome> BeginMfaAsync(IdentityAdmissionServices services, string? authorization,
         StartMfaRequest request, CancellationToken ct) => AtBoundary(async () =>

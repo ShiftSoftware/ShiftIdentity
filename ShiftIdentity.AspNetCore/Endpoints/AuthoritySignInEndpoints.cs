@@ -7,6 +7,7 @@ using ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
@@ -18,9 +19,9 @@ namespace ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 
 /// <summary>
 /// The authority's routes that ShiftIdentity.Auth.AspNetCore has a ready-made endpoint for, mapped through that package
-/// under the same names. The refresh, signing out and the devices are the package's own endpoint classes, on the authority's
-/// <see cref="IdentityEndpointHost"/> and flows. The others are still classes of the authority, whose body is an
-/// <see cref="AuthOutcome"/>.
+/// under the same names. The refresh, signing out, the devices, and the authenticator's status and turning it off are the
+/// package's own endpoint classes, on the authority's <see cref="IdentityEndpointHost"/> and flows. The two of the login are
+/// still classes of the authority, whose body is an <see cref="AuthOutcome"/>.
 /// </summary>
 internal static class AuthoritySignInEndpoints
 {
@@ -32,8 +33,8 @@ internal static class AuthoritySignInEndpoints
         .Add<SessionsEndpoint<User, UserSession>>(AuthEndpoints.Sessions, AuthEndpointGroups.Sessions, "GET", IdentityV2Routes.Sessions)
         .Add<SignOutSessionEndpoint<User, UserSession>>(AuthEndpoints.SignOutSession, AuthEndpointGroups.Sessions, "POST", IdentityV2Routes.SessionsSignOut)
         .Add<IdentitySignOutOthersEndpoint>(AuthEndpoints.SignOutOthers, AuthEndpointGroups.Sessions, "POST", IdentityV2Routes.SessionsSignOutOthers)
-        .Add<MfaStatusEndpoint>(AuthEndpoints.MfaStatus, AuthEndpointGroups.Mfa, "GET", IdentityV2Routes.Mfa)
-        .Add<TurnOffMfaEndpoint>(AuthEndpoints.MfaTurnOff, AuthEndpointGroups.Mfa, "POST", IdentityV2Routes.MfaTurnOff);
+        .Add<MfaStatusEndpoint<User, UserSession>>(AuthEndpoints.MfaStatus, AuthEndpointGroups.Mfa, "GET", IdentityV2Routes.Mfa)
+        .Add<MfaTurnOffEndpoint<User, UserSession>>(AuthEndpoints.MfaTurnOff, AuthEndpointGroups.Mfa, "POST", IdentityV2Routes.MfaTurnOff);
 
     /// <summary>Adds what the ready-made endpoint classes run on, for the authority's users.</summary>
     internal static void AddAuthoritySignInEndpoints(this IServiceCollection services)
@@ -122,21 +123,5 @@ internal sealed class IdentitySignOutOthersEndpoint(IdentityAdmissionServices se
 
         // No device is stored, so none is signed out.
         throw new AuthorityAnswerException(refusal ?? (AuthOutcome)new DevicesSignedOut(0));
-    }
-}
-
-internal sealed class MfaStatusEndpoint(IdentityAdmissionServices services) : AuthorityEndpoint<AuthNoRequest>
-{
-    protected override Task<AuthOutcome> RunAsync(AuthNoRequest request, HttpRequest http, CancellationToken ct)
-    {
-        return AccountSecurityService.ReadAuthenticatorAsync(services, http.Headers.Authorization.ToString(), ct);
-    }
-}
-
-internal sealed class TurnOffMfaEndpoint(IdentityAdmissionServices services) : AuthorityEndpoint<TurnOffMfaRequest>
-{
-    protected override Task<AuthOutcome> RunAsync(TurnOffMfaRequest request, HttpRequest http, CancellationToken ct)
-    {
-        return AccountSecurityService.TurnOffOwnMfaAsync(services, http.Headers.Authorization.ToString(), request, ct);
     }
 }

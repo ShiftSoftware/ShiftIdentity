@@ -44,6 +44,21 @@ internal abstract class AuthEndpointHost<TAccount, TSession>
     /// <summary>The answer of a session that goes on but gets no tokens now, as its account owes a step first.</summary>
     public abstract SignInAnswer HeldAnswer();
 
+    /// <summary>
+    /// The step the caller owes before anything of its authenticator changes, or null. A host whose flows check the account in
+    /// their own transaction answers it there.
+    /// </summary>
+    public virtual AuthChallengeStep? OwedStep(AuthCaller<TAccount> caller) => null;
+
+    /// <summary>Whether the caller has an authenticator, and what the host asks of it.</summary>
+    public abstract Task<MfaStatusAnswer> MfaStatusAsync(AuthCaller<TAccount> caller, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs <see cref="AuthAuthenticatorFlow.TurnOff"/> on the caller's locked state, saves it, and answers the new session of
+    /// the device that asks. A refusal is thrown after what it counted was saved.
+    /// </summary>
+    public abstract Task<MfaChangeAnswer> TurnOffMfaAsync(AuthCaller<TAccount> caller, string code, CancellationToken cancellationToken);
+
     /// <summary>A refusal to throw.</summary>
     public abstract Exception Refuse(AuthResultCode code);
 

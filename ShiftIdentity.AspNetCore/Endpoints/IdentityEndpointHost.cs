@@ -80,6 +80,31 @@ internal sealed class IdentityEndpointHost(IdentityAdmissionServices services) :
     // The flow answers it from the admission, which knows what the user owes.
     public override SignInAnswer HeldAnswer() => throw Refuse(AuthResultCode.SessionHeld);
 
+    public override async Task<MfaStatusAnswer> MfaStatusAsync(AuthCaller<User> caller, CancellationToken cancellationToken)
+    {
+        var answer = await AccountSecurityService.ReadAuthenticatorAsync(services, SignedIn, cancellationToken);
+
+        if (answer is not AuthenticatorStatus status)
+            throw new AuthorityAnswerException(answer);
+
+        return new()
+        {
+            Enrolled = status.Enrolled,
+            RecoveryRequired = status.RecoveryRequired,
+            Mandatory = status.Mandatory,
+            MicrosoftOnly = status.MicrosoftOnly,
+        };
+    }
+
+    public override async Task<MfaChangeAnswer> TurnOffMfaAsync(AuthCaller<User> caller, string code, CancellationToken cancellationToken)
+    {
+        var answer = await AccountSecurityService.TurnOffOwnMfaAsync(services, this, code, cancellationToken);
+
+        return answer is MfaChanged changed
+            ? new AuthorityMfaChangeAnswer { Continuation = changed.Continuation, PasswordAlsoChanged = changed.PasswordAlsoChanged }
+            : throw new AuthorityAnswerException(answer);
+    }
+
     public override Exception Refuse(AuthResultCode code) =>
         new AuthorityAnswerException(AdmissionRules.Refuse((AuthenticationFailure)AuthFailureCodes.Of(code)));
 
@@ -94,4 +119,17 @@ internal sealed record AuthoritySessionAnswer : SignInAnswer
     protected override string GetKind() => "session";
 
     public new required TokenDTO Session { get; init; }
+}
+
+/// <summary>
+/// A change of the authenticator of a user of the authority. What comes after it is an outcome of the authority: a session with
+/// its tokens, or a step that is still owed.
+/// </summary>
+internal sealed record AuthorityMfaChangeAnswer : MfaChangeAnswer
+{
+    protected override string GetKind() => "mfaChanged";
+
+    public new required AuthOutcome Continuation { get; init; }
+
+    public new bool PasswordAlsoChanged { get; init; }
 }

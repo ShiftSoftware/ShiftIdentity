@@ -41,7 +41,7 @@ public record StartMfaRequest : IShiftEntityValidatable
 }
 
 /// <summary>Turns the authenticator off, with a code of it.</summary>
-public record MfaTurnOffRequest : IShiftEntityValidatable
+public record TurnOffMfaRequest : IShiftEntityValidatable
 {
     [Required]
     [RegularExpression("^[0-9]{6,8}$")]

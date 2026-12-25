@@ -374,6 +374,30 @@ public sealed class MfaEndpointTests
     }
 
     [Fact]
+    public async Task A_new_password_that_is_owed_comes_before_turning_it_off()
+    {
+        await using var host = await StartAsync();
+
+        var (secret, session) = await host.EnableMfaAsync(await RegisterAsync(host), clock.Now);
+
+        await host.ChangeAccountAsync(x => x.RequireChangePassword = true);
+
+        clock.Advance(30);
+
+        foreach (var code in new[] { WrongCode(secret), Code(secret) })
+        {
+            var answer = await host.PostAsync("mfa/turn-off", new { Code = code }, session.AccessToken);
+
+            Assert.Equal((200, AuthOperationStep.PasswordChange, null), (answer.Status, answer.Step, answer.Handle));
+        }
+
+        var state = await StateAsync(host);
+
+        Assert.True(state.HasAuthenticator);
+        Assert.Equal(0, state.FailedProofs);
+    }
+
+    [Fact]
     public async Task The_endpoints_of_a_signed_in_account_refuse_a_caller_who_is_not()
     {
         await using var host = await StartAsync();
@@ -665,7 +689,7 @@ public sealed class MfaEndpointTests
 
     public sealed class LoggedTurnOff(StepLog log) : MfaTurnOffEndpoint<Customer, CustomerSession>
     {
-        protected override Task CheckAsync(MfaTurnOffRequest request, AuthEndpointContext context)
+        protected override Task CheckAsync(TurnOffMfaRequest request, AuthEndpointContext context)
         {
             log.Add("check");
 

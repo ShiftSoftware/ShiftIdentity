@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using ShiftIdentity.Tests.Infrastructure;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.DTOs;
+using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
 using Xunit;
 
@@ -19,13 +20,19 @@ namespace ShiftIdentity.Tests.Sqlite;
 public abstract partial class ExactAnswers(SqliteIdentityFixture fixture) : IAsyncLifetime
 {
     protected const string InvalidRequest = """400 {"kind":"refused","code":0,"passwordFailure":null}""";
+    protected const string InvalidProof = """400 {"kind":"refused","code":1,"passwordFailure":null}""";
     protected const string InvalidGrant = """400 {"kind":"refused","code":2,"passwordFailure":null}""";
     protected const string Stale = """409 {"kind":"refused","code":3,"passwordFailure":null}""";
+    protected const string AttemptsExhausted = """400 {"kind":"refused","code":5,"passwordFailure":null}""";
     protected const string AccountUnavailable = """400 {"kind":"refused","code":6,"passwordFailure":null}""";
+    protected const string ClientDenied = """400 {"kind":"refused","code":7,"passwordFailure":null}""";
     protected const string Unavailable = """503 {"kind":"refused","code":8,"passwordFailure":null}""";
     protected const string SignInAgain = """403 {"kind":"refused","code":11,"passwordFailure":null}""";
 
     private protected ControlledClock Clock { get; } = new(new(2026, 1, 5, 9, 0, 0, TimeSpan.Zero));
+
+    /// <summary>Whether the user starts with an authenticator.</summary>
+    protected virtual bool Mfa => false;
 
     protected static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -33,7 +40,7 @@ public abstract partial class ExactAnswers(SqliteIdentityFixture fixture) : IAsy
     {
         fixture.Clock = Clock;
 
-        await fixture.ResetAsync();
+        await fixture.ResetAsync(mfa: Mfa);
 
         fixture.RotateRefreshTokens(true);
     }
@@ -78,15 +85,22 @@ public abstract partial class ExactAnswers(SqliteIdentityFixture fixture) : IAsy
     }
 
     /// <summary>The answer is a new session of the user, every field of it in its place.</summary>
-    protected void AssertSession(TokenDTO signedIn, string answer)
+    protected void AssertSession(TokenDTO signedIn, string answer) =>
+        Assert.Equal("200 " + SessionOf(signedIn), Tokens().Replace(answer, "oken\":\"…\""));
+
+    /// <summary>The answer is a change of the authenticator with a new session of the user, every field of it in its place.</summary>
+    protected void AssertMfaChanged(TokenDTO signedIn, string answer) =>
+        Assert.Equal(
+            $$"""200 {"kind":"mfaChanged","continuation":{{SessionOf(signedIn)}},"passwordAlsoChanged":false}""",
+            Tokens().Replace(answer, "oken\":\"…\""));
+
+    private string SessionOf(TokenDTO signedIn)
     {
         var user = $$"""{"id":"{{signedIn.UserData.ID}}","username":"{{fixture.Username}}","fullName":"{{signedIn.UserData.FullName}}","emails":null""";
 
-        Assert.Equal(
-            """200 {"kind":"session","session":{"token":"…","tokenLifeTimeInSeconds":900,"refreshToken":"…","refreshTokenLifeTimeInSeconds":2592000""" +
+        return """{"kind":"session","session":{"token":"…","tokenLifeTimeInSeconds":900,"refreshToken":"…","refreshTokenLifeTimeInSeconds":2592000""" +
             $$""","flow":0,"userData":{{user}}""" +
-            ""","phones":null,"userSignature":null,"companyType":0}}}""",
-            Tokens().Replace(answer, "oken\":\"…\""));
+            ""","phones":null,"userSignature":null,"companyType":0}}}""";
     }
 
     protected async Task UpdateUserAsync(Action<User> change)
@@ -94,6 +108,15 @@ public abstract partial class ExactAnswers(SqliteIdentityFixture fixture) : IAsy
         await using var db = fixture.CreateContext();
 
         change(await db.Users.SingleAsync(x => x.ID == fixture.UserID, Ct));
+
+        await db.SaveChangesAsync(Ct);
+    }
+
+    protected async Task UpdateStateAsync(Action<UserSecurityState> change)
+    {
+        await using var db = fixture.CreateContext();
+
+        change(await db.Set<UserSecurityState>().SingleAsync(x => x.UserID == fixture.UserID, Ct));
 
         await db.SaveChangesAsync(Ct);
     }

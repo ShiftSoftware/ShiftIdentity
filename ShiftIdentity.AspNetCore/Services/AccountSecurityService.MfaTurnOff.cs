@@ -1,5 +1,6 @@
 using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
+using ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Core;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
@@ -70,19 +71,19 @@ internal static partial class AccountSecurityService
         }, ct);
     });
 
-    internal static Task<AuthOutcome> TurnOffOwnMfaAsync(IdentityAdmissionServices services, string? authorization,
-        TurnOffMfaRequest request, CancellationToken ct) => AtBoundary(async () =>
+    /// <summary>
+    /// What the ready-made endpoint of turning it off runs for a user of the authority: the user's admission, with the checks of
+    /// the signed-in session and of what the user owes before the code, and the audit row and the new session after it.
+    /// </summary>
+    internal static Task<AuthOutcome> TurnOffOwnMfaAsync(IdentityAdmissionServices services, IdentityEndpointHost host, string code,
+        CancellationToken ct)
     {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
+        var signedIn = host.SignedIn;
 
-        var signedIn = ReadSignedIn(services, authorization);
-
-        if (signedIn is null)
-            return Refuse(AuthenticationFailure.InvalidGrant);
-
-        return await services.Store.AdmitAsync<AuthOutcome>(signedIn.Proof.UserID, null, services.Client, async unit =>
+        return services.Store.AdmitAsync<AuthOutcome>(signedIn.Proof.UserID, null, services.Client, async unit =>
         {
+            host.Admitted(unit.User);
+
             var refusal = SignedInRefusal(services, unit, signedIn);
 
             if (refusal is not null)
@@ -103,7 +104,7 @@ internal static partial class AccountSecurityService
             if (unit.Security.ProtectedTotpSecret is not null && MfaMandatory(unit))
                 return Refuse(AuthenticationFailure.ClientDenied);
 
-            if (new IdentityAuthenticatorFlow(services, unit, now).TurnOff(request.Code) is { } refused)
+            if (new IdentityAuthenticatorFlow(services, unit, now).TurnOff(code) is { } refused)
                 return refused;
 
             unit.Audit("MfaTurnedOff", now);
@@ -117,7 +118,7 @@ internal static partial class AccountSecurityService
                 ? Restricted(next, now)
                 : await IssueAsync(services, unit, Proof(unit, services, true, now), now, ct, replaces: signedIn.SessionID));
         }, ct);
-    });
+    }
 
     /// <summary>
     /// Removes the authenticator and any recovery in progress: the factor generation advances, the protected secret and

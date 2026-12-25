@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
@@ -17,14 +16,13 @@ public class MfaStatusEndpoint<TAccount, TSession> : AuthEndpoint<AuthNoRequest,
     /// <inheritdoc/>
     public override async Task<AuthEndpointResult<MfaStatusAnswer>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var host = context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>();
 
         await CheckAsync(context);
 
-        var account = await services.SignedInAccountAsync(context);
-        var state = await services.Security.ReadAsync(account.ID, context.CancellationToken);
+        var caller = await host.SignedInAsync(context);
 
-        return AuthEndpointResult<MfaStatusAnswer>.Ok(new() { Enrolled = state.HasAuthenticator });
+        return AuthEndpointResult<MfaStatusAnswer>.Ok(await host.MfaStatusAsync(caller, context.CancellationToken));
     }
 
     /// <summary>The host's own check, before the account is read. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>
