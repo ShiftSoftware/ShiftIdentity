@@ -174,6 +174,7 @@ public static class ShiftAuthServiceCollectionExtensions
         }
 
         services.AddScoped<AccountServices<TAccount, TSession>>();
+        services.AddScoped<AuthEndpointHost<TAccount, TSession>>(x => x.GetRequiredService<AccountServices<TAccount, TSession>>());
     }
 
     // PhoneCodes and EmailCodes are there for the host's own endpoints too, under the same limits.

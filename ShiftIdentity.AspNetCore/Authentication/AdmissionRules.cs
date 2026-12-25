@@ -371,25 +371,22 @@ internal static class AdmissionRules
         {
             return await action();
         }
-        catch (IdentitySecurityConflictException)
+        catch (Exception e) when (RefusalOf(e) is not null)
         {
-            return Refuse(AuthenticationFailure.StaleOperation);
-        }
-        catch (IdentitySecurityUnavailableException)
-        {
-            return Refuse(AuthenticationFailure.Unavailable);
-        }
-        catch (ShiftSoftware.ShiftIdentity.Auth.Sessions.AuthSessionUnavailableException)
-        {
-            return Refuse(AuthenticationFailure.Unavailable);
-        }
-        catch (CryptographicException)
-        {
-            return Refuse(AuthenticationFailure.Unavailable);
-        }
-        catch (OperationCanceledException)
-        {
-            return Refuse(AuthenticationFailure.Unavailable);
+            return RefusalOf(e)!;
         }
     }
+
+    /// <summary>What the authority answers when a call failed so; null for an exception that is the host's to handle.</summary>
+    internal static AuthenticationRefused? RefusalOf(Exception exception) => exception switch
+    {
+        IdentitySecurityConflictException => Refuse(AuthenticationFailure.StaleOperation),
+
+        IdentitySecurityUnavailableException or
+        ShiftSoftware.ShiftIdentity.Auth.Sessions.AuthSessionUnavailableException or
+        CryptographicException or
+        OperationCanceledException => Refuse(AuthenticationFailure.Unavailable),
+
+        _ => null,
+    };
 }

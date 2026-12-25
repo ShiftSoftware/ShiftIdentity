@@ -8,29 +8,47 @@ using static ShiftSoftware.ShiftIdentity.AspNetCore.Authentication.AdmissionRule
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 
 /// <summary>
-/// Signed-in devices: an account's own list and sign-outs, an administrator's for a user, and logging out by refresh
-/// token. Every change runs in an admission, under the user's lock, and is audited. Devices are stored only while refresh
-/// tokens are rotated: with rotation off the list is empty and a sign-out has no device to end, while an administrator's
-/// sign-out everywhere still ends every device through the security version.
+/// Signed-in devices: an administrator's list and sign-outs for a user, and what the account's own list reads. The account's
+/// own sign-outs are the ready-made endpoints over <see cref="IdentityDevicesFlow"/> and <see cref="IdentitySignOutFlow"/>.
+/// Every change runs in an admission, under the user's lock, and is audited. Devices are stored only while refresh tokens are
+/// rotated: with rotation off the list is empty and a sign-out has no device to end, while an administrator's sign-out
+/// everywhere still ends every device through the security version.
 /// </summary>
 internal static partial class AccountSecurityService
 {
-    /// <summary>
-    /// The signed-in account's devices, or, with <paramref name="userKey"/>, a user's for an operator who can read users.
-    /// </summary>
+    /// <summary>The devices of a user, for an operator who can read users.</summary>
     internal static Task<AuthOutcome> ReadDevicesAsync(IdentityAdmissionServices services, string? authorization,
-        string? userKey, CancellationToken ct) => AtBoundary(async () =>
+        string userKey, CancellationToken ct) => AtBoundary(async () =>
     {
         var signedIn = ReadSignedIn(services, authorization);
 
         if (signedIn is null || signedIn.Proof.External)
             return Refuse(AuthenticationFailure.InvalidGrant);
 
-        var target = userKey is null ? signedIn.Proof.UserID : UserFromKey(services, userKey);
+        var target = UserFromKey(services, userKey);
 
         if (target <= 0)
             return Refuse(AuthenticationFailure.InvalidRequest);
 
+        var read = await DevicesOfAsync(services, signedIn, target, ct);
+
+        if (read.Refusal is { } refusal)
+            return refusal;
+
+        var current = target == signedIn.Proof.UserID ? signedIn.SessionID : null;
+
+        return new SignedInDevicesRead(read.Devices
+            .Select(x => DeviceView(services, x, read.Apps, current))
+            .ToList());
+    });
+
+    /// <summary>
+    /// The devices of the signed-in account itself, or of another user when the account can read users, with the names of the
+    /// apps they signed in to.
+    /// </summary>
+    internal static async Task<DevicesRead> DevicesOfAsync(IdentityAdmissionServices services, SignedInContext signedIn, long target,
+        CancellationToken ct)
+    {
         var self = target == signedIn.Proof.UserID;
 
         var refusal = await services.Store.AdmitAdminAsync<AuthenticationRefused?>(signedIn.Proof.UserID, target, services.Client,
@@ -39,59 +57,21 @@ internal static partial class AccountSecurityService
                 : ActorRefusal(services, actor, signedIn, permissions => permissions.CanRead(ShiftIdentityActions.Users), requireRecent: false)),
             ct);
 
-        if (refusal is not null)
-            return refusal;
+        var none = new Dictionary<string, string>();
 
-        if (!services.Options.RotateRefreshTokens)
-            return new SignedInDevicesRead([]);
+        if (refusal is not null || !services.Options.RotateRefreshTokens)
+            return new(refusal, [], none);
 
         var sessions = await services.Sessions.ListAsync(target, ct);
         var apps = await services.Store.ReadAppNamesAsync(sessions.Select(x => x.ClientID).Distinct().ToList(), ct);
-        var current = self ? signedIn.SessionID : null;
 
-        return new SignedInDevicesRead(sessions
-            .Select(x => DeviceView(services, x, apps, current))
-            .ToList());
-    });
+        return new(null, sessions, apps);
+    }
 
-    /// <summary>Signs out one of the signed-in account's own devices: another one, or the one asking.</summary>
-    internal static Task<AuthOutcome> SignOutDeviceAsync(IdentityAdmissionServices services, string? authorization,
-        SignOutDeviceRequest request, CancellationToken ct) => AtBoundary(async () =>
-    {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
-        var signedIn = ReadSignedIn(services, authorization);
-
-        if (signedIn is null || signedIn.Proof.External)
-            return Refuse(AuthenticationFailure.InvalidGrant);
-
-        return await new IdentityDevicesFlow(services, signedIn).SignOutDeviceAsync(request.SessionID, ct);
-    });
-
-    /// <summary>
-    /// Signs out every other device of the signed-in account and refreshes the device asking. It sends its refresh token
-    /// too, of the same session as its access token: with an access token alone, a thief could keep taking new sessions
-    /// from here. The refresh token it sent follows the rules of any refresh. A token that does not match, or has
-    /// expired, ends nothing.
-    /// </summary>
-    internal static Task<AuthOutcome> SignOutOtherDevicesAsync(IdentityAdmissionServices services, string? authorization,
-        SignOutOtherDevicesRequest request, CancellationToken ct) => AtBoundary(async () =>
-    {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
-        var signedIn = ReadSignedIn(services, authorization);
-
-        if (signedIn is null || signedIn.Proof.External)
-            return Refuse(AuthenticationFailure.InvalidGrant);
-
-        if (!services.Options.RotateRefreshTokens)
-            return await services.Store.AdmitAsync<AuthOutcome>(signedIn.Proof.UserID, null, services.Client, unit =>
-                Task.FromResult(SignedInRefusal(services, unit, signedIn) ?? (AuthOutcome)new DevicesSignedOut(0)), ct);
-
-        return await new IdentityDevicesFlow(services, signedIn).SignOutOtherDevicesAsync(request.RefreshToken, ct);
-    });
+    internal sealed record DevicesRead(
+        AuthenticationRefused? Refusal,
+        IReadOnlyList<UserSession> Devices,
+        IReadOnlyDictionary<string, string> Apps);
 
     /// <summary>An administrator signs out one device of a user (the user-edit right).</summary>
     internal static Task<AuthOutcome> AdminSignOutDeviceAsync(IdentityAdmissionServices services, string? authorization,
@@ -164,23 +144,6 @@ internal static partial class AccountSecurityService
         }, ct);
     });
 
-    /// <summary>
-    /// Logs out the device that holds the refresh token. It needs no access token, so a device whose access token expired
-    /// still logs out. With rotation on, a token that names a session ends it; a token without one (issued before rotation
-    /// was turned on, or while it was off) is recorded as used, so it can no longer start a session, and the session it
-    /// started, if any, ends. With rotation off nothing is stored, and there is nothing to end.
-    /// </summary>
-    internal static Task<AuthOutcome> LogOutAsync(IdentityAdmissionServices services, LogOutRequest request,
-        CancellationToken ct) => AtBoundary(async () =>
-    {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
-        var ended = await new IdentitySignOutFlow(services).SignOutAsync(request.RefreshToken, ct);
-
-        return new DevicesSignedOut(ended ? 1 : 0);
-    });
-
     private static bool CanEditUsers(ShiftSoftware.TypeAuth.Core.TypeAuthContext permissions) =>
         permissions.CanWrite(ShiftIdentityActions.Users);
 
@@ -199,17 +162,26 @@ internal static partial class AccountSecurityService
     private static SignedInDeviceView DeviceView(IdentityAdmissionServices services, UserSession session,
         IReadOnlyDictionary<string, string> apps, long? current)
     {
-        var (browser, operatingSystem) = UserAgentReader.Read(session.UserAgent);
+        var device = DescribeDevice(services, session, apps);
 
         return new SignedInDeviceView(
             session.ID,
-            AppName(services, session.ClientID, apps),
+            device.App,
             session.Provider,
-            browser,
-            operatingSystem,
+            device.Browser,
+            device.OperatingSystem,
             session.SignedInAt,
             session.LastSeenAt,
             session.ID == current);
+    }
+
+    /// <summary>What the list says of a device: its app, and the browser and system its User-Agent names.</summary>
+    internal static (string App, string? Browser, string? OperatingSystem) DescribeDevice(IdentityAdmissionServices services,
+        UserSession session, IReadOnlyDictionary<string, string> apps)
+    {
+        var (browser, operatingSystem) = UserAgentReader.Read(session.UserAgent);
+
+        return (AppName(services, session.ClientID, apps), browser, operatingSystem);
     }
 
     // A screen signed in with a code is named as the host named its client; an app by its display name.

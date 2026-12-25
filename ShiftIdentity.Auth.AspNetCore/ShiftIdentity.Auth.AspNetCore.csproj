@@ -55,6 +55,8 @@
 
 	<ItemGroup>
 		<InternalsVisibleTo Include="ShiftIdentity.Auth.AspNetCore.Tests" />
+		<!-- ShiftIdentity's own sign-in runs the endpoint classes on its own AuthEndpointHost. -->
+		<InternalsVisibleTo Include="ShiftSoftware.ShiftIdentity.AspNetCore" />
 	</ItemGroup>
 
 </Project>

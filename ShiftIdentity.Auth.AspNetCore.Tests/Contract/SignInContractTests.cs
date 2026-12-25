@@ -17,8 +17,8 @@ public sealed class SignInContractTests : SignInContract, IAsyncLifetime
 
     protected override string Username => Flow.Email;
 
-    // What a refusal says beside its code, and the device's own ID, which the app gave at the sign-in.
-    protected override IReadOnlyCollection<string> OwnFields => ["Reason", "Message", "Devices.DeviceID"];
+    // What a refusal says beside its code.
+    protected override IReadOnlyCollection<string> OwnFields => ["Reason", "Message"];
 
     protected override DateTimeOffset Now => clock.GetUtcNow();
 

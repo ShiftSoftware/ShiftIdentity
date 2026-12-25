@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using System.Security.Claims;
 
@@ -27,6 +28,9 @@ public sealed class AuthEndpointContext
 
     /// <summary>Cancelled when the client goes away.</summary>
     public CancellationToken CancellationToken => HttpContext.RequestAborted;
+
+    /// <summary>The device that asks, once an endpoint has checked who is signed in.</summary>
+    internal AuthSignedInDevice? SignedIn { get; set; }
 
     /// <summary>The package's refusals, said in the request's language.</summary>
     internal AuthAnswers Answers => Services.GetRequiredService<AuthAnswers>();

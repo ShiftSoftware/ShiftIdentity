@@ -1,0 +1,58 @@
+using ShiftSoftware.ShiftIdentity.Auth.Accounts;
+using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
+using ShiftSoftware.ShiftIdentity.Auth.Sessions;
+
+namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
+
+/// <summary>
+/// What a ready-made endpoint asks of the host it runs on: who calls, what the host adds to an answer, and how it says a
+/// refusal. The accounts of <c>AddShiftAuthEndpoints</c> have one, and ShiftIdentity has its own, so both run the same
+/// endpoint classes. The steps of the sign-in logic are in the flows. One for each request.
+/// </summary>
+/// <typeparam name="TAccount">The host's account entity.</typeparam>
+/// <typeparam name="TSession">The host's session entity.</typeparam>
+internal abstract class AuthEndpointHost<TAccount, TSession>
+    where TAccount : class, IAuthAccount
+    where TSession : AuthSession<TSession>, new()
+{
+    /// <summary>
+    /// The signed-in caller of the request, or a refusal. A host whose flows check the account in their own transaction reads
+    /// only the access token here.
+    /// </summary>
+    public abstract Task<AuthCaller<TAccount>> SignedInAsync(AuthEndpointContext context);
+
+    /// <summary>The sessions of the caller's devices, the most recently used first.</summary>
+    public abstract Task<IReadOnlyList<TSession>> DevicesAsync(AuthCaller<TAccount> caller, CancellationToken cancellationToken);
+
+    /// <summary>Fills what the host knows of a device and the package does not, such as its app and browser.</summary>
+    public virtual void Describe(TSession session, SessionView view)
+    {
+    }
+
+    /// <summary>What the session methods get for a refresh token.</summary>
+    public abstract AuthSessionHooks<TSession, TAccount> HooksFor(string refreshToken);
+
+    /// <summary>The answer that gives the caller's device its new tokens.</summary>
+    public abstract Task<SignInAnswer> SessionAnswerAsync(AuthCaller<TAccount> caller, AuthTokens tokens, CancellationToken cancellationToken);
+
+    /// <summary>A refusal to throw.</summary>
+    public abstract Exception Refuse(AuthResultCode code);
+
+    /// <summary>The refusal of a session that ended for <paramref name="reason"/>, to throw.</summary>
+    public abstract Task<Exception> RefuseEndedAsync(long accountID, SessionRevokeReason? reason, CancellationToken cancellationToken);
+}
+
+/// <summary>A signed-in caller: the device that asks, and its account.</summary>
+internal sealed class AuthCaller<TAccount>(AuthSignedInDevice device)
+    where TAccount : class, IAuthAccount
+{
+    public AuthSignedInDevice Device { get; } = device;
+
+    /// <summary>The account; set by the check of the caller, or by the flow of a host that reads it under its lock.</summary>
+    public TAccount Account
+    {
+        get => field ?? throw new InvalidOperationException("The caller's account was not read.");
+        set;
+    }
+}

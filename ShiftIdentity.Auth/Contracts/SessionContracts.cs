@@ -1,5 +1,6 @@
 using ShiftSoftware.ShiftEntity.Model.Validation;
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Contracts;
 
@@ -52,12 +53,13 @@ public record SessionView
     /// <summary>Whether this is the device asking.</summary>
     public bool Current { get; set; }
 
-    /// <summary>The device's own ID, when its app sent one.</summary>
+    /// <summary>The device's own ID; left out when its app sent none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DeviceID { get; set; }
 }
 
 /// <summary>Signs out one device of the signed-in account.</summary>
-public record SignOutSessionRequest : IShiftEntityValidatable
+public record SignOutDeviceRequest : IShiftEntityValidatable
 {
     /// <summary>The session, as <see cref="SessionView.ID"/> has it.</summary>
     [Range(1, long.MaxValue)]
@@ -65,7 +67,7 @@ public record SignOutSessionRequest : IShiftEntityValidatable
 }
 
 /// <summary>Signs out every other device of the account.</summary>
-public record SignOutOthersRequest : IShiftEntityValidatable
+public record SignOutOtherDevicesRequest : IShiftEntityValidatable
 {
     /// <summary>
     /// This device's refresh token, of the same session as its access token. It is replaced, so a copy of it is signed out

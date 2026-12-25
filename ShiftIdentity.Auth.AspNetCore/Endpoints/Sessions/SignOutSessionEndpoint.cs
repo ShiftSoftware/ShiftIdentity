@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
@@ -14,34 +13,30 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Sessions;
 /// <remarks>The steps, in order: <see cref="CheckAsync"/>, the account, the sign-out, <see cref="OnSignedOutAsync"/>.</remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
-public class SignOutSessionEndpoint<TAccount, TSession> : AuthEndpoint<SignOutSessionRequest, DevicesSignedOutAnswer>
+public class SignOutSessionEndpoint<TAccount, TSession> : AuthEndpoint<SignOutDeviceRequest, DevicesSignedOutAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<DevicesSignedOutAnswer>> HandleAsync(SignOutSessionRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<DevicesSignedOutAnswer>> HandleAsync(SignOutDeviceRequest request, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var host = context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>();
         var flow = context.Services.GetRequiredService<AuthDevicesFlow<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
-        var account = await services.SignedInAccountAsync(context);
-
-        var signedOut = await flow.SignOutAsync(
-            new(account.ID, context.User.SessionID()),
-            request.SessionID,
-            context.CancellationToken);
+        var caller = await host.SignedInAsync(context);
+        var signedOut = await flow.SignOutAsync(caller.Device, request.SessionID, context.CancellationToken);
 
         if (signedOut)
-            await OnSignedOutAsync(request, account, context);
+            await OnSignedOutAsync(request, caller.Account, context);
 
         return AuthEndpointResult<DevicesSignedOutAnswer>.Ok(new() { Count = signedOut ? 1 : 0 });
     }
 
     /// <summary>The host's own check, before the account is read. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>
-    protected virtual Task CheckAsync(SignOutSessionRequest request, AuthEndpointContext context) => Task.CompletedTask;
+    protected virtual Task CheckAsync(SignOutDeviceRequest request, AuthEndpointContext context) => Task.CompletedTask;
 
     /// <summary>The host's own work after this call signed the device out.</summary>
-    protected virtual Task OnSignedOutAsync(SignOutSessionRequest request, TAccount account, AuthEndpointContext context) => Task.CompletedTask;
+    protected virtual Task OnSignedOutAsync(SignOutDeviceRequest request, TAccount account, AuthEndpointContext context) => Task.CompletedTask;
 }

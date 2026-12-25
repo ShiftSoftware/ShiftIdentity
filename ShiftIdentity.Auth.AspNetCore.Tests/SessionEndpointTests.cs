@@ -32,7 +32,10 @@ public sealed class SessionEndpointTests
 
         // The most recently used first.
         Assert.Equal(("phone-1", false), (list[0].Get("DeviceID").GetString(), list[0].Get("Current").GetBoolean()));
-        Assert.Equal(((string?)null, true), (list[1].Get("DeviceID").GetString(), list[1].Get("Current").GetBoolean()));
+        Assert.True(list[1].Get("Current").GetBoolean());
+
+        // Left out when the app sent none.
+        Assert.False(list[1].TryGetProperty("DeviceID", out _));
         Assert.True(list[0].Get("SignedInAt").GetDateTimeOffset() > DateTimeOffset.UtcNow.AddMinutes(-5));
 
         var id = list[0].Get("ID").GetInt64();
@@ -203,14 +206,14 @@ public sealed class SessionEndpointTests
 
     public sealed class LoggedSignOut(List<string> log) : SignOutSessionEndpoint<Customer, CustomerSession>
     {
-        protected override Task CheckAsync(SignOutSessionRequest request, AuthEndpointContext context)
+        protected override Task CheckAsync(SignOutDeviceRequest request, AuthEndpointContext context)
         {
             log.Add("check");
 
             return Task.CompletedTask;
         }
 
-        protected override Task OnSignedOutAsync(SignOutSessionRequest request, Customer account, AuthEndpointContext context)
+        protected override Task OnSignedOutAsync(SignOutDeviceRequest request, Customer account, AuthEndpointContext context)
         {
             log.Add("signed out");
 
@@ -220,14 +223,14 @@ public sealed class SessionEndpointTests
 
     public sealed class LoggedSignOutOthers(List<string> log) : SignOutOthersEndpoint<Customer, CustomerSession>
     {
-        protected override Task CheckAsync(SignOutOthersRequest request, AuthEndpointContext context)
+        protected override Task CheckAsync(SignOutOtherDevicesRequest request, AuthEndpointContext context)
         {
             log.Add("check");
 
             return Task.CompletedTask;
         }
 
-        protected override Task OnSignedOutAsync(SignOutOthersRequest request, CustomerSession session, AuthEndpointContext context)
+        protected override Task OnSignedOutAsync(SignOutOtherDevicesRequest request, CustomerSession session, AuthEndpointContext context)
         {
             log.Add("signed out others");
 

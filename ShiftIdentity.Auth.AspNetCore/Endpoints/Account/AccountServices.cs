@@ -23,7 +23,7 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 /// What the account endpoints share: the level 2 services, all on the request's one context, and the few steps more than
 /// one endpoint takes. Created once per request.
 /// </summary>
-internal sealed partial class AccountServices<TAccount, TSession>
+internal sealed partial class AccountServices<TAccount, TSession> : AuthEndpointHost<TAccount, TSession>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
 {
@@ -128,6 +128,41 @@ internal sealed partial class AccountServices<TAccount, TSession>
 
         if (!await throttle.ConsumeAsync(key, limit, Options.Throttle.Window, context.CancellationToken))
             throw Answers.Refuse(AuthResultCode.TooManyAttempts);
+    }
+
+    /// <inheritdoc/>
+    public override async Task<AuthCaller<TAccount>> SignedInAsync(AuthEndpointContext context)
+    {
+        var account = await SignedInAccountAsync(context);
+
+        return new(new(account.ID, context.User.SessionID())) { Account = account };
+    }
+
+    /// <inheritdoc/>
+    public override async Task<IReadOnlyList<TSession>> DevicesAsync(AuthCaller<TAccount> caller, CancellationToken cancellationToken)
+    {
+        return await Sessions.ListAsync(caller.Device.AccountID, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public override AuthSessionHooks<TSession, TAccount> HooksFor(string refreshToken)
+    {
+        return SessionHooks(ProviderOf(refreshToken));
+    }
+
+    /// <inheritdoc/>
+    public override async Task<SignInAnswer> SessionAnswerAsync(AuthCaller<TAccount> caller, AuthTokens tokens, CancellationToken cancellationToken)
+    {
+        return new() { Session = await TokensOfAsync(caller.Account, tokens, cancellationToken) };
+    }
+
+    /// <inheritdoc/>
+    public override Exception Refuse(AuthResultCode code) => Answers.Refuse(code);
+
+    /// <inheritdoc/>
+    public override async Task<Exception> RefuseEndedAsync(long accountID, SessionRevokeReason? reason, CancellationToken cancellationToken)
+    {
+        return Answers.Refuse(await EndedAsync(accountID, reason, cancellationToken));
     }
 
     /// <summary>The signed-in account of the request, its session still live and itself still allowed to sign in.</summary>

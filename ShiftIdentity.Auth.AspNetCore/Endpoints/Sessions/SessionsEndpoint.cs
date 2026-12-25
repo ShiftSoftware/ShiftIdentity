@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using ShiftMapper;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Mapping;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
@@ -36,12 +35,15 @@ public class SessionsEndpoint<TAccount, TSession, TView> : AuthEndpoint<AuthNoRe
     /// <inheritdoc/>
     public override async Task<AuthEndpointResult<DevicesAnswer<TView>>> HandleAsync(AuthNoRequest request, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var host = context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>();
 
         await CheckAsync(context);
 
-        var account = await services.SignedInAccountAsync(context);
-        var sessions = await services.Sessions.ListAsync(account.ID, context.CancellationToken);
+        var caller = await host.SignedInAsync(context);
+
+        context.SignedIn = caller.Device;
+
+        var sessions = await host.DevicesAsync(caller, context.CancellationToken);
         var views = new List<TView>(sessions.Count);
 
         foreach (var session in sessions)
@@ -56,14 +58,15 @@ public class SessionsEndpoint<TAccount, TSession, TView> : AuthEndpoint<AuthNoRe
     /// <summary>Makes one device's answer. The base maps the host's extra fields; an override adds to it.</summary>
     protected virtual Task<TView> ToResponseAsync(TSession session, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
-
+        // Asked for only when a host extended the view: without that there is nothing to map and the host may have no mapper.
         var view = typeof(TView) == typeof(SessionView)
             ? new TView()
-            : services.Mapper.Map<TSession, TView>(session);
+            : context.Services.GetRequiredService<IMapper>().Map<TSession, TView>(session);
+
+        context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>().Describe(session, view);
 
         view.ID = session.ID;
-        view.Current = session.ID == context.User.SessionID();
+        view.Current = session.ID == (context.SignedIn is { } asking ? asking.SessionID : context.User.SessionID());
         view.DeviceID = session.DeviceID;
         view.SignedInAt = session.SignedInAt;
         view.LastSeenAt = session.LastSeenAt;

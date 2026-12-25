@@ -26,6 +26,7 @@ internal static class AdmissionEndpoints
         // keep their direct writes. The operator is read from the current request.
         services.AddHttpContextAccessor();
         services.AddScoped<Data.Services.IUserAccountAuthority, AdmissionUserAccountAuthority>();
+        services.AddAuthoritySignInEndpoints();
         services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, OperationAuthenticationHandler>(
             OperationAuthenticationHandler.SchemeName, _ => { });
         services.AddAuthorizationBuilder().AddPolicy("IdentityLoginContinuation", policy =>
