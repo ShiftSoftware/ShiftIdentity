@@ -7,6 +7,9 @@ using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.DTOs;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
+using CancelOperationRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.CancelOperationRequest;
+using CompleteMfaRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.CompleteMfaRequest;
+using PasswordLoginRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.PasswordLoginRequest;
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 
@@ -80,6 +83,48 @@ internal sealed class IdentityEndpointHost(IdentityAdmissionServices services) :
     // The flow answers it from the admission, which knows what the user owes.
     public override SignInAnswer HeldAnswer() => throw Refuse(AuthResultCode.SessionHeld);
 
+    public override async Task<AuthSignInResult<User, UserSession>> SignInAsync(PasswordLoginRequest request,
+        Func<User, Task<bool>> canSignIn, AuthEndpointContext context)
+    {
+        var answer = await AuthService.BeginLoginAsync(
+            services,
+            request.Username,
+            request.Password,
+            request.CodeChallenge,
+            canSignIn,
+            context.CancellationToken);
+
+        return new(SignInAnswerOf(answer));
+    }
+
+    public override async Task<AuthSignInResult<User, UserSession>> SignInWithCodeAsync(CompleteMfaRequest request,
+        Func<User, Task<bool>> canSignIn, AuthEndpointContext context)
+    {
+        var answer = await AuthService.CompleteLoginMfaAsync(
+            services,
+            HandleOf(context),
+            request.Code,
+            request.CodeVerifier,
+            canSignIn,
+            context.CancellationToken);
+
+        return new(SignInAnswerOf(answer));
+    }
+
+    public override async Task<User> CancelAsync(CancelOperationRequest request, AuthEndpointContext context)
+    {
+        User? user = null;
+
+        var answer = await AccountSecurityService.CancelAsync(
+            services,
+            HandleOf(context),
+            request.CodeVerifier,
+            cancelled => user = cancelled,
+            context.CancellationToken);
+
+        return answer is OperationCancelled ? user! : throw new AuthorityAnswerException(answer);
+    }
+
     public override async Task<MfaStatusAnswer> MfaStatusAsync(AuthCaller<User> caller, CancellationToken cancellationToken)
     {
         var answer = await AccountSecurityService.ReadAuthenticatorAsync(services, SignedIn, cancellationToken);
@@ -111,6 +156,16 @@ internal sealed class IdentityEndpointHost(IdentityAdmissionServices services) :
     // The flows answer it from the admission, which knows the user.
     public override Task<Exception> RefuseEndedAsync(long accountID, SessionRevokeReason? reason, CancellationToken cancellationToken) =>
         Task.FromResult(Refuse(AuthResultCode.SessionEnded));
+
+    // The route's policy let the request through, so the header is "Operation " and the handle.
+    private static string HandleOf(AuthEndpointContext context) => context.HttpContext.Request.Headers.Authorization.ToString()[10..];
+
+    private static SignInAnswer SignInAnswerOf(AuthOutcome answer) => answer switch
+    {
+        SessionIssued issued => new AuthoritySessionAnswer { Session = issued.Session },
+        ChallengeRequired owed => new AuthorityChallengeAnswer { Challenge = owed.Challenge },
+        _ => throw new AuthorityAnswerException(answer),
+    };
 }
 
 /// <summary>A session of the authority: its tokens say more of the user than the package's.</summary>
@@ -119,6 +174,14 @@ internal sealed record AuthoritySessionAnswer : SignInAnswer
     protected override string GetKind() => "session";
 
     public new required TokenDTO Session { get; init; }
+}
+
+/// <summary>A step a user of the authority still owes.</summary>
+internal sealed record AuthorityChallengeAnswer : SignInAnswer
+{
+    protected override string GetKind() => "challenge";
+
+    public new required AuthenticationChallenge Challenge { get; init; }
 }
 
 /// <summary>

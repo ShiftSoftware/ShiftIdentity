@@ -13,21 +13,22 @@ using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
+using PasswordLoginRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.PasswordLoginRequest;
 using SignOutOtherDevicesRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.SignOutOtherDevicesRequest;
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 
 /// <summary>
 /// The authority's routes that ShiftIdentity.Auth.AspNetCore has a ready-made endpoint for, mapped through that package
-/// under the same names. The refresh, signing out, the devices, and the authenticator's status and turning it off are the
-/// package's own endpoint classes, on the authority's <see cref="IdentityEndpointHost"/> and flows. The two of the login are
-/// still classes of the authority, whose body is an <see cref="AuthOutcome"/>.
+/// under the same names. They are the package's own endpoint classes, on the authority's <see cref="IdentityEndpointHost"/>
+/// and flows.
 /// </summary>
 internal static class AuthoritySignInEndpoints
 {
     private static readonly AuthEndpointSet Set = new AuthEndpointSet()
-        .Add<LoginEndpoint>(AuthEndpoints.SignIn, AuthEndpointGroups.Account, "POST", IdentityV2Routes.Login)
-        .Add<LoginMfaEndpoint>(AuthEndpoints.SignInMfa, AuthEndpointGroups.Account, "POST", IdentityV2Routes.LoginMfa)
+        .Add<SignInEndpoint<User, UserSession, PasswordLoginRequest>>(AuthEndpoints.SignIn, AuthEndpointGroups.Account, "POST", IdentityV2Routes.Login)
+        .Add<MfaSignInEndpoint<User, UserSession>>(AuthEndpoints.SignInMfa, AuthEndpointGroups.Account, "POST", IdentityV2Routes.LoginMfa)
+        .Add<CancelOperationEndpoint<User, UserSession>>(AuthEndpoints.CancelOperation, AuthEndpointGroups.Account, "POST", IdentityV2Routes.OperationsCancel)
         .Add<RefreshEndpoint<User, UserSession>>(AuthEndpoints.Refresh, AuthEndpointGroups.Account, "POST", IdentityV2Routes.Refresh)
         .Add<SignOutEndpoint<User, UserSession>>(AuthEndpoints.SignOut, AuthEndpointGroups.Account, "POST", IdentityV2Routes.Logout)
         .Add<SessionsEndpoint<User, UserSession>>(AuthEndpoints.Sessions, AuthEndpointGroups.Sessions, "GET", IdentityV2Routes.Sessions)
@@ -64,40 +65,8 @@ internal static class AuthoritySignInEndpoints
             options.Endpoints[AuthEndpoints.SignOut] = sessionRoutes;
 
             options.Configure(AuthEndpoints.SignInMfa, x => x.RequireAuthorization("IdentityLoginContinuation"));
+            options.Configure(AuthEndpoints.CancelOperation, x => x.RequireAuthorization("IdentityOperation"));
         });
-    }
-}
-
-/// <summary>An endpoint whose answer is an outcome of the authority, with the status code the authority gives it.</summary>
-internal abstract class AuthorityEndpoint<TRequest> : AuthEndpoint<TRequest, AuthOutcome>
-    where TRequest : class
-{
-    public sealed override async Task<AuthEndpointResult<AuthOutcome>> HandleAsync(TRequest request, AuthEndpointContext context)
-    {
-        var outcome = await RunAsync(request, context.HttpContext.Request, context.CancellationToken);
-
-        return AuthEndpointResult<AuthOutcome>.Ok(outcome, AdmissionEndpoints.StatusOf(outcome));
-    }
-
-    protected abstract Task<AuthOutcome> RunAsync(TRequest request, HttpRequest http, CancellationToken ct);
-}
-
-internal sealed class LoginEndpoint(IdentityAdmissionServices services) : AuthorityEndpoint<PasswordLoginRequest>
-{
-    protected override Task<AuthOutcome> RunAsync(PasswordLoginRequest request, HttpRequest http, CancellationToken ct)
-    {
-        return AuthService.BeginLoginAsync(services, request, ct);
-    }
-}
-
-internal sealed class LoginMfaEndpoint(IdentityAdmissionServices services) : AuthorityEndpoint<CompleteMfaRequest>
-{
-    protected override Task<AuthOutcome> RunAsync(CompleteMfaRequest request, HttpRequest http, CancellationToken ct)
-    {
-        // The policy let the request through, so the header is "Operation " and the handle.
-        var handle = http.Headers.Authorization.ToString()[10..];
-
-        return AuthService.CompleteLoginMfaAsync(services, handle, request, ct);
     }
 }
 

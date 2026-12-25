@@ -41,12 +41,16 @@ public record RegisterRequest : IShiftEntityValidatable
 }
 
 /// <summary>Signs in with a username, an email or a phone, and a password.</summary>
-public record SignInRequest : IShiftEntityValidatable
+public record PasswordLoginRequest : IShiftEntityValidatable
 {
-    /// <summary>The account's username, email or phone.</summary>
+    /// <summary>The account's username, email or phone. The spaces around it do not count.</summary>
     [Required]
     [MaxLength(255)]
-    public string Username { get; init; } = "";
+    public string Username
+    {
+        get;
+        init => field = value?.Trim() ?? "";
+    } = "";
 
     [Required]
     [MaxLength(1024)]
@@ -56,7 +60,11 @@ public record SignInRequest : IShiftEntityValidatable
     [Required]
     [RegularExpression(CodeChallengeFormat.Challenge)]
     public string CodeChallenge { get; init; } = "";
+}
 
+/// <summary><see cref="PasswordLoginRequest"/> to a host that keeps the devices' own IDs. A host derives from it to add its own fields.</summary>
+public record SignInRequest : PasswordLoginRequest
+{
     /// <summary>The device's own ID, when the app has one, kept on the session.</summary>
     [MaxLength(128)]
     public string? DeviceID { get; init; }

@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
-using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
@@ -31,34 +30,21 @@ public class SignInEndpoint<TAccount, TSession> : SignInEndpoint<TAccount, TSess
 public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequest, SignInAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
-    where TRequest : SignInRequest
+    where TRequest : PasswordLoginRequest
 {
     /// <inheritdoc/>
     public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(TRequest request, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var host = context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
-        var (account, state) = await ProveAsync(request, services, context);
+        var result = await host.SignInAsync(request, account => CanSignInAsync(account, context), context);
 
-        // Before every answer, so no later step starts for an account the host refuses.
-        if (!await CanSignInAsync(account, context))
-            throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
+        if (result is { Account: { } account, Session: { } session })
+            await OnSignedInAsync(request, account, session, context);
 
-        if (services.NextStep(account, state, request.CodeChallenge, request.DeviceID) is { } step)
-            return AuthEndpointResult<SignInAnswer>.Ok(step);
-
-        var (session, answer) = await services.StartSessionAsync(
-            account,
-            request.DeviceID,
-            state.SecurityVersion,
-            null,
-            context.CancellationToken);
-
-        await OnSignedInAsync(request, account, session, context);
-
-        return AuthEndpointResult<SignInAnswer>.Ok(answer);
+        return AuthEndpointResult<SignInAnswer>.Ok(result.Answer);
     }
 
     /// <summary>
@@ -78,38 +64,4 @@ public class SignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TReques
     /// this one too.
     /// </summary>
     protected virtual Task OnSignedInAsync(TRequest request, TAccount account, TSession session, AuthEndpointContext context) => Task.CompletedTask;
-
-    // The account whose password was right, and the security state it was right for.
-    private static async Task<(TAccount Account, AuthSecurityState State)> ProveAsync(
-        TRequest request,
-        AccountServices<TAccount, TSession> services,
-        AuthEndpointContext context)
-    {
-        var flow = new AccountPasswordLoginFlow<TAccount, TSession>(services);
-        var username = request.Username.Trim();
-
-        var status = await flow.ProveAsync(
-            KindOf(username),
-            username,
-            request.Password,
-            AccountServices<TAccount, TSession>.AddressOf(context),
-            context.CancellationToken);
-
-        if (AuthResultCodes.Of(status) is { } refusal)
-            throw context.Answers.Refuse(refusal);
-
-        return flow.Proven;
-    }
-
-    // An email has an @. A phone has digits and the signs numbers are written with. Anything else is a username, which a
-    // host gives its accounts through AuthIdentifiers.
-    private static AuthIdentifierKind KindOf(string identifier)
-    {
-        if (identifier.Contains('@'))
-            return AuthIdentifierKind.Email;
-
-        return identifier.Any(char.IsDigit) && identifier.All(x => char.IsDigit(x) || char.IsWhiteSpace(x) || "+-().".Contains(x))
-            ? AuthIdentifierKind.Phone
-            : AuthIdentifierKind.Username;
-    }
 }

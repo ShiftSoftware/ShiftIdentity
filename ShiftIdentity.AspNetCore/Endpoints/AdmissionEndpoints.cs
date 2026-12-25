@@ -82,7 +82,8 @@ internal static class AdmissionEndpoints
             }
             return await next(context);
         });
-        // Sign-in, refresh, sign-out, the account's own devices and its MFA status, as the auth endpoints package maps them.
+        // Sign-in and giving up its steps, refresh, sign-out, the account's own devices, its MFA status and turning MFA off, as
+        // the auth endpoints package maps them.
         group.MapAuthoritySignInEndpoints(sessionRoutes);
         // The redirect sign-in. Identity's page creates a one-time code for an app with Identity's own access token,
         // and the app exchanges the code for a session of its own. v2/refresh renews that session.
@@ -123,9 +124,6 @@ internal static class AdmissionEndpoints
         group.MapPost(IdentityV2Routes.PasswordChangeMfa, async (CompleteMfaRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.CompleteMfaAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
             .RequireAuthorization("IdentityPasswordChange");
-        group.MapPost(IdentityV2Routes.OperationsCancel, async (CancelOperationRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.CancelAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
-            .RequireAuthorization("IdentityOperation");
         group.MapPost(IdentityV2Routes.MfaStart, async (StartMfaRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.BeginMfaAsync(services, context.Request.Headers.Authorization.ToString(), request, ct)));
         group.MapPost(IdentityV2Routes.MfaPassword, async (PasswordChangeProofRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>

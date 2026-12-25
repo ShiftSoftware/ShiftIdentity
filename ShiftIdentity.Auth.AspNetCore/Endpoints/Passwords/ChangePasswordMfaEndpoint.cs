@@ -9,7 +9,7 @@ using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
 
 /// <summary><see cref="ChangePasswordMfaEndpoint{TAccount, TSession, TRequest}"/> with the package's own request.</summary>
-public class ChangePasswordMfaEndpoint<TAccount, TSession> : ChangePasswordMfaEndpoint<TAccount, TSession, MfaCodeRequest>
+public class ChangePasswordMfaEndpoint<TAccount, TSession> : ChangePasswordMfaEndpoint<TAccount, TSession, CompleteMfaRequest>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new();
 
@@ -27,7 +27,7 @@ public class ChangePasswordMfaEndpoint<TAccount, TSession> : ChangePasswordMfaEn
 public class ChangePasswordMfaEndpoint<TAccount, TSession, TRequest> : NewPasswordStepEndpoint<TAccount, TSession, TRequest>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
-    where TRequest : MfaCodeRequest
+    where TRequest : CompleteMfaRequest
 {
     /// <inheritdoc/>
     public override async Task<AuthEndpointResult<PasswordChangeAnswer>> HandleAsync(TRequest request, AuthEndpointContext context)

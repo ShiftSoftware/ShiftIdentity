@@ -28,7 +28,7 @@ public abstract record NextStepRequest : IShiftEntityValidatable
 }
 
 /// <summary>Gives a code of an authenticator: the account's own, or the new one's first.</summary>
-public record MfaCodeRequest : NextStepRequest
+public record CompleteMfaRequest : NextStepRequest
 {
     [Required]
     [RegularExpression("^[0-9]{6,8}$")]

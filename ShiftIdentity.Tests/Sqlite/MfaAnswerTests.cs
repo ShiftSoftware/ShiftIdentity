@@ -1,9 +1,7 @@
-using Microsoft.EntityFrameworkCore;
 using OtpNet;
 using ShiftIdentity.Tests.Infrastructure;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.DTOs;
-using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using Xunit;
 
 namespace ShiftIdentity.Tests.Sqlite;
@@ -212,9 +210,6 @@ public sealed class MfaAnswerTests(SqliteIdentityFixture fixture) : ExactAnswers
 
     private static string Json(bool value) => value ? "true" : "false";
 
-    private static string Step(int step, string expiresAt) =>
-        $$$"""200 {"kind":"challenge","challenge":{"step":{{{step}}},"handle":null,"expiresAt":"2026-01-05T{{{expiresAt}}}+00:00","purpose":1,"newAuthenticator":null,"provider":null}}""";
-
     private static Task<string> StatusAsync(IdentityHttpHost host, string? token) => SendAsync(host, "mfa", token);
 
     private static Task<string> TurnOffAsync(IdentityHttpHost host, string? token, string code) =>
@@ -233,13 +228,4 @@ public sealed class MfaAnswerTests(SqliteIdentityFixture fixture) : ExactAnswers
     }
 
     private string Code() => new Totp(fixture.FactorSecret).ComputeTotp(Clock.GetUtcNow().UtcDateTime);
-
-    private async Task UpdatePolicyAsync(Action<AuthenticationPolicyState> change)
-    {
-        await using var db = fixture.CreateContext();
-
-        change(await db.Set<AuthenticationPolicyState>().SingleAsync(Ct));
-
-        await db.SaveChangesAsync(Ct);
-    }
 }

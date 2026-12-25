@@ -23,6 +23,7 @@ public abstract partial class ExactAnswers(SqliteIdentityFixture fixture) : IAsy
     protected const string InvalidProof = """400 {"kind":"refused","code":1,"passwordFailure":null}""";
     protected const string InvalidGrant = """400 {"kind":"refused","code":2,"passwordFailure":null}""";
     protected const string Stale = """409 {"kind":"refused","code":3,"passwordFailure":null}""";
+    protected const string Expired = """400 {"kind":"refused","code":4,"passwordFailure":null}""";
     protected const string AttemptsExhausted = """400 {"kind":"refused","code":5,"passwordFailure":null}""";
     protected const string AccountUnavailable = """400 {"kind":"refused","code":6,"passwordFailure":null}""";
     protected const string ClientDenied = """400 {"kind":"refused","code":7,"passwordFailure":null}""";
@@ -66,7 +67,7 @@ public abstract partial class ExactAnswers(SqliteIdentityFixture fixture) : IAsy
     }
 
     /// <summary>The status code and the body as it was sent. Without a body it is a GET.</summary>
-    protected static async Task<string> SendAsync(IdentityHttpHost host, string route, string? token, object? body = null)
+    protected static async Task<string> SendAsync(IdentityHttpHost host, string route, string? token, object? body = null, string scheme = "Bearer")
     {
         using var message = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, "api/identity/v2/" + route);
 
@@ -74,7 +75,7 @@ public abstract partial class ExactAnswers(SqliteIdentityFixture fixture) : IAsy
             message.Content = JsonContent.Create(body, body.GetType());
 
         if (token is not null)
-            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            message.Headers.Authorization = new AuthenticationHeaderValue(scheme, token);
 
         using var response = await host.Client.SendAsync(message, Ct);
 
@@ -120,6 +121,27 @@ public abstract partial class ExactAnswers(SqliteIdentityFixture fixture) : IAsy
 
         await db.SaveChangesAsync(Ct);
     }
+
+    protected async Task UpdatePolicyAsync(Action<AuthenticationPolicyState> change)
+    {
+        await using var db = fixture.CreateContext();
+
+        change(await db.Set<AuthenticationPolicyState>().SingleAsync(Ct));
+
+        await db.SaveChangesAsync(Ct);
+    }
+
+    /// <summary>The answer is a step, with a handle and a new authenticator only when it says so; both are hidden in it.</summary>
+    protected static string Step(int step, string expiresAt, int purpose = 1, bool handle = false, bool newAuthenticator = false) =>
+        $$$"""200 {"kind":"challenge","challenge":{"step":{{{step}}},"handle":{{{(handle ? "\"…\"" : "null")}}},"expiresAt":"2026-01-05T{{{expiresAt}}}+00:00","purpose":{{{purpose}}},"newAuthenticator":""" +
+        (newAuthenticator ? """{"secret":"…","uri":"…","svg":"…"}""" : "null") +
+        ""","provider":null}}""";
+
+    /// <summary>An answer with what is random in a step hidden.</summary>
+    protected static string Hidden(string answer) => Handles().Replace(answer, "\"$1\":\"…\"");
+
+    [GeneratedRegex("\"(handle|secret|uri|svg)\":\"(?:[^\"\\\\]|\\\\.)+\"")]
+    private static partial Regex Handles();
 
     [GeneratedRegex("oken\":\"[^\"]+\"")]
     private static partial Regex Tokens();

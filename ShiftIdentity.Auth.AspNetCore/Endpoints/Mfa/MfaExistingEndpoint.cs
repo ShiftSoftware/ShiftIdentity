@@ -14,12 +14,12 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 /// <remarks>The steps, in order: the host's check, the operation, the code, the account's name in the app.</remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
-public class MfaExistingEndpoint<TAccount, TSession> : MfaProofEndpoint<TAccount, TSession, MfaCodeRequest>
+public class MfaExistingEndpoint<TAccount, TSession> : MfaProofEndpoint<TAccount, TSession, CompleteMfaRequest>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<MfaChangeAnswer>> HandleAsync(MfaCodeRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<MfaChangeAnswer>> HandleAsync(CompleteMfaRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 

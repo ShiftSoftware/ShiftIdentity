@@ -7,7 +7,7 @@ using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 
 /// <summary><see cref="MfaSignInEndpoint{TAccount, TSession, TRequest}"/> with the package's own request.</summary>
-public class MfaSignInEndpoint<TAccount, TSession> : MfaSignInEndpoint<TAccount, TSession, MfaCodeRequest>
+public class MfaSignInEndpoint<TAccount, TSession> : MfaSignInEndpoint<TAccount, TSession, CompleteMfaRequest>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new();
 
@@ -25,41 +25,21 @@ public class MfaSignInEndpoint<TAccount, TSession> : MfaSignInEndpoint<TAccount,
 public class MfaSignInEndpoint<TAccount, TSession, TRequest> : AuthEndpoint<TRequest, SignInAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
-    where TRequest : MfaCodeRequest
+    where TRequest : CompleteMfaRequest
 {
     /// <inheritdoc/>
     public override async Task<AuthEndpointResult<SignInAnswer>> HandleAsync(TRequest request, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var host = context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
-        var operation = services.ReadOperation(context, request, AuthOperationStep.ExistingMfa);
-        var (account, _) = await services.OperationAccountAsync(operation, context.CancellationToken);
+        var result = await host.SignInWithCodeAsync(request, account => CanSignInAsync(account, context), context);
 
-        var state = await services.TakeStepAsync(
-            operation,
-            account,
-            state => services.AcceptCode(state, request.Code),
-            context.CancellationToken);
+        if (result is { Account: { } account, Session: { } session })
+            await OnSignedInAsync(request, account, session, context);
 
-        if (!await CanSignInAsync(account, context))
-            throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
-
-        // Asked for since the password was checked: the next sign-in starts with it.
-        if (services.OwesPassword(account, operation.Provider))
-            return AuthEndpointResult<SignInAnswer>.Ok(new() { Challenge = services.OwedPasswordStep() });
-
-        var (session, answer) = await services.StartSessionAsync(
-            account,
-            operation.DeviceID,
-            state.SecurityVersion,
-            operation.Provider,
-            context.CancellationToken);
-
-        await OnSignedInAsync(request, account, session, context);
-
-        return AuthEndpointResult<SignInAnswer>.Ok(answer);
+        return AuthEndpointResult<SignInAnswer>.Ok(result.Answer);
     }
 
     /// <summary>

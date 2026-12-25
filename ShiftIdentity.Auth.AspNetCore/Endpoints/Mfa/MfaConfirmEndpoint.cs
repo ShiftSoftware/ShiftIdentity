@@ -14,12 +14,12 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 /// <remarks>The steps, in order: <see cref="CheckAsync"/>, the operation, the code, <see cref="OnActivatedAsync"/>.</remarks>
 /// <typeparam name="TAccount">The host's account entity.</typeparam>
 /// <typeparam name="TSession">The host's session entity.</typeparam>
-public class MfaConfirmEndpoint<TAccount, TSession> : AuthEndpoint<MfaCodeRequest, MfaChangeAnswer>
+public class MfaConfirmEndpoint<TAccount, TSession> : AuthEndpoint<CompleteMfaRequest, MfaChangeAnswer>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
 {
     /// <inheritdoc/>
-    public override async Task<AuthEndpointResult<MfaChangeAnswer>> HandleAsync(MfaCodeRequest request, AuthEndpointContext context)
+    public override async Task<AuthEndpointResult<MfaChangeAnswer>> HandleAsync(CompleteMfaRequest request, AuthEndpointContext context)
     {
         var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
 
@@ -43,7 +43,7 @@ public class MfaConfirmEndpoint<TAccount, TSession> : AuthEndpoint<MfaCodeReques
     /// The host's own check, before anything else. Throw <see cref="AuthFailure.Exception"/> to refuse; a refusal here is not
     /// counted as an attempt.
     /// </summary>
-    protected virtual Task CheckAsync(MfaCodeRequest request, AuthEndpointContext context) => Task.CompletedTask;
+    protected virtual Task CheckAsync(CompleteMfaRequest request, AuthEndpointContext context) => Task.CompletedTask;
 
     /// <summary>The host's own work after the authenticator was added or replaced, such as a message to the account.</summary>
     protected virtual Task OnActivatedAsync(TAccount account, AuthEndpointContext context) => Task.CompletedTask;

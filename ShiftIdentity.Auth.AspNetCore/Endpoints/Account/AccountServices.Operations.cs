@@ -237,7 +237,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
     private Exception RefuseProof(AuthResultCode code)
     {
         if (code == AuthResultCode.CodeWrong)
-            return Answers.Refuse(code, nameof(MfaCodeRequest.Code));
+            return Answers.Refuse(code, nameof(CompleteMfaRequest.Code));
 
         if (code == AuthResultCode.PasswordWrong)
             return Answers.Refuse(code, nameof(CurrentPasswordRequest.CurrentPassword));

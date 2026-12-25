@@ -339,6 +339,23 @@ public sealed class MfaEndpointTests
     }
 
     [Fact]
+    public async Task A_step_of_an_account_that_changed_is_refused_also_to_give_it_up()
+    {
+        await using var host = await StartAsync();
+
+        var start = await host.StartMfaAsync(await RegisterAsync(host));
+
+        await host.WithAsync((TestDb db) => db.Customers.ExecuteUpdateAsync(x => x.SetProperty(c => c.Blocked, true), Ct));
+
+        Assert.Equal((400, "SignInNotAllowed"), (await host.ContinueAsync("operations/cancel", start)).Refusal);
+
+        await host.WithAsync((TestDb db) => db.Customers.ExecuteUpdateAsync(x => x.SetProperty(c => c.Blocked, false), Ct));
+        await host.WithAsync((TestDb db) => db.Set<AuthSecurityState>().ExecuteUpdateAsync(x => x.SetProperty(s => s.SecurityVersion, s => s.SecurityVersion + 1), Ct));
+
+        Assert.Equal((409, "StepOutdated"), (await host.ContinueAsync("operations/cancel", start)).Refusal);
+    }
+
+    [Fact]
     public async Task An_account_blocked_between_the_two_steps_does_not_sign_in()
     {
         await using var host = await StartAsync();
@@ -655,7 +672,7 @@ public sealed class MfaEndpointTests
 
     public sealed class LoggedExisting(StepLog log) : MfaExistingEndpoint<Customer, CustomerSession>
     {
-        protected override Task CheckAsync(MfaCodeRequest request, AuthEndpointContext context)
+        protected override Task CheckAsync(CompleteMfaRequest request, AuthEndpointContext context)
         {
             log.Add("check existing");
 
@@ -672,7 +689,7 @@ public sealed class MfaEndpointTests
 
     public sealed class LoggedConfirm(StepLog log) : MfaConfirmEndpoint<Customer, CustomerSession>
     {
-        protected override Task CheckAsync(MfaCodeRequest request, AuthEndpointContext context)
+        protected override Task CheckAsync(CompleteMfaRequest request, AuthEndpointContext context)
         {
             log.Add("check");
 
@@ -704,7 +721,7 @@ public sealed class MfaEndpointTests
         }
     }
 
-    public sealed record CustomerMfaSignInRequest : MfaCodeRequest
+    public sealed record CustomerMfaSignInRequest : CompleteMfaRequest
     {
         public string? AppVersion { get; init; }
     }

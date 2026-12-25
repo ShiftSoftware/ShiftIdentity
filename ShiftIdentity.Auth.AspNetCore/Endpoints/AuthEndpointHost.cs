@@ -45,6 +45,36 @@ internal abstract class AuthEndpointHost<TAccount, TSession>
     public abstract SignInAnswer HeldAnswer();
 
     /// <summary>
+    /// Signs in with a password: the shared <see cref="AuthPasswordLoginFlow{TAccount}"/>, then the step the account owes next
+    /// or its session. A refusal is thrown after what it counted was saved.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="canSignIn">The endpoint's own rule for an account whose password was right, asked before any step or session.</param>
+    /// <param name="context">The endpoint's context.</param>
+    public abstract Task<AuthSignInResult<TAccount, TSession>> SignInAsync(
+        PasswordLoginRequest request,
+        Func<TAccount, Task<bool>> canSignIn,
+        AuthEndpointContext context);
+
+    /// <summary>
+    /// Finishes a sign-in with a code: the step the request continues, the shared <see cref="AuthAuthenticatorFlow"/> for the
+    /// code, then what the account owes since or its session. A refusal is thrown after what it counted was saved.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="canSignIn">The endpoint's own rule for an account whose code was right, asked before the session.</param>
+    /// <param name="context">The endpoint's context.</param>
+    public abstract Task<AuthSignInResult<TAccount, TSession>> SignInWithCodeAsync(
+        CompleteMfaRequest request,
+        Func<TAccount, Task<bool>> canSignIn,
+        AuthEndpointContext context);
+
+    /// <summary>
+    /// Gives up the step the request continues, and answers its account. A host that stores its steps ends it; with a handle
+    /// that holds the step itself, there is nothing to end.
+    /// </summary>
+    public abstract Task<TAccount> CancelAsync(CancelOperationRequest request, AuthEndpointContext context);
+
+    /// <summary>
     /// The step the caller owes before anything of its authenticator changes, or null. A host whose flows check the account in
     /// their own transaction answers it there.
     /// </summary>
@@ -65,6 +95,14 @@ internal abstract class AuthEndpointHost<TAccount, TSession>
     /// <summary>The refusal of a session that ended for <paramref name="reason"/>, to throw.</summary>
     public abstract Task<Exception> RefuseEndedAsync(long accountID, SessionRevokeReason? reason, CancellationToken cancellationToken);
 }
+
+/// <summary>What a sign-in came to.</summary>
+/// <param name="Answer">The session's tokens, or the step that is still owed.</param>
+/// <param name="Account">The account, with <paramref name="Session"/>.</param>
+/// <param name="Session">The new session; null when a step is owed. ShiftIdentity gives none, as its admission keeps it.</param>
+internal sealed record AuthSignInResult<TAccount, TSession>(SignInAnswer Answer, TAccount? Account = null, TSession? Session = null)
+    where TAccount : class, IAuthAccount
+    where TSession : AuthSession<TSession>, new();
 
 /// <summary>A signed-in caller: the device that asks, and its account.</summary>
 internal sealed class AuthCaller<TAccount>(AuthSignedInDevice device)

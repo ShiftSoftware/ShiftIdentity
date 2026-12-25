@@ -16,31 +16,29 @@ namespace ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 
 public partial class AuthService
 {
-    // Staged entry points share the existing coordinator. Only isolated fixtures map them in this slice.
-    // Production registration remains unchanged until all issuers and security writers are adapted.
+    /// <summary>
+    /// What the ready-made endpoint of the login runs for a user of the authority: the password, and what follows a right one
+    /// in the same admission.
+    /// </summary>
     internal static Task<AuthOutcome> BeginLoginAsync(
         IdentityAdmissionServices services,
-        PasswordLoginRequest request,
-        CancellationToken ct) =>
-        AtBoundary(async () =>
-        {
-            var startedAt = services.Clock.GetUtcNow();
+        string username,
+        string password,
+        string codeChallenge,
+        Func<Data.Entities.User, Task<bool>> canSignIn,
+        CancellationToken ct)
+    {
+        var startedAt = services.Clock.GetUtcNow();
 
-            if (request is null)
-                return Refuse(AuthenticationFailure.InvalidRequest);
+        var flow = new IdentityPasswordLoginFlow(
+            services,
+            startedAt,
+            async (unit, provenAt, _) => await canSignIn(unit.User)
+                ? await ContinuePasswordLoginAsync(services, unit, codeChallenge, startedAt, provenAt, ct)
+                : Refuse(AuthenticationFailure.AccountUnavailable));
 
-            request = request with { Username = request.Username?.Trim()! };
-
-            if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge))
-                return Refuse(AuthenticationFailure.InvalidRequest);
-
-            var flow = new IdentityPasswordLoginFlow(
-                services,
-                startedAt,
-                (unit, provenAt, _) => ContinuePasswordLoginAsync(services, unit, request.CodeChallenge, startedAt, provenAt, ct));
-
-            return await flow.RunAsync(request.Username, request.Password, ct);
-        });
+        return flow.RunAsync(username, password, ct);
+    }
 
     // All local restrictions use the locked staged policy/factor state.
     private static async Task<AuthOutcome> ContinuePasswordLoginAsync(
@@ -89,66 +87,69 @@ public partial class AuthService
         };
     }
 
-    internal static Task<AuthOutcome> CompleteLoginMfaAsync(
+    /// <summary>
+    /// What the ready-made endpoint of the login's code runs for a user of the authority: the stored operation, the code, and
+    /// the session in one admission.
+    /// </summary>
+    internal static async Task<AuthOutcome> CompleteLoginMfaAsync(
         IdentityAdmissionServices services,
-        string? handle,
-        CompleteMfaRequest request,
-        CancellationToken ct) =>
-        AtBoundary(async () =>
+        string handle,
+        string code,
+        string codeVerifier,
+        Func<Data.Entities.User, Task<bool>> canSignIn,
+        CancellationToken ct)
+    {
+        var reference = await AdmissionOperations.ReadAsync(services, handle, AuthenticationOperationPurpose.Login, ct);
+
+        if (reference is null)
+            return Refuse(AuthenticationFailure.InvalidGrant);
+
+        return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
-            if (!Valid(request))
-                return Refuse(AuthenticationFailure.InvalidRequest);
+            var refusal = AdmissionOperations.Check(
+                services,
+                unit,
+                reference,
+                codeVerifier,
+                AuthenticationOperationPurpose.Login,
+                AuthenticationOperationState.AwaitingMfa);
 
-            var reference = await AdmissionOperations.ReadAsync(services, handle, AuthenticationOperationPurpose.Login, ct);
+            if (refusal is not null)
+                return refusal;
 
-            if (reference is null)
-                return Refuse(AuthenticationFailure.InvalidGrant);
+            // A provider sign-in that asks for Shift MFA continues here too; its operation carries the provider.
+            var op = unit.Operation!;
 
-            return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
-            {
-                var refusal = AdmissionOperations.Check(
+            if (SignInMethodRefusal(services, unit.User, op.SessionProvider, op.SessionTenant) is { } method)
+                return method;
+
+            if (SessionStep(services, unit, op.SessionProvider, false, op.SessionTenant) != AuthenticationStep.ExistingMfa)
+                return Refuse(AuthenticationFailure.StaleOperation);
+
+            refusal = AdmissionOperations.VerifyMfa(services, unit, code);
+
+            if (refusal is not null)
+                return refusal;
+
+            var now = services.Clock.GetUtcNow();
+
+            AdmissionOperations.Finish(op, now);
+
+            if (!await canSignIn(unit.User))
+                return Refuse(AuthenticationFailure.AccountUnavailable);
+
+            var remaining = SessionStep(services, unit, op.SessionProvider, true, op.SessionTenant);
+
+            return remaining is not null
+                ? Restricted(remaining.Value, now)
+                : await IssueAsync(
                     services,
                     unit,
-                    reference,
-                    request.CodeVerifier,
-                    AuthenticationOperationPurpose.Login,
-                    AuthenticationOperationState.AwaitingMfa);
-
-                if (refusal is not null)
-                    return refusal;
-
-                // A provider sign-in that asks for Shift MFA continues here too; its operation carries the provider.
-                var pending = unit.Operation!;
-
-                if (SignInMethodRefusal(services, unit.User, pending.SessionProvider, pending.SessionTenant) is { } method)
-                    return method;
-
-                if (SessionStep(services, unit, pending.SessionProvider, false, pending.SessionTenant) !=
-                    AuthenticationStep.ExistingMfa)
-                    return Refuse(AuthenticationFailure.StaleOperation);
-
-                refusal = AdmissionOperations.VerifyMfa(services, unit, request.Code);
-
-                if (refusal is not null)
-                    return refusal;
-
-                var op = unit.Operation!;
-                var now = services.Clock.GetUtcNow();
-
-                AdmissionOperations.Finish(op, now);
-
-                var remaining = SessionStep(services, unit, op.SessionProvider, true, op.SessionTenant);
-
-                return remaining is not null
-                    ? Restricted(remaining.Value, now)
-                    : await IssueAsync(
-                        services,
-                        unit,
-                        Proof(unit, services, true, op.PasswordProvenAt ?? op.CreatedAt),
-                        now,
-                        ct);
-            }, ct);
-        });
+                    Proof(unit, services, true, op.PasswordProvenAt ?? op.CreatedAt),
+                    now,
+                    ct);
+        }, ct);
+    }
 
     /// <summary>
     /// With rotation off: renews a signed refresh token's sign-in for services.Client, checked against the user as it is

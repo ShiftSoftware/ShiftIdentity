@@ -229,12 +229,13 @@ internal static partial class AccountSecurityService
         }, ct);
     });
 
-    internal static Task<AuthOutcome> CancelAsync(IdentityAdmissionServices services, string? handle,
-        CancelOperationRequest request, CancellationToken ct) => AtBoundary(async () =>
+    /// <summary>
+    /// What the ready-made endpoint that gives a step up runs for a user of the authority: the stored operation ends, whichever
+    /// step it waits for. <paramref name="cancelled"/> gets its user.
+    /// </summary>
+    internal static async Task<AuthOutcome> CancelAsync(IdentityAdmissionServices services, string handle, string codeVerifier,
+        Action<Data.Entities.User> cancelled, CancellationToken ct)
     {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
         var reference = await AdmissionOperations.ReadAnyAsync(
             services,
             handle,
@@ -255,7 +256,7 @@ internal static partial class AccountSecurityService
                 services,
                 unit,
                 reference,
-                request.CodeVerifier,
+                codeVerifier,
                 reference.Purpose,
                 AuthenticationOperationState.AwaitingPassword,
                 AuthenticationOperationState.AwaitingNewPassword,
@@ -269,9 +270,11 @@ internal static partial class AccountSecurityService
 
             unit.Audit("OperationCancelled", services.Clock.GetUtcNow(), reference.ID);
 
+            cancelled(unit.User);
+
             return Task.FromResult<AuthOutcome>(new OperationCancelled());
         }, ct);
-    });
+    }
 
     // The raised security version ends the device's previous session at its next refresh, and every other one.
     private static async Task<AuthOutcome> ApplyPasswordChangeAsync(IdentityAdmissionServices services, IdentitySecurityTransaction unit,

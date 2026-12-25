@@ -40,6 +40,17 @@ public sealed class ContractTests
             results.SelectMany(x => x.MemberNames).Order());
     }
 
+    [Theory]
+    [InlineData("  name ", "name")]
+    [InlineData("   ", "")]
+    [InlineData(null, "")]
+    public void The_spaces_around_a_username_do_not_count(string? sent, string expected)
+    {
+        var json = JsonSerializer.Serialize(new { Username = sent });
+
+        Assert.Equal(expected, JsonSerializer.Deserialize<SignInRequest>(json, JsonSerializerOptions.Web)!.Username);
+    }
+
     [Fact]
     public void An_answer_says_its_kind_first_and_leaves_out_what_it_does_not_have()
     {
