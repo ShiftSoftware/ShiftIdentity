@@ -133,8 +133,7 @@ internal static partial class AccountSecurityService
                 ? null
                 : email[(email.LastIndexOf('@') + 1)..];
 
-            return Task.FromResult<AuthOutcome>(new ProviderRedirect(AuthService.ProviderConfirmationUrl(
-                services,
+            return Task.FromResult<AuthOutcome>(new ProviderRedirect(new IdentityProviderRedirectFlow(services).StartConfirmation(
                 signIn,
                 op.ID,
                 op.CodeChallenge,
@@ -152,36 +151,15 @@ internal static partial class AccountSecurityService
     /// learns whether it worked.
     /// </summary>
     internal static async Task<AuthOutcome> ProviderConfirmationCallbackAsync(IdentityAdmissionServices services, ProviderSignIn signIn,
-        Guid confirmation, string nonce, string verifier, DateTimeOffset expiresAt, string? code, string? error, string redirectUri,
+        IdentityProviderRedirectFlow flow, IdentityProviderState state, Guid confirmation, string? code, string? error, string redirectUri,
         CancellationToken ct)
     {
         static AuthOutcome Returned(AuthenticationFailure? failure) => new ProviderConfirmationReturned(failure);
 
-        if (services.Clock.GetUtcNow() >= expiresAt)
-            return Returned(AuthenticationFailure.Expired);
-
-        if (error is not null || code is not { Length: > 0 and <= 4096 })
-            return Returned(AuthenticationFailure.InvalidGrant);
-
-        ProviderIdentity? identity;
-
-        try
-        {
-            identity = await signIn.Tokens.RedeemAsync(code, verifier, redirectUri, nonce, ct);
-        }
-        catch (Exception e) when (e is HttpRequestException
-            or System.Text.Json.JsonException
-            or TaskCanceledException
-            or InvalidOperationException)
-        {
-            return Returned(AuthenticationFailure.Unavailable);
-        }
+        var (identity, failure) = await flow.ProveAsync(signIn, state, code, error, redirectUri, ct);
 
         if (identity is null)
-            return Returned(AuthenticationFailure.InvalidGrant);
-
-        if (!identity.EmailVerified || identity.Email is null)
-            return Returned(AuthenticationFailure.ProviderEmailUnverified);
+            return Returned(failure);
 
         var provenAt = services.Clock.GetUtcNow();
 

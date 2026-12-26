@@ -1,7 +1,4 @@
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
-using System.Security.Cryptography;
-using System.Text.Json;
-using Microsoft.AspNetCore.WebUtilities;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
@@ -17,16 +14,6 @@ internal sealed record ProviderConfirmationReturned(AuthenticationFailure? Failu
 
 public partial class AuthService
 {
-    private const string ProviderStatePurpose = "ProviderSignIn.v1";
-
-    // What the browser carries to the provider and back, encrypted: the login screen's challenge, the token's expected
-    // nonce, this server's PKCE verifier for the provider, a deadline, the client and the provider it was started for
-    // (so one provider's return cannot complete at another's callback). Nothing in it is readable on the way.
-    // Confirmation names the administrator confirmation a popup sign-in proves, instead of a login screen's sign-in.
-    // Language is the culture of the login screen, for the notice sent when this sign-in links a new provider account.
-    private sealed record ProviderState(string Challenge, string Nonce, string Verifier, long ExpiresAt, string Client,
-        SignInProvider Provider = SignInProvider.Microsoft, Guid? Confirmation = null, string? Language = null);
-
     /// <summary>Starts a provider sign-in for the login screen's challenge. Nothing is stored until the provider returns.</summary>
     internal static AuthOutcome StartProviderSignIn(IdentityAdmissionServices services, SignInProvider provider,
         StartProviderSignInRequest request, string redirectUri)
@@ -34,43 +21,11 @@ public partial class AuthService
         if (services.Provider(provider) is not { } signIn) return Refuse(AuthenticationFailure.ClientDenied);
         if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge)) return Refuse(AuthenticationFailure.InvalidRequest);
 
-        var secrets = ProviderAuthorization.Create();
-
-        var state = new ProviderState(
+        return new ProviderRedirect(new IdentityProviderRedirectFlow(services).Start(
+            signIn,
             request.CodeChallenge,
-            secrets.Nonce,
-            secrets.Verifier,
-            services.Clock.GetUtcNow().AddMinutes(10).ToUnixTimeSeconds(),
-            services.Client.ID,
-            provider,
-            Language: SecurityEmailTemplate.WellFormedLanguage(request.Language));
-
-        var protectedState = services.FactorProtector.CreateProtector(ProviderStatePurpose).Protect(JsonSerializer.Serialize(state));
-
-        return new ProviderRedirect(signIn.AuthorizeUrl(protectedState, secrets.Nonce, secrets.Challenge, redirectUri));
-    }
-
-    /// <summary>
-    /// The provider's authorize URL for an administrator confirmation's popup. The state names the confirmation and carries
-    /// its page's challenge; nothing is stored until the provider returns.
-    /// </summary>
-    internal static string ProviderConfirmationUrl(IdentityAdmissionServices services, ProviderSignIn signIn, Guid confirmation,
-        string pageChallenge, DateTimeOffset deadline, string redirectUri, string? loginHint, string? domainHint)
-    {
-        var secrets = ProviderAuthorization.Create();
-
-        var state = new ProviderState(
-            pageChallenge,
-            secrets.Nonce,
-            secrets.Verifier,
-            deadline.ToUnixTimeSeconds(),
-            services.Client.ID,
-            signIn.Provider,
-            confirmation);
-
-        var protectedState = services.FactorProtector.CreateProtector(ProviderStatePurpose).Protect(JsonSerializer.Serialize(state));
-
-        return signIn.ConfirmationUrl(protectedState, secrets.Nonce, secrets.Challenge, redirectUri, loginHint, domainHint);
+            SecurityEmailTemplate.WellFormedLanguage(request.Language),
+            redirectUri));
     }
 
     /// <summary>
@@ -82,22 +37,14 @@ public partial class AuthService
         string? code, string? state, string? error, string redirectUri, CancellationToken ct) => AtBoundary(async () =>
     {
         if (services.Provider(provider) is not { } signIn) return Refuse(AuthenticationFailure.ClientDenied);
-        if (ReadProviderState(services, state) is not { } payload || payload.Provider != provider) return Refuse(AuthenticationFailure.InvalidGrant);
+        var flow = new IdentityProviderRedirectFlow(services);
+        if (flow.Read((AuthProvider)provider, state) is not { } payload) return Refuse(AuthenticationFailure.InvalidGrant);
         // A popup that confirms an administrator returns to its own page, never to the login screen.
         if (payload.Confirmation is { } confirmation)
-            return await AccountSecurityService.ProviderConfirmationCallbackAsync(services, signIn, confirmation,
-                payload.Nonce, payload.Verifier, DateTimeOffset.FromUnixTimeSeconds(payload.ExpiresAt), code, error, redirectUri, ct);
-        var now = services.Clock.GetUtcNow();
-        if (now >= DateTimeOffset.FromUnixTimeSeconds(payload.ExpiresAt)) return Refuse(AuthenticationFailure.Expired);
-        // The user cancelled, or the provider refused: nothing to redeem.
-        if (error is not null || code is not { Length: > 0 and <= 4096 }) return Refuse(AuthenticationFailure.InvalidGrant);
-        ProviderIdentity? identity;
-        try { identity = await signIn.Tokens.RedeemAsync(code, payload.Verifier, redirectUri, payload.Nonce, ct); }
-        catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException)
-        { return Refuse(AuthenticationFailure.Unavailable); }
-        if (identity is null) return Refuse(AuthenticationFailure.InvalidGrant);
-        if (!identity.EmailVerified || identity.Email is null) return Refuse(AuthenticationFailure.ProviderEmailUnverified);
-        var key = RecoveryContact.Key(identity.Email);
+            return await AccountSecurityService.ProviderConfirmationCallbackAsync(services, signIn, flow, payload, confirmation, code, error, redirectUri, ct);
+        var (identity, failure) = await flow.ProveAsync(signIn, payload, code, error, redirectUri, ct);
+        if (identity is null) return Refuse(failure);
+        var key = RecoveryContact.Key(identity.Email!);
         var userID = await services.Store.FindProviderUserAsync(provider, identity.Directory, identity.Subject, key, ct);
         if (userID is null) return Refuse(AuthenticationFailure.ProviderAccountNotFound);
         // A Microsoft session carries its account's tenant, which the trusted-tenant rules read.
@@ -254,17 +201,6 @@ public partial class AuthService
             .Select(x => new ProviderLinkView((SignInProvider)x.Provider, x.Email ?? "", x.PersonalAccount, x.CreatedAt, x.LastUsedAt))
             .ToList());
     });
-
-    private static ProviderState? ReadProviderState(IdentityAdmissionServices services, string? state)
-    {
-        if (state is not { Length: > 0 and <= 2048 }) return null;
-        try
-        {
-            var payload = JsonSerializer.Deserialize<ProviderState>(services.FactorProtector.CreateProtector(ProviderStatePurpose).Unprotect(state));
-            return payload is not null && payload.Client == services.Client.ID && OperationCredential.IsChallenge(payload.Challenge) ? payload : null;
-        }
-        catch (Exception e) when (e is CryptographicException or FormatException or JsonException) { return null; }
-    }
 
     // A notice, not a grant: best effort after the commit, bounded like any handoff, and never a reason to refuse the sign-in.
     private static async Task NotifyProviderLinkAsync(IdentityAdmissionServices services, SecurityEmail notice)
