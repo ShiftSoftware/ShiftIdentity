@@ -1,8 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
-using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
@@ -21,19 +19,10 @@ public class MfaExistingEndpoint<TAccount, TSession> : MfaProofEndpoint<TAccount
     /// <inheritdoc/>
     public override async Task<AuthEndpointResult<MfaChangeAnswer>> HandleAsync(CompleteMfaRequest request, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var host = context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
-        var operation = services.ReadOperation(context, request, AuthOperationStep.ExistingMfa);
-        var (account, _) = await services.OperationAccountAsync(operation, context.CancellationToken);
-
-        await services.TakeStepAsync(
-            operation,
-            account,
-            state => services.AcceptCode(state, request.Code, clearBudget: false),
-            context.CancellationToken);
-
-        return AnswerSecret(operation, account, services);
+        return AuthEndpointResult<MfaChangeAnswer>.Ok(await host.ProveExistingMfaAsync(request, AccountNameOf, context));
     }
 }

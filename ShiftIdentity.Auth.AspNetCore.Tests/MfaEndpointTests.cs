@@ -119,6 +119,9 @@ public sealed class MfaEndpointTests
 
         Assert.Equal((200, AuthOperationStep.NewMfa), (step.Status, step.Step));
 
+        // The first code of the new one clears the count, not the code of the old one.
+        Assert.Equal(1, (await StateAsync(host)).FailedProofs);
+
         // Until its first code, the old one is the account's.
         Assert.Equal((400, "CodeWrong"), (await host.ContinueAsync("mfa/confirm", step, new { Code = WrongCode(step.Secret) })).Refusal);
 
@@ -655,7 +658,7 @@ public sealed class MfaEndpointTests
 
     public sealed class LoggedPassword(StepLog log) : MfaPasswordEndpoint<Customer, CustomerSession>
     {
-        protected override Task CheckAsync(CurrentPasswordRequest request, AuthEndpointContext context)
+        protected override Task CheckAsync(PasswordChangeProofRequest request, AuthEndpointContext context)
         {
             log.Add("check password");
 

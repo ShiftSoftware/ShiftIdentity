@@ -1,8 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
-using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
@@ -21,22 +19,15 @@ public class MfaConfirmEndpoint<TAccount, TSession> : AuthEndpoint<CompleteMfaRe
     /// <inheritdoc/>
     public override async Task<AuthEndpointResult<MfaChangeAnswer>> HandleAsync(CompleteMfaRequest request, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var host = context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
-        var operation = services.ReadOperation(context, request, AuthOperationStep.NewMfa);
-        var (account, _) = await services.OperationAccountAsync(operation, context.CancellationToken);
-
-        var (_, answer) = await services.FinishAsync(
-            operation,
-            account,
-            state => services.ActivateAuthenticator(state, request.Code, operation),
-            context.CancellationToken);
+        var (answer, account) = await host.ConfirmMfaAsync(request, context);
 
         await OnActivatedAsync(account, context);
 
-        return AuthEndpointResult<MfaChangeAnswer>.Ok(new() { Continuation = answer });
+        return AuthEndpointResult<MfaChangeAnswer>.Ok(answer);
     }
 
     /// <summary>

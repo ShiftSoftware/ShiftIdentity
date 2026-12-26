@@ -8,6 +8,7 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
@@ -29,12 +30,20 @@ internal static class AuthoritySignInEndpoints
         .Add<SignInEndpoint<User, UserSession, PasswordLoginRequest>>(AuthEndpoints.SignIn, AuthEndpointGroups.Account, "POST", IdentityV2Routes.Login)
         .Add<MfaSignInEndpoint<User, UserSession>>(AuthEndpoints.SignInMfa, AuthEndpointGroups.Account, "POST", IdentityV2Routes.LoginMfa)
         .Add<CancelOperationEndpoint<User, UserSession>>(AuthEndpoints.CancelOperation, AuthEndpointGroups.Account, "POST", IdentityV2Routes.OperationsCancel)
+        .Add<ChangePasswordEndpoint<User, UserSession>>(AuthEndpoints.ChangePassword, AuthEndpointGroups.Password, "POST", IdentityV2Routes.PasswordChange)
+        .Add<ChangePasswordProofEndpoint<User, UserSession>>(AuthEndpoints.ChangePasswordProof, AuthEndpointGroups.Password, "POST", IdentityV2Routes.PasswordChangePassword)
+        .Add<ChangePasswordMfaEndpoint<User, UserSession>>(AuthEndpoints.ChangePasswordMfa, AuthEndpointGroups.Account, "POST", IdentityV2Routes.PasswordChangeMfa)
+        .Add<ChangePasswordCompleteEndpoint<User, UserSession>>(AuthEndpoints.ChangePasswordComplete, AuthEndpointGroups.Account, "POST", IdentityV2Routes.PasswordChangeComplete)
         .Add<RefreshEndpoint<User, UserSession>>(AuthEndpoints.Refresh, AuthEndpointGroups.Account, "POST", IdentityV2Routes.Refresh)
         .Add<SignOutEndpoint<User, UserSession>>(AuthEndpoints.SignOut, AuthEndpointGroups.Account, "POST", IdentityV2Routes.Logout)
         .Add<SessionsEndpoint<User, UserSession>>(AuthEndpoints.Sessions, AuthEndpointGroups.Sessions, "GET", IdentityV2Routes.Sessions)
         .Add<SignOutSessionEndpoint<User, UserSession>>(AuthEndpoints.SignOutSession, AuthEndpointGroups.Sessions, "POST", IdentityV2Routes.SessionsSignOut)
         .Add<IdentitySignOutOthersEndpoint>(AuthEndpoints.SignOutOthers, AuthEndpointGroups.Sessions, "POST", IdentityV2Routes.SessionsSignOutOthers)
         .Add<MfaStatusEndpoint<User, UserSession>>(AuthEndpoints.MfaStatus, AuthEndpointGroups.Mfa, "GET", IdentityV2Routes.Mfa)
+        .Add<MfaStartEndpoint<User, UserSession>>(AuthEndpoints.MfaStart, AuthEndpointGroups.Mfa, "POST", IdentityV2Routes.MfaStart)
+        .Add<MfaPasswordEndpoint<User, UserSession>>(AuthEndpoints.MfaPassword, AuthEndpointGroups.Mfa, "POST", IdentityV2Routes.MfaPassword)
+        .Add<MfaExistingEndpoint<User, UserSession>>(AuthEndpoints.MfaExisting, AuthEndpointGroups.Mfa, "POST", IdentityV2Routes.MfaExisting)
+        .Add<MfaConfirmEndpoint<User, UserSession>>(AuthEndpoints.MfaConfirm, AuthEndpointGroups.Mfa, "POST", IdentityV2Routes.MfaConfirm)
         .Add<MfaTurnOffEndpoint<User, UserSession>>(AuthEndpoints.MfaTurnOff, AuthEndpointGroups.Mfa, "POST", IdentityV2Routes.MfaTurnOff);
 
     /// <summary>Adds what the ready-made endpoint classes run on, for the authority's users.</summary>
@@ -64,8 +73,15 @@ internal static class AuthoritySignInEndpoints
             options.Groups[AuthEndpointGroups.Sessions] = sessionRoutes;
             options.Endpoints[AuthEndpoints.SignOut] = sessionRoutes;
 
+            // A next step takes the handle of an operation, of the purposes its policy names.
             options.Configure(AuthEndpoints.SignInMfa, x => x.RequireAuthorization("IdentityLoginContinuation"));
             options.Configure(AuthEndpoints.CancelOperation, x => x.RequireAuthorization("IdentityOperation"));
+            options.Configure(AuthEndpoints.ChangePasswordProof, x => x.RequireAuthorization("IdentityPasswordChange"));
+            options.Configure(AuthEndpoints.ChangePasswordMfa, x => x.RequireAuthorization("IdentityPasswordChange"));
+            options.Configure(AuthEndpoints.ChangePasswordComplete, x => x.RequireAuthorization("IdentityPasswordChange"));
+            options.Configure(AuthEndpoints.MfaPassword, x => x.RequireAuthorization("IdentityMfaEnrollment"));
+            options.Configure(AuthEndpoints.MfaExisting, x => x.RequireAuthorization("IdentityMfaReplacement"));
+            options.Configure(AuthEndpoints.MfaConfirm, x => x.RequireAuthorization("IdentityNewFactor"));
         });
     }
 }

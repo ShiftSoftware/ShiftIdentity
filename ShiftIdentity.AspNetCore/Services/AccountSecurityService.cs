@@ -14,20 +14,11 @@ namespace ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 /// <summary>Staged account mutations, using the same locked admission and proof rules as login.</summary>
 internal static partial class AccountSecurityService
 {
-    internal static Task<AuthOutcome> BeginPasswordChangeAsync(IdentityAdmissionServices services, string? authorization,
-        StartPasswordChangeRequest request, CancellationToken ct) => AtBoundary(async () =>
+    /// <summary>What the ready-made endpoint that starts a password change runs for a user of the authority.</summary>
+    internal static async Task<AuthOutcome> BeginPasswordChangeAsync(IdentityAdmissionServices services, SignedInContext signedIn,
+        string codeChallenge, CancellationToken ct)
     {
-        if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
-        var signedIn = ReadSignedIn(services, authorization);
-
-        if (signedIn is null)
-            return Refuse(AuthenticationFailure.InvalidGrant);
-
-        var proof = signedIn.Proof;
-
-        return await services.Store.AdmitAsync<AuthOutcome>(proof.UserID, null, services.Client, unit =>
+        return await services.Store.AdmitAsync<AuthOutcome>(signedIn.Proof.UserID, null, services.Client, unit =>
         {
             var refusal = SignedInRefusal(services, unit, signedIn);
 
@@ -47,31 +38,32 @@ internal static partial class AccountSecurityService
                 unit,
                 AuthenticationOperationPurpose.PasswordChange,
                 AuthenticationOperationState.AwaitingPassword,
-                request.CodeChallenge,
+                codeChallenge,
                 now,
                 deadline,
                 PasswordChangeOrigin.Voluntary));
         }, ct);
-    });
+    }
 
-    internal static Task<AuthOutcome> ProvePasswordAsync(IdentityAdmissionServices services, string? handle,
-        PasswordChangeProofRequest request, CancellationToken ct) => AtBoundary(async () =>
+    /// <summary>
+    /// The current password in a password change: the user as it was read outside the lock for the slow hash, and the decision in
+    /// the admission.
+    /// </summary>
+    internal static async Task<AuthOutcome> ProvePasswordAsync(IdentityAdmissionServices services, string handle, string currentPassword,
+        string codeVerifier, CancellationToken ct)
     {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
         var reference = await AdmissionOperations.ReadAsync(services, handle, AuthenticationOperationPurpose.PasswordChange, ct);
 
         if (reference is null)
             return Refuse(AuthenticationFailure.InvalidGrant);
 
-        var read = await ReadSnapshot(services, reference, request.CodeVerifier, AuthenticationOperationState.AwaitingPassword, ct);
+        var read = await ReadSnapshot(services, reference, codeVerifier, AuthenticationOperationState.AwaitingPassword, ct);
 
         if (read.Failure is not null)
             return read.Failure;
 
         var snapshot = read.Snapshot!;
-        var check = services.PasswordSignIn.Check(snapshot.User, request.CurrentPassword);
+        var check = services.PasswordSignIn.Check(snapshot.User, currentPassword);
         var provenAt = services.Clock.GetUtcNow();
 
         services.Observe?.Invoke("PasswordChangeProof");
@@ -82,7 +74,7 @@ internal static partial class AccountSecurityService
                 services,
                 unit,
                 reference,
-                request.CodeVerifier,
+                codeVerifier,
                 AuthenticationOperationPurpose.PasswordChange,
                 AuthenticationOperationState.AwaitingPassword);
 
@@ -112,20 +104,21 @@ internal static partial class AccountSecurityService
 
             return Task.FromResult<AuthOutcome>(AdmissionOperations.Advance(services, unit.Operation, AdmissionOperations.Awaiting(step)));
         }, ct);
-    });
+    }
 
-    internal static Task<AuthOutcome> CompletePasswordChangeAsync(IdentityAdmissionServices services, string? handle,
-        CompletePasswordChangeRequest request, CancellationToken ct) => AtBoundary(async () =>
+    /// <summary>
+    /// The new password of a password change, saved unless the user owes a step first. <paramref name="canSignIn"/> is asked for a
+    /// sign-in that owed the new password, and <paramref name="changed"/> gets the user whose password was saved.
+    /// </summary>
+    internal static async Task<AuthOutcome> CompletePasswordChangeAsync(IdentityAdmissionServices services, string handle, string newPassword,
+        string codeVerifier, Func<Data.Entities.User, Task<bool>> canSignIn, Action<Data.Entities.User> changed, CancellationToken ct)
     {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
         var reference = await AdmissionOperations.ReadAsync(services, handle, AuthenticationOperationPurpose.PasswordChange, ct);
 
         if (reference is null)
             return Refuse(AuthenticationFailure.InvalidGrant);
 
-        var read = await ReadSnapshot(services, reference, request.CodeVerifier, AuthenticationOperationState.AwaitingNewPassword, ct);
+        var read = await ReadSnapshot(services, reference, codeVerifier, AuthenticationOperationState.AwaitingNewPassword, ct);
 
         if (read.Failure is not null)
             return read.Failure;
@@ -137,7 +130,7 @@ internal static partial class AccountSecurityService
             snapshot.User,
             snapshot.Security,
             snapshot.User.Username,
-            request.NewPassword);
+            newPassword);
 
         if (prepared.Failure is { } failure)
             return new AuthenticationRefused(
@@ -154,12 +147,15 @@ internal static partial class AccountSecurityService
                 services,
                 unit,
                 reference,
-                request.CodeVerifier,
+                codeVerifier,
                 AuthenticationOperationPurpose.PasswordChange,
                 AuthenticationOperationState.AwaitingNewPassword);
 
             if (refusal is not null)
                 return refusal;
+
+            if (unit.Operation!.PasswordChangeOrigin == PasswordChangeOrigin.RequiredLogin && !await canSignIn(unit.User))
+                return Refuse(AuthenticationFailure.AccountUnavailable);
 
             if (!services.Passwords.IsCurrent(prepared, unit.User, unit.Security) || unit.Operation!.PasswordProvenAt is null)
                 return Refuse(AuthenticationFailure.StaleOperation);
@@ -172,7 +168,11 @@ internal static partial class AccountSecurityService
                 return StopRestricted(unit, next.Value, now);
 
             if (NextStep(next, hasNewPassword: true) is not { } step)
+            {
+                changed(unit.User);
+
                 return await ApplyPasswordChangeAsync(services, unit, candidate, now, ct);
+            }
 
             // Kept on the operation until the step that is owed.
             op.PendingPasswordHash = candidate.Hash;
@@ -182,14 +182,15 @@ internal static partial class AccountSecurityService
                 ? PrepareNewFactor(services, unit)
                 : AdmissionOperations.Advance(services, op, AdmissionOperations.Awaiting(step));
         }, ct);
-    });
+    }
 
-    internal static Task<AuthOutcome> CompleteMfaAsync(IdentityAdmissionServices services, string? handle,
-        CompleteMfaRequest request, CancellationToken ct) => AtBoundary(async () =>
+    /// <summary>
+    /// The code in a password change, which saves the new password when it was given before. <paramref name="canSignIn"/> and
+    /// <paramref name="changed"/> are as in <see cref="CompletePasswordChangeAsync"/>.
+    /// </summary>
+    internal static async Task<AuthOutcome> CompleteMfaAsync(IdentityAdmissionServices services, string handle, string code,
+        string codeVerifier, Func<Data.Entities.User, Task<bool>> canSignIn, Action<Data.Entities.User> changed, CancellationToken ct)
     {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
         var reference = await AdmissionOperations.ReadAsync(services, handle, AuthenticationOperationPurpose.PasswordChange, ct);
 
         if (reference is null)
@@ -201,19 +202,22 @@ internal static partial class AccountSecurityService
                 services,
                 unit,
                 reference,
-                request.CodeVerifier,
+                codeVerifier,
                 AuthenticationOperationPurpose.PasswordChange,
                 AuthenticationOperationState.AwaitingMfa);
 
             if (refusal is not null)
                 return refusal;
 
+            if (unit.Operation!.PasswordChangeOrigin == PasswordChangeOrigin.RequiredLogin && !await canSignIn(unit.User))
+                return Refuse(AuthenticationFailure.AccountUnavailable);
+
             var op = unit.Operation!;
 
             if (op.PasswordProvenAt is null || LocalStep(unit, false, ignorePasswordChange: true) != AuthenticationStep.ExistingMfa)
                 return Refuse(AuthenticationFailure.StaleOperation);
 
-            refusal = AdmissionOperations.VerifyMfa(services, unit, request.Code);
+            refusal = AdmissionOperations.VerifyMfa(services, unit, code);
 
             if (refusal is not null)
                 return refusal;
@@ -223,11 +227,14 @@ internal static partial class AccountSecurityService
                 : null;
 
             // The code was the last thing owed besides the new password.
-            return NextStep(null, hasNewPassword: password is not null) is { } step
-                ? AdmissionOperations.Advance(services, op, AdmissionOperations.Awaiting(step))
-                : await ApplyPasswordChangeAsync(services, unit, password!, services.Clock.GetUtcNow(), ct);
+            if (NextStep(null, hasNewPassword: password is not null) is { } step)
+                return AdmissionOperations.Advance(services, op, AdmissionOperations.Awaiting(step));
+
+            changed(unit.User);
+
+            return await ApplyPasswordChangeAsync(services, unit, password!, services.Clock.GetUtcNow(), ct);
         }, ct);
-    });
+    }
 
     /// <summary>
     /// What the ready-made endpoint that gives a step up runs for a user of the authority: the stored operation ends, whichever

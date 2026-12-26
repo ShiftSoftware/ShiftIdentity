@@ -1,7 +1,5 @@
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
-using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
@@ -43,27 +41,19 @@ public abstract class NewPasswordStepEndpoint<TAccount, TSession, TRequest> : Au
     /// </summary>
     protected virtual Task OnSignedInAsync(TRequest request, TAccount account, TSession session, AuthEndpointContext context) => Task.CompletedTask;
 
-    private protected async Task RequireSignInAllowedAsync(AuthOperation operation, TAccount account, AuthEndpointContext context)
-    {
-        if (operation.SessionID is null && !await CanSignInAsync(account, context))
-            throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
-    }
-
-    private protected async Task<AuthEndpointResult<PasswordChangeAnswer>> FinishAsync(
+    private protected async Task<AuthEndpointResult<PasswordChangeAnswer>> AnswerAsync(
         TRequest request,
-        AuthOperation operation,
-        TAccount account,
-        Func<AuthSecurityState, AuthResultCode?> change,
-        AccountServices<TAccount, TSession> services,
+        AuthPasswordChangeResult<TAccount, TSession> result,
         AuthEndpointContext context)
     {
-        var (session, answer) = await services.FinishAsync(operation, account, change, context.CancellationToken);
+        if (result.Changed is { } account)
+        {
+            await OnChangedAsync(request, account, context);
 
-        await OnChangedAsync(request, account, context);
+            if (result.SignedIn is { } session)
+                await OnSignedInAsync(request, account, session, context);
+        }
 
-        if (operation.SessionID is null)
-            await OnSignedInAsync(request, account, session, context);
-
-        return AuthEndpointResult<PasswordChangeAnswer>.Ok(new() { Continuation = answer });
+        return AuthEndpointResult<PasswordChangeAnswer>.Ok(result.Answer);
     }
 }

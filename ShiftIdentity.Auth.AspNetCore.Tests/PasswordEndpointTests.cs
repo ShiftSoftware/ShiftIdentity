@@ -287,15 +287,36 @@ public sealed class PasswordEndpointTests
         // The handle that waits for the code sets no password.
         Assert.Equal((400, "StepUnknown"), (await host.ContinueAsync("password-change/complete", code, new { NewPassword })).Refusal);
 
+        Assert.Equal((400, "CodeWrong"), (await host.ContinueAsync("password-change/mfa", code, new { Code = "0000000" })).Refusal);
+
         var next = await host.ContinueAsync("password-change/mfa", code, new { Code = NextCode(secret) });
 
         Assert.Equal(AuthOperationStep.PasswordChange, next.Step);
 
+        // The new password clears the count, not a step on the way to it.
+        Assert.Equal(1, (await host.StateAsync()).FailedProofs);
+
         var changed = await host.ContinueAsync("password-change/complete", next, new { NewPassword });
+
+        Assert.Equal(0, (await host.StateAsync()).FailedProofs);
 
         Assert.Equal((200, "passwordChanged"), (changed.Status, changed.Kind));
         Assert.Equal(200, (await host.GetAsync("me", changed.Session.AccessToken)).Status);
         Assert.True((await host.StateAsync()).HasAuthenticator);
+    }
+
+    [Fact]
+    public async Task A_new_password_may_be_neither_the_phone_nor_the_email()
+    {
+        const string Email = "person.with.a.long.name@example.invalid";
+
+        await using var host = await Flow.StartAsync(outbox);
+
+        var device = await host.RegisterAsync(outbox);
+
+        await host.ChangeAccountAsync(x => x.Email = Email);
+
+        Assert.Equal((400, "PasswordBlocked", "NewPassword"), (await host.ChangePasswordAsync(device.AccessToken, Password, Email)).FieldRefusal);
     }
 
     [Fact]
@@ -445,6 +466,31 @@ public sealed class PasswordEndpointTests
     }
 
     [Fact]
+    public async Task A_host_rule_refuses_the_code_of_a_sign_in_that_owed_the_password_and_not_of_a_change()
+    {
+        await using var host = await StartWithMfaAsync(endpoints: x => x.Replace<RefusedCode>());
+
+        var (secret, session) = await host.EnableMfaAsync((await host.RegisterAsync(outbox)).AccessToken);
+
+        await host.ChangeAccountAsync(x => x.RequireChangePassword = true);
+
+        var code = await host.ContinueAsync("password-change/complete", await host.SignInAsync(), new { NewPassword });
+
+        Assert.Equal((400, "SignInNotAllowed"), (await host.ContinueAsync("password-change/mfa", code, new { Code = NextCode(secret) })).Refusal);
+        Assert.True((await host.CustomersAsync())[0].RequireChangePassword);
+
+        await host.ChangeAccountAsync(x => x.RequireChangePassword = false);
+
+        var start = await host.PostAsync("password-change", new { CodeChallenge = Proof.Challenge }, session.AccessToken);
+
+        code = await host.ContinueAsync("password-change/password", start, new { CurrentPassword = Password });
+
+        Assert.Equal(
+            AuthOperationStep.PasswordChange,
+            (await host.ContinueAsync("password-change/mfa", code, new { Code = NextCode(secret) })).Step);
+    }
+
+    [Fact]
     public async Task An_account_blocked_meanwhile_sets_no_password()
     {
         await using var host = await Flow.StartAsync(outbox);
@@ -542,7 +588,8 @@ public sealed class PasswordEndpointTests
 
     private Task<TestHost> StartWithMfaAsync(
         Action<ShiftAuthOptions<Customer>>? options = null,
-        Action<IServiceCollection>? services = null)
+        Action<IServiceCollection>? services = null,
+        Action<ShiftAuthEndpointsBuilder>? endpoints = null)
     {
         return Flow.StartAsync(
             outbox,
@@ -555,6 +602,7 @@ public sealed class PasswordEndpointTests
 
                 options?.Invoke(o);
             },
+            endpoints: endpoints,
             services: services);
     }
 
@@ -600,12 +648,17 @@ public sealed class PasswordEndpointTests
 
     public sealed class LoggedProof(List<string> log) : ChangePasswordProofEndpoint<Customer, CustomerSession>
     {
-        protected override Task CheckAsync(CurrentPasswordRequest request, AuthEndpointContext context) => Log(log, "check proof");
+        protected override Task CheckAsync(PasswordChangeProofRequest request, AuthEndpointContext context) => Log(log, "check proof");
+    }
+
+    public sealed class RefusedCode : ChangePasswordMfaEndpoint<Customer, CustomerSession>
+    {
+        protected override Task<bool> CanSignInAsync(Customer account, AuthEndpointContext context) => Task.FromResult(false);
     }
 
     public sealed class LoggedComplete(List<string> log) : ChangePasswordCompleteEndpoint<Customer, CustomerSession>
     {
-        protected override Task CheckAsync(NewPasswordRequest request, AuthEndpointContext context) => Log(log, "check");
+        protected override Task CheckAsync(CompletePasswordChangeRequest request, AuthEndpointContext context) => Log(log, "check");
 
         protected override async Task<bool> CanSignInAsync(Customer account, AuthEndpointContext context)
         {
@@ -614,10 +667,10 @@ public sealed class PasswordEndpointTests
             return true;
         }
 
-        protected override Task OnChangedAsync(NewPasswordRequest request, Customer account, AuthEndpointContext context) => Log(log, "changed");
+        protected override Task OnChangedAsync(CompletePasswordChangeRequest request, Customer account, AuthEndpointContext context) => Log(log, "changed");
 
         protected override Task OnSignedInAsync(
-            NewPasswordRequest request,
+            CompletePasswordChangeRequest request,
             Customer account,
             CustomerSession session,
             AuthEndpointContext context) => Log(log, "signed in");

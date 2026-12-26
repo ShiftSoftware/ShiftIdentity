@@ -82,8 +82,8 @@ internal static class AdmissionEndpoints
             }
             return await next(context);
         });
-        // Sign-in and giving up its steps, refresh, sign-out, the account's own devices, its MFA status and turning MFA off, as
-        // the auth endpoints package maps them.
+        // Sign-in, refresh, sign-out, the account's own devices, its password change and its authenticator, as the auth
+        // endpoints package maps them.
         group.MapAuthoritySignInEndpoints(sessionRoutes);
         // The redirect sign-in. Identity's page creates a one-time code for an app with Identity's own access token,
         // and the app exchanges the code for a session of its own. v2/refresh renews that session.
@@ -113,28 +113,6 @@ internal static class AdmissionEndpoints
         group.MapPost(IdentityV2Routes.AdminConfirmationProviderComplete, async (AdministratorProviderConfirmationRequest request, HttpContext context,
             IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.CompleteAdministratorProviderAsync(services, context.Request.Headers.Authorization.ToString(), request, ct)));
-        group.MapPost(IdentityV2Routes.PasswordChange, async (StartPasswordChangeRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.BeginPasswordChangeAsync(services, context.Request.Headers.Authorization.ToString(), request, ct)));
-        group.MapPost(IdentityV2Routes.PasswordChangePassword, async (PasswordChangeProofRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.ProvePasswordAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
-            .RequireAuthorization("IdentityPasswordChange");
-        group.MapPost(IdentityV2Routes.PasswordChangeComplete, async (CompletePasswordChangeRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.CompletePasswordChangeAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
-            .RequireAuthorization("IdentityPasswordChange");
-        group.MapPost(IdentityV2Routes.PasswordChangeMfa, async (CompleteMfaRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.CompleteMfaAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
-            .RequireAuthorization("IdentityPasswordChange");
-        group.MapPost(IdentityV2Routes.MfaStart, async (StartMfaRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.BeginMfaAsync(services, context.Request.Headers.Authorization.ToString(), request, ct)));
-        group.MapPost(IdentityV2Routes.MfaPassword, async (PasswordChangeProofRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.ProveMfaPasswordAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
-            .RequireAuthorization("IdentityMfaEnrollment");
-        group.MapPost(IdentityV2Routes.MfaExisting, async (CompleteMfaRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.ProveExistingFactorAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
-            .RequireAuthorization("IdentityMfaReplacement");
-        group.MapPost(IdentityV2Routes.MfaConfirm, async (CompleteMfaRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.ConfirmNewFactorAsync(services, context.Request.Headers.Authorization.ToString()[10..], request, ct)))
-            .RequireAuthorization("IdentityNewFactor");
         group.MapPost(IdentityV2Routes.MfaRecover, async (RecoverMfaRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.RecoverMfaAsync(services, request, ct)));
         group.MapPost(IdentityV2Routes.MfaRecoveryCode, async (IssueMfaRecoveryRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>

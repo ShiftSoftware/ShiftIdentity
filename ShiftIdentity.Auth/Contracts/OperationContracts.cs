@@ -36,7 +36,7 @@ public record CompleteMfaRequest : NextStepRequest
 }
 
 /// <summary>Gives the account's current password.</summary>
-public record CurrentPasswordRequest : NextStepRequest
+public record PasswordChangeProofRequest : NextStepRequest
 {
     [Required]
     [MaxLength(1024)]
@@ -44,7 +44,7 @@ public record CurrentPasswordRequest : NextStepRequest
 }
 
 /// <summary>Gives the new password.</summary>
-public record NewPasswordRequest : NextStepRequest
+public record CompletePasswordChangeRequest : NextStepRequest
 {
     [Required]
     [MaxLength(512)]

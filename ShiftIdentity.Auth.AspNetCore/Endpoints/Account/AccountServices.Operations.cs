@@ -240,7 +240,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
             return Answers.Refuse(code, nameof(CompleteMfaRequest.Code));
 
         if (code == AuthResultCode.PasswordWrong)
-            return Answers.Refuse(code, nameof(CurrentPasswordRequest.CurrentPassword));
+            return Answers.Refuse(code, nameof(PasswordChangeProofRequest.CurrentPassword));
 
         return Answers.Refuse(code);
     }

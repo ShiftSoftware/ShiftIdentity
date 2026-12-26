@@ -4,12 +4,15 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
-using ShiftSoftware.ShiftIdentity.Core.DTOs;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
 using CancelOperationRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.CancelOperationRequest;
 using CompleteMfaRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.CompleteMfaRequest;
+using CompletePasswordChangeRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.CompletePasswordChangeRequest;
+using PasswordChangeProofRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.PasswordChangeProofRequest;
 using PasswordLoginRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.PasswordLoginRequest;
+using StartMfaRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.StartMfaRequest;
+using StartPasswordChangeRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.StartPasswordChangeRequest;
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 
@@ -145,9 +148,119 @@ internal sealed class IdentityEndpointHost(IdentityAdmissionServices services) :
     {
         var answer = await AccountSecurityService.TurnOffOwnMfaAsync(services, this, code, cancellationToken);
 
-        return answer is MfaChanged changed
-            ? new AuthorityMfaChangeAnswer { Continuation = changed.Continuation, PasswordAlsoChanged = changed.PasswordAlsoChanged }
-            : throw new AuthorityAnswerException(answer);
+        return MfaAnswerOf(answer);
+    }
+
+    public override async Task<PasswordChangeAnswer> StartPasswordChangeAsync(AuthCaller<User> caller,
+        StartPasswordChangeRequest request, AuthEndpointContext context)
+    {
+        var answer = await AccountSecurityService.BeginPasswordChangeAsync(
+            services,
+            SignedIn,
+            request.CodeChallenge,
+            context.CancellationToken);
+
+        return PasswordAnswerOf(answer);
+    }
+
+    public override async Task<PasswordChangeAnswer> ProvePasswordAsync(PasswordChangeProofRequest request, AuthEndpointContext context)
+    {
+        var answer = await AccountSecurityService.ProvePasswordAsync(
+            services,
+            HandleOf(context),
+            request.CurrentPassword,
+            request.CodeVerifier,
+            context.CancellationToken);
+
+        return PasswordAnswerOf(answer);
+    }
+
+    public override async Task<AuthPasswordChangeResult<User, UserSession>> CompletePasswordChangeAsync(
+        CompletePasswordChangeRequest request, Func<User, Task<bool>> canSignIn, AuthEndpointContext context)
+    {
+        User? user = null;
+
+        var answer = await AccountSecurityService.CompletePasswordChangeAsync(
+            services,
+            HandleOf(context),
+            request.NewPassword,
+            request.CodeVerifier,
+            canSignIn,
+            changed => user = changed,
+            context.CancellationToken);
+
+        return new(PasswordAnswerOf(answer), user);
+    }
+
+    public override async Task<AuthPasswordChangeResult<User, UserSession>> TakePasswordChangeCodeAsync(
+        CompleteMfaRequest request, Func<User, Task<bool>> canSignIn, AuthEndpointContext context)
+    {
+        User? user = null;
+
+        var answer = await AccountSecurityService.CompleteMfaAsync(
+            services,
+            HandleOf(context),
+            request.Code,
+            request.CodeVerifier,
+            canSignIn,
+            changed => user = changed,
+            context.CancellationToken);
+
+        return new(PasswordAnswerOf(answer), user);
+    }
+
+    public override async Task<MfaChangeAnswer> StartMfaAsync(AuthCaller<User> caller, StartMfaRequest request, AuthEndpointContext context)
+    {
+        var answer = await AccountSecurityService.BeginMfaAsync(
+            services,
+            SignedIn,
+            request.CodeChallenge,
+            request.Replace,
+            context.CancellationToken);
+
+        return MfaAnswerOf(answer);
+    }
+
+    // The name in the authenticator app is the username, which the admission has.
+    public override async Task<MfaChangeAnswer> ProveMfaPasswordAsync(PasswordChangeProofRequest request,
+        Func<User, string> nameOf, AuthEndpointContext context)
+    {
+        var answer = await AccountSecurityService.ProveMfaPasswordAsync(
+            services,
+            HandleOf(context),
+            request.CurrentPassword,
+            request.CodeVerifier,
+            context.CancellationToken);
+
+        return MfaAnswerOf(answer);
+    }
+
+    public override async Task<MfaChangeAnswer> ProveExistingMfaAsync(CompleteMfaRequest request,
+        Func<User, string> nameOf, AuthEndpointContext context)
+    {
+        var answer = await AccountSecurityService.ProveExistingFactorAsync(
+            services,
+            HandleOf(context),
+            request.Code,
+            request.CodeVerifier,
+            context.CancellationToken);
+
+        return MfaAnswerOf(answer);
+    }
+
+    public override async Task<(MfaChangeAnswer Answer, User Account)> ConfirmMfaAsync(CompleteMfaRequest request, AuthEndpointContext context)
+    {
+        User? user = null;
+
+        var answer = await AccountSecurityService.ConfirmNewFactorAsync(
+            services,
+            HandleOf(context),
+            request.Code,
+            request.CodeVerifier,
+            confirmed => user = confirmed,
+            context.CancellationToken);
+
+        return (MfaAnswerOf(answer), user!);
     }
 
     public override Exception Refuse(AuthResultCode code) =>
@@ -166,33 +279,22 @@ internal sealed class IdentityEndpointHost(IdentityAdmissionServices services) :
         ChallengeRequired owed => new AuthorityChallengeAnswer { Challenge = owed.Challenge },
         _ => throw new AuthorityAnswerException(answer),
     };
-}
 
-/// <summary>A session of the authority: its tokens say more of the user than the package's.</summary>
-internal sealed record AuthoritySessionAnswer : SignInAnswer
-{
-    protected override string GetKind() => "session";
+    private static PasswordChangeAnswer PasswordAnswerOf(AuthOutcome answer) => answer switch
+    {
+        PasswordChanged changed => new AuthorityPasswordChangedAnswer { Continuation = changed.Continuation },
+        ChallengeRequired owed => new AuthorityPasswordStepAnswer { Challenge = owed.Challenge },
+        _ => throw new AuthorityAnswerException(answer),
+    };
 
-    public new required TokenDTO Session { get; init; }
-}
-
-/// <summary>A step a user of the authority still owes.</summary>
-internal sealed record AuthorityChallengeAnswer : SignInAnswer
-{
-    protected override string GetKind() => "challenge";
-
-    public new required AuthenticationChallenge Challenge { get; init; }
-}
-
-/// <summary>
-/// A change of the authenticator of a user of the authority. What comes after it is an outcome of the authority: a session with
-/// its tokens, or a step that is still owed.
-/// </summary>
-internal sealed record AuthorityMfaChangeAnswer : MfaChangeAnswer
-{
-    protected override string GetKind() => "mfaChanged";
-
-    public new required AuthOutcome Continuation { get; init; }
-
-    public new bool PasswordAlsoChanged { get; init; }
+    private static MfaChangeAnswer MfaAnswerOf(AuthOutcome answer) => answer switch
+    {
+        MfaChanged changed => new AuthorityMfaChangedAnswer
+        {
+            Continuation = changed.Continuation,
+            PasswordAlsoChanged = changed.PasswordAlsoChanged,
+        },
+        ChallengeRequired owed => new AuthorityMfaStepAnswer { Challenge = owed.Challenge },
+        _ => throw new AuthorityAnswerException(answer),
+    };
 }

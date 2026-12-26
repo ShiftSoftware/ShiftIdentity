@@ -1,7 +1,5 @@
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
-using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using System.Globalization;
 
@@ -39,24 +37,5 @@ public abstract class MfaProofEndpoint<TAccount, TSession, TRequest> : AuthEndpo
             return phone;
 
         return account.ID.ToString(CultureInfo.InvariantCulture);
-    }
-
-    private protected AuthEndpointResult<MfaChangeAnswer> AnswerSecret(
-        AuthOperation operation,
-        TAccount account,
-        AccountServices<TAccount, TSession> services)
-    {
-        var mfa = services.Mfa!;
-        var setup = mfa.Authenticator.Prepare(AccountNameOf(account), MfaServices.PurposeOf(operation), mfa.Policy);
-
-        var next = operation with
-        {
-            Step = AuthOperationStep.NewMfa,
-            NewSecret = setup.ProtectedSecret,
-        };
-
-        var challenge = services.ChallengeFor(next, new(setup.ManualKey, setup.Uri, setup.QrCodeSvg));
-
-        return AuthEndpointResult<MfaChangeAnswer>.Ok(new() { Challenge = challenge });
     }
 }

@@ -1,16 +1,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
-using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
-using ShiftSoftware.ShiftIdentity.Auth.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
 
 /// <summary><see cref="ChangePasswordCompleteEndpoint{TAccount, TSession, TRequest}"/> with the package's own request.</summary>
-public class ChangePasswordCompleteEndpoint<TAccount, TSession> : ChangePasswordCompleteEndpoint<TAccount, TSession, NewPasswordRequest>
+public class ChangePasswordCompleteEndpoint<TAccount, TSession> : ChangePasswordCompleteEndpoint<TAccount, TSession, CompletePasswordChangeRequest>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new();
 
@@ -30,59 +27,17 @@ public class ChangePasswordCompleteEndpoint<TAccount, TSession> : ChangePassword
 public class ChangePasswordCompleteEndpoint<TAccount, TSession, TRequest> : NewPasswordStepEndpoint<TAccount, TSession, TRequest>
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new()
-    where TRequest : NewPasswordRequest
+    where TRequest : CompletePasswordChangeRequest
 {
     /// <inheritdoc/>
     public override async Task<AuthEndpointResult<PasswordChangeAnswer>> HandleAsync(TRequest request, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var host = context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
-        var operation = services.ReadOperation(context, request, AuthOperationStep.PasswordChange);
-        var (account, read) = await services.OperationAccountAsync(operation, context.CancellationToken);
+        var result = await host.CompletePasswordChangeAsync(request, account => CanSignInAsync(account, context), context);
 
-        await RequireSignInAllowedAsync(operation, account, context);
-
-        services.RequireGoodPassword(request.NewPassword, AccountServices<TAccount, TSession>.NamesOf(account), nameof(request.NewPassword));
-
-        // The slow hash, before the lock.
-        var prepared = services.PreparePassword(account, read, request.NewPassword);
-
-        if (prepared.Failure is { } failure)
-            throw context.Answers.Refuse(AuthResultCodes.Of(failure), nameof(request.NewPassword));
-
-        var owesCode = !operation.MfaProven && services.OwesCode(read);
-
-        if (AuthPasswordChangeFlow.NextStep(owesCode, owesNewAuthenticator: false, hasNewPassword: true) is { } step)
-        {
-            var next = operation with
-            {
-                Step = step,
-                NewPasswordHash = prepared.Password!.Hash,
-                NewPasswordSalt = prepared.Password.Salt,
-            };
-
-            return AuthEndpointResult<PasswordChangeAnswer>.Ok(new() { Challenge = services.ChallengeFor(next) });
-        }
-
-        return await FinishAsync(
-            request,
-            operation,
-            account,
-            state => Set(prepared, account, state, services),
-            services,
-            context);
-    }
-
-    private static AuthResultCode? Set(
-        AuthNewPassword prepared,
-        TAccount account,
-        AuthSecurityState state,
-        AccountServices<TAccount, TSession> services)
-    {
-        return services.PasswordChange.Set(prepared, (IPasswordAuthAccount)account, state)
-            ? null
-            : AuthResultCode.StepOutdated;
+        return await AnswerAsync(request, result, context);
     }
 }

@@ -1,8 +1,5 @@
-using System.Net.Http.Headers;
-using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using OtpNet;
 using ShiftIdentity.Tests.Infrastructure;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Services;
@@ -22,11 +19,6 @@ namespace ShiftIdentity.Tests.Sqlite;
 [Trait("Category", "Http")]
 public sealed class LoginAnswerTests(SqliteIdentityFixture fixture) : ExactAnswers(fixture), IClassFixture<SqliteIdentityFixture>
 {
-    private const string UnknownHandle = """401 {"kind":"refused","code":2,"passwordFailure":null}""";
-    private const string OtherPurpose = """403 {"kind":"refused","code":2,"passwordFailure":null}""";
-
-    private static readonly (string Verifier, string Challenge) Proof = IdentityHttpHost.Pkce();
-
     private readonly SqliteIdentityFixture fixture = fixture;
 
     [Theory]
@@ -428,25 +420,6 @@ public sealed class LoginAnswerTests(SqliteIdentityFixture fixture) : ExactAnswe
         static AuthenticationFailure Refused(AuthOutcome outcome) => Assert.IsType<AuthenticationRefused>(outcome).Code;
     }
 
-    private async Task OweAsync(string owed)
-    {
-        await UpdateUserAsync(x =>
-        {
-            x.RequireChangePassword = owed == "password";
-            x.Email = owed == "email" ? "synthetic@example.invalid" : null;
-        });
-
-        await UpdateStateAsync(x =>
-        {
-            x.LocalMfaRecoveryRequired = owed == "recovery";
-
-            if (owed == "code")
-                fixture.SetSyntheticFactor(x, fixture.FactorSecret);
-        });
-
-        await UpdatePolicyAsync(x => (x.MfaMandatory, x.RequireVerifiedEmail) = (owed == "mandatory", owed == "email"));
-    }
-
     private PasswordLoginRequest Request() => new(fixture.Username, fixture.Password, Proof.Challenge);
 
     private Task<string> LoginAsync(IdentityHttpHost host, string? username = null, string? password = null) =>
@@ -454,28 +427,9 @@ public sealed class LoginAnswerTests(SqliteIdentityFixture fixture) : ExactAnswe
 
     private async Task<string> HandleAsync(IdentityHttpHost host) => HandleOf(await LoginAsync(host));
 
-    private static string HandleOf(string answer) => answer.Split("\"handle\":\"")[1].Split('"')[0];
-
     private static Task<string> CodeAsync(IdentityHttpHost host, string handle, string code, string? verifier = null) =>
         SendAsync(host, "login/mfa", handle, new CompleteMfaRequest(code, verifier ?? Proof.Verifier), "Operation");
 
     private static Task<string> CancelAsync(IdentityHttpHost host, string handle, string? verifier = null) =>
         SendAsync(host, "operations/cancel", handle, new CancelOperationRequest(verifier ?? Proof.Verifier), "Operation");
-
-    private string Code() => new Totp(fixture.FactorSecret).ComputeTotp(Clock.GetUtcNow().UtcDateTime);
-
-    private static async Task<string> RawAsync(IdentityHttpHost host, string route, string? handle, string body, string type = "application/json")
-    {
-        using var message = new HttpRequestMessage(HttpMethod.Post, "api/identity/v2/" + route)
-        {
-            Content = new StringContent(body, Encoding.UTF8, type),
-        };
-
-        if (handle is not null)
-            message.Headers.Authorization = new AuthenticationHeaderValue("Operation", handle);
-
-        using var response = await host.Client.SendAsync(message, Ct);
-
-        return $"{(int)response.StatusCode} [{response.Headers.CacheControl}] {response.Content.Headers.ContentType} {await response.Content.ReadAsStringAsync(Ct)}";
-    }
 }

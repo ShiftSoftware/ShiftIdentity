@@ -1,8 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
-using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
@@ -24,23 +22,13 @@ public class ChangePasswordEndpoint<TAccount, TSession> : AuthEndpoint<StartPass
     /// <inheritdoc/>
     public override async Task<AuthEndpointResult<PasswordChangeAnswer>> HandleAsync(StartPasswordChangeRequest request, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var host = context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
-        var account = await services.SignedInAccountAsync(context);
-        var state = await services.Security.ReadAsync(account.ID, context.CancellationToken);
+        var caller = await host.SignedInAsync(context);
 
-        var operation = services.StartOperation(
-            context,
-            account,
-            state,
-            AuthOperationPurpose.PasswordChange,
-            AuthOperationStep.Password,
-            request.CodeChallenge,
-            services.Options.Password.StepLifetime);
-
-        return AuthEndpointResult<PasswordChangeAnswer>.Ok(new() { Challenge = services.ChallengeFor(operation) });
+        return AuthEndpointResult<PasswordChangeAnswer>.Ok(await host.StartPasswordChangeAsync(caller, request, context));
     }
 
     /// <summary>The host's own check, before the account is read. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>

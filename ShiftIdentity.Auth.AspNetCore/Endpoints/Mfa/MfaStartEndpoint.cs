@@ -1,9 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
-using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
-using ShiftSoftware.ShiftIdentity.Auth.Flows;
-using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
@@ -24,30 +21,16 @@ public class MfaStartEndpoint<TAccount, TSession> : AuthEndpoint<StartMfaRequest
     /// <inheritdoc/>
     public override async Task<AuthEndpointResult<MfaChangeAnswer>> HandleAsync(StartMfaRequest request, AuthEndpointContext context)
     {
-        var services = context.Services.GetRequiredService<AccountServices<TAccount, TSession>>();
+        var host = context.Services.GetRequiredService<AuthEndpointHost<TAccount, TSession>>();
 
         await CheckAsync(request, context);
 
-        var account = await services.SignedInAccountAsync(context);
+        var caller = await host.SignedInAsync(context);
 
-        if (services.OwesPassword(account))
-            return AuthEndpointResult<MfaChangeAnswer>.Ok(new() { Challenge = services.OwedPasswordStep() });
+        if (host.OwedStep(caller) is { } owed)
+            return AuthEndpointResult<MfaChangeAnswer>.Ok(new() { Challenge = owed });
 
-        var state = await services.Security.ReadAsync(account.ID, context.CancellationToken);
-
-        if (AuthAuthenticatorFlow.FirstStep(state, request.Replace) is not { } step)
-            throw context.Answers.Refuse(AuthResultCode.StepUnknown);
-
-        var operation = services.StartOperation(
-            context,
-            account,
-            state,
-            request.Replace ? AuthOperationPurpose.MfaReplacement : AuthOperationPurpose.MfaEnrollment,
-            step,
-            request.CodeChallenge,
-            services.Options.Mfa.StepLifetime);
-
-        return AuthEndpointResult<MfaChangeAnswer>.Ok(new() { Challenge = services.ChallengeFor(operation) });
+        return AuthEndpointResult<MfaChangeAnswer>.Ok(await host.StartMfaAsync(caller, request, context));
     }
 
     /// <summary>The host's own check, before the account is read. Throw <see cref="AuthFailure.Exception"/> to refuse.</summary>

@@ -89,6 +89,72 @@ internal abstract class AuthEndpointHost<TAccount, TSession>
     /// </summary>
     public abstract Task<MfaChangeAnswer> TurnOffMfaAsync(AuthCaller<TAccount> caller, string code, CancellationToken cancellationToken);
 
+    /// <summary>Starts a password change of the caller. The next step is its current password.</summary>
+    public abstract Task<PasswordChangeAnswer> StartPasswordChangeAsync(
+        AuthCaller<TAccount> caller,
+        StartPasswordChangeRequest request,
+        AuthEndpointContext context);
+
+    /// <summary>
+    /// Takes the current password in a password change, with <see cref="AuthPasswordChangeFlow.AcceptPassword"/>, and answers the
+    /// step that comes next.
+    /// </summary>
+    public abstract Task<PasswordChangeAnswer> ProvePasswordAsync(PasswordChangeProofRequest request, AuthEndpointContext context);
+
+    /// <summary>
+    /// Takes the new password. It is saved, with <c>Set</c> of <see cref="AuthPasswordChangeFlow"/>, unless the account owes a step
+    /// first; the host keeps it until then.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="canSignIn">The endpoint's own rule for the account of a sign-in that owed the new password.</param>
+    /// <param name="context">The endpoint's context.</param>
+    public abstract Task<AuthPasswordChangeResult<TAccount, TSession>> CompletePasswordChangeAsync(
+        CompletePasswordChangeRequest request,
+        Func<TAccount, Task<bool>> canSignIn,
+        AuthEndpointContext context);
+
+    /// <summary>
+    /// Takes a code in a password change, with <see cref="AuthAuthenticatorFlow.AcceptCode"/>. The new password is saved with it
+    /// when it was given before.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="canSignIn">The endpoint's own rule for the account of a sign-in that owed the new password.</param>
+    /// <param name="context">The endpoint's context.</param>
+    public abstract Task<AuthPasswordChangeResult<TAccount, TSession>> TakePasswordChangeCodeAsync(
+        CompleteMfaRequest request,
+        Func<TAccount, Task<bool>> canSignIn,
+        AuthEndpointContext context);
+
+    /// <summary>
+    /// Starts adding an authenticator to the caller, or replacing the one it has. <see cref="AuthAuthenticatorFlow.FirstStep"/>
+    /// says what proves who asks.
+    /// </summary>
+    public abstract Task<MfaChangeAnswer> StartMfaAsync(AuthCaller<TAccount> caller, StartMfaRequest request, AuthEndpointContext context);
+
+    /// <summary>Takes the password in adding a first authenticator, and answers the new secret.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="nameOf">The endpoint's name of the account in the authenticator app. ShiftIdentity's is always the username.</param>
+    /// <param name="context">The endpoint's context.</param>
+    public abstract Task<MfaChangeAnswer> ProveMfaPasswordAsync(
+        PasswordChangeProofRequest request,
+        Func<TAccount, string> nameOf,
+        AuthEndpointContext context);
+
+    /// <summary>Takes a code of the authenticator that is replaced, and answers the new secret.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="nameOf">The endpoint's name of the account in the authenticator app. ShiftIdentity's is always the username.</param>
+    /// <param name="context">The endpoint's context.</param>
+    public abstract Task<MfaChangeAnswer> ProveExistingMfaAsync(
+        CompleteMfaRequest request,
+        Func<TAccount, string> nameOf,
+        AuthEndpointContext context);
+
+    /// <summary>
+    /// Makes the new authenticator the account's with its first code, with <see cref="AuthAuthenticatorFlow.Activate"/>, and
+    /// answers the new session of this device. In ShiftIdentity it also ends a password change and a recovery.
+    /// </summary>
+    public abstract Task<(MfaChangeAnswer Answer, TAccount Account)> ConfirmMfaAsync(CompleteMfaRequest request, AuthEndpointContext context);
+
     /// <summary>A refusal to throw.</summary>
     public abstract Exception Refuse(AuthResultCode code);
 
@@ -101,6 +167,20 @@ internal abstract class AuthEndpointHost<TAccount, TSession>
 /// <param name="Account">The account, with <paramref name="Session"/>.</param>
 /// <param name="Session">The new session; null when a step is owed. ShiftIdentity gives none, as its admission keeps it.</param>
 internal sealed record AuthSignInResult<TAccount, TSession>(SignInAnswer Answer, TAccount? Account = null, TSession? Session = null)
+    where TAccount : class, IAuthAccount
+    where TSession : AuthSession<TSession>, new();
+
+/// <summary>What a step of a password change came to.</summary>
+/// <param name="Answer">The next step, or the change with the session that goes on.</param>
+/// <param name="Changed">The account, once its new password is saved.</param>
+/// <param name="SignedIn">
+/// The session of a sign-in that owed the new password; null in the change of a signed-in account, and from ShiftIdentity, as
+/// its admission keeps it.
+/// </param>
+internal sealed record AuthPasswordChangeResult<TAccount, TSession>(
+    PasswordChangeAnswer Answer,
+    TAccount? Changed = null,
+    TSession? SignedIn = null)
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new();
 

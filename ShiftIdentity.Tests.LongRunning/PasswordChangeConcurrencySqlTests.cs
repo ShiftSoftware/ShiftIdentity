@@ -171,7 +171,8 @@ public sealed class PasswordChangeConcurrencySqlTests(SqlIdentityFixture fixture
         using var host = new IdentityHttpHost(fixture, observe: point => { if (point == "PasswordMutation") cancellation.Cancel(); });
         using var scope = host.Services.CreateScope();
         var services = scope.ServiceProvider.GetRequiredService<IdentityAdmissionServices>();
-        var result = await AccountSecurityService.CompletePasswordChangeAsync(services, ready.Handle, new(NewPassword, ready.Verifier), cancellation.Token);
+        var result = await AdmissionRules.AtBoundary(() => AccountSecurityService.CompletePasswordChangeAsync(
+            services, ready.Handle, NewPassword, ready.Verifier, _ => Task.FromResult(true), _ => { }, cancellation.Token));
         Assert.Equal(AuthenticationFailure.Unavailable, Assert.IsType<AuthenticationRefused>(result).Code);
         await State(1, fixture.Password);
         Assert.IsType<PasswordChanged>(await setup.ChangePasswordAsync(ready.Handle, NewPassword, ready.Verifier));

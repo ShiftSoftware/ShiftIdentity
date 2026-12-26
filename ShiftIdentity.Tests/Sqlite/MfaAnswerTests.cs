@@ -1,4 +1,3 @@
-using OtpNet;
 using ShiftIdentity.Tests.Infrastructure;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.DTOs;
@@ -226,6 +225,4 @@ public sealed class MfaAnswerTests(SqliteIdentityFixture fixture) : ExactAnswers
 
         return session;
     }
-
-    private string Code() => new Totp(fixture.FactorSecret).ComputeTotp(Clock.GetUtcNow().UtcDateTime);
 }

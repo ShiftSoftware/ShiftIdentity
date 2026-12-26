@@ -43,12 +43,12 @@ encrypted handle (`AuthOperation`). ShiftIdentity derives from each flow (`Ident
 that holds for both goes in the shared flow, and one that is only ShiftIdentity's in its derived class. Never write a second
 copy of a step.
 
-The endpoint classes are the package's too, one group after another. `login`, `login/mfa`, `operations/cancel`,
-`refresh`, `logout`, the routes under `sessions`, the `mfa` status and `mfa/turn-off` run `SignInEndpoint<User, UserSession, …>`
+The endpoint classes are the package's too, for every route both have (`AuthoritySignInEndpoints` lists them): the login and its
+steps, refresh, logout, the devices, the password change and the authenticator. They run as `SignInEndpoint<User, UserSession, …>`
 and its neighbours. An endpoint asks its host through `AuthEndpointHost`: the package's is `AccountServices`, ShiftIdentity's is
-`IdentityEndpointHost`. What takes the account's lock is one question to the host (`SignInAsync`, `SignInWithCodeAsync`,
-`CancelAsync`), because ShiftIdentity proves, asks for the next step and starts the session in one transaction. `AuthorityAnswerFilter` makes a refusal of the package
-ShiftIdentity's own. A route both have takes the package's class and gets what differs from the host, not a class of its own.
+`IdentityEndpointHost`, whose answers are in `AuthorityAnswers.cs`. What takes the account's lock is one question to the host
+(`SignInAsync`, `CompletePasswordChangeAsync`), because ShiftIdentity proves, asks for the next step and starts the session in
+one transaction. `AuthorityAnswerFilter` makes a refusal of the package ShiftIdentity's own. A route both have takes the package's class and gets what differs from the host, not a class of its own.
 Only generic flows (`AuthSignOutFlow<User, UserSession>`) are registered for ShiftIdentity: a host may run both sign-ins, and
 one without type arguments would replace the other's. A step of a flow without type arguments (`AuthAuthenticatorFlow`) runs
 in a method of the host, such as `TurnOffMfaAsync`.

@@ -28,17 +28,13 @@ internal static partial class AccountSecurityService
                     MicrosoftOnly: RequiredTenant(services, unit.User) is not null));
         }, ct);
 
-    internal static Task<AuthOutcome> BeginMfaAsync(IdentityAdmissionServices services, string? authorization,
-        StartMfaRequest request, CancellationToken ct) => AtBoundary(async () =>
+    /// <summary>
+    /// What the ready-made endpoint that starts adding or replacing an authenticator runs for a user of the authority. What the
+    /// user owes comes first.
+    /// </summary>
+    internal static async Task<AuthOutcome> BeginMfaAsync(IdentityAdmissionServices services, SignedInContext signedIn, string codeChallenge,
+        bool replace, CancellationToken ct)
     {
-        if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
-        var signedIn = ReadSignedIn(services, authorization);
-
-        if (signedIn is null)
-            return Refuse(AuthenticationFailure.InvalidGrant);
-
         return await services.Store.AdmitAsync<AuthOutcome>(signedIn.Proof.UserID, null, services.Client, unit =>
         {
             var refusal = SignedInRefusal(services, unit, signedIn);
@@ -58,26 +54,24 @@ internal static partial class AccountSecurityService
             if (unit.User.RequireChangePassword)
                 return Task.FromResult<AuthOutcome>(Restricted(AuthenticationStep.PasswordChange, now));
 
-            if (AuthAuthenticatorFlow.FirstStep(unit.Security, request.Replace) is not { } step)
+            if (AuthAuthenticatorFlow.FirstStep(unit.Security, replace) is not { } step)
                 return Task.FromResult<AuthOutcome>(Refuse(AuthenticationFailure.InvalidGrant));
 
             return Task.FromResult<AuthOutcome>(AdmissionOperations.Create(
                 services,
                 unit,
-                request.Replace ? AuthenticationOperationPurpose.MfaReplacement : AuthenticationOperationPurpose.MfaEnrollment,
+                replace ? AuthenticationOperationPurpose.MfaReplacement : AuthenticationOperationPurpose.MfaEnrollment,
                 AdmissionOperations.Awaiting(step),
-                request.CodeChallenge,
+                codeChallenge,
                 now,
                 Earlier(now.AddMinutes(10), signedIn.ExpiresAt)));
         }, ct);
-    });
+    }
 
-    internal static Task<AuthOutcome> ProveMfaPasswordAsync(IdentityAdmissionServices services, string? handle,
-        PasswordChangeProofRequest request, CancellationToken ct) => AtBoundary(async () =>
+    /// <summary>The password in adding a first authenticator. The answer has the new secret.</summary>
+    internal static async Task<AuthOutcome> ProveMfaPasswordAsync(IdentityAdmissionServices services, string handle, string currentPassword,
+        string codeVerifier, CancellationToken ct)
     {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
         var reference = await AdmissionOperations.ReadAsync(services, handle, AuthenticationOperationPurpose.MfaEnrollment, ct);
 
         if (reference is null)
@@ -86,7 +80,7 @@ internal static partial class AccountSecurityService
         var read = await ReadSnapshot(
             services,
             reference,
-            request.CodeVerifier,
+            codeVerifier,
             AuthenticationOperationState.AwaitingPassword,
             ct,
             AuthenticationOperationPurpose.MfaEnrollment);
@@ -95,7 +89,7 @@ internal static partial class AccountSecurityService
             return read.Failure;
 
         var snapshot = read.Snapshot!;
-        var check = services.PasswordSignIn.Check(snapshot.User, request.CurrentPassword);
+        var check = services.PasswordSignIn.Check(snapshot.User, currentPassword);
         var provenAt = services.Clock.GetUtcNow();
 
         services.Observe?.Invoke("MfaPasswordProof");
@@ -106,7 +100,7 @@ internal static partial class AccountSecurityService
                 services,
                 unit,
                 reference,
-                request.CodeVerifier,
+                codeVerifier,
                 AuthenticationOperationPurpose.MfaEnrollment,
                 AuthenticationOperationState.AwaitingPassword);
 
@@ -132,14 +126,12 @@ internal static partial class AccountSecurityService
 
             return Task.FromResult<AuthOutcome>(PrepareNewFactor(services, unit));
         }, ct);
-    });
+    }
 
-    internal static Task<AuthOutcome> ProveExistingFactorAsync(IdentityAdmissionServices services, string? handle,
-        CompleteMfaRequest request, CancellationToken ct) => AtBoundary(async () =>
+    /// <summary>A code of the authenticator that is replaced. The answer has the new secret.</summary>
+    internal static async Task<AuthOutcome> ProveExistingFactorAsync(IdentityAdmissionServices services, string handle, string code,
+        string codeVerifier, CancellationToken ct)
     {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
         var reference = await AdmissionOperations.ReadAsync(services, handle, AuthenticationOperationPurpose.MfaReplacement, ct);
 
         if (reference is null)
@@ -151,22 +143,23 @@ internal static partial class AccountSecurityService
                 services,
                 unit,
                 reference,
-                request.CodeVerifier,
+                codeVerifier,
                 AuthenticationOperationPurpose.MfaReplacement,
                 AuthenticationOperationState.AwaitingMfa);
 
-            refusal ??= AdmissionOperations.VerifyMfa(services, unit, request.Code, requireEnabled: false);
+            refusal ??= AdmissionOperations.VerifyMfa(services, unit, code, requireEnabled: false);
 
             return Task.FromResult<AuthOutcome>(refusal is not null ? refusal : PrepareNewFactor(services, unit));
         }, ct);
-    });
+    }
 
-    internal static Task<AuthOutcome> ConfirmNewFactorAsync(IdentityAdmissionServices services, string? handle,
-        CompleteMfaRequest request, CancellationToken ct) => AtBoundary(async () =>
+    /// <summary>
+    /// The first code of a new authenticator, which ends adding or replacing it, a password change that owed one, and a recovery.
+    /// <paramref name="confirmed"/> gets its user.
+    /// </summary>
+    internal static async Task<AuthOutcome> ConfirmNewFactorAsync(IdentityAdmissionServices services, string handle, string code,
+        string codeVerifier, Action<Data.Entities.User> confirmed, CancellationToken ct)
     {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
         var reference = await AdmissionOperations.ReadAnyAsync(
             services,
             handle,
@@ -185,7 +178,7 @@ internal static partial class AccountSecurityService
                 services,
                 unit,
                 reference,
-                request.CodeVerifier,
+                codeVerifier,
                 reference.Purpose,
                 AuthenticationOperationState.AwaitingNewFactor);
 
@@ -207,12 +200,14 @@ internal static partial class AccountSecurityService
             var now = services.Clock.GetUtcNow();
             var authenticatedAt = replacing ? op.MfaProvenAt!.Value : op.PasswordProvenAt!.Value;
 
-            refusal = new IdentityAuthenticatorFlow(services, unit, now, op).Activate(request.Code);
+            refusal = new IdentityAuthenticatorFlow(services, unit, now, op).Activate(code);
 
             if (refusal is not null)
                 return refusal;
 
             services.Observe?.Invoke("MfaMutation");
+
+            confirmed(unit.User);
 
             unit.Security.LocalMfaRecoveryRequired = false;
             op.MfaProvenAt = now;
@@ -248,7 +243,7 @@ internal static partial class AccountSecurityService
                 ? Restricted(next, now)
                 : await IssueAsync(services, unit, Proof(unit, services, true, authenticatedAt), now, ct));
         }, ct);
-    });
+    }
 
     private static ChallengeRequired PrepareNewFactor(IdentityAdmissionServices services, IdentitySecurityTransaction unit) =>
         AdmissionOperations.Advance(

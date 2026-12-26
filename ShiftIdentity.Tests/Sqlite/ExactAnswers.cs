@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using OtpNet;
 using ShiftIdentity.Tests.Infrastructure;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.DTOs;
@@ -29,6 +30,11 @@ public abstract partial class ExactAnswers(SqliteIdentityFixture fixture) : IAsy
     protected const string ClientDenied = """400 {"kind":"refused","code":7,"passwordFailure":null}""";
     protected const string Unavailable = """503 {"kind":"refused","code":8,"passwordFailure":null}""";
     protected const string SignInAgain = """403 {"kind":"refused","code":11,"passwordFailure":null}""";
+
+    protected const string UnknownHandle = """401 {"kind":"refused","code":2,"passwordFailure":null}""";
+    protected const string OtherPurpose = """403 {"kind":"refused","code":2,"passwordFailure":null}""";
+
+    protected static readonly (string Verifier, string Challenge) Proof = IdentityHttpHost.Pkce();
 
     private protected ControlledClock Clock { get; } = new(new(2026, 1, 5, 9, 0, 0, TimeSpan.Zero));
 
@@ -90,9 +96,15 @@ public abstract partial class ExactAnswers(SqliteIdentityFixture fixture) : IAsy
         Assert.Equal("200 " + SessionOf(signedIn), Tokens().Replace(answer, "oken\":\"…\""));
 
     /// <summary>The answer is a change of the authenticator with a new session of the user, every field of it in its place.</summary>
-    protected void AssertMfaChanged(TokenDTO signedIn, string answer) =>
+    protected void AssertMfaChanged(TokenDTO signedIn, string answer, bool passwordAlsoChanged = false) =>
         Assert.Equal(
-            $$"""200 {"kind":"mfaChanged","continuation":{{SessionOf(signedIn)}},"passwordAlsoChanged":false}""",
+            $$"""200 {"kind":"mfaChanged","continuation":{{SessionOf(signedIn)}},"passwordAlsoChanged":{{(passwordAlsoChanged ? "true" : "false")}}}""",
+            Tokens().Replace(answer, "oken\":\"…\""));
+
+    /// <summary>The answer is a new password with a new session of the user, every field of it in its place.</summary>
+    protected void AssertPasswordChanged(TokenDTO signedIn, string answer) =>
+        Assert.Equal(
+            $$"""200 {"kind":"passwordChanged","continuation":{{SessionOf(signedIn)}}}""",
             Tokens().Replace(answer, "oken\":\"…\""));
 
     private string SessionOf(TokenDTO signedIn)
@@ -129,6 +141,47 @@ public abstract partial class ExactAnswers(SqliteIdentityFixture fixture) : IAsy
         change(await db.Set<AuthenticationPolicyState>().SingleAsync(Ct));
 
         await db.SaveChangesAsync(Ct);
+    }
+
+    /// <summary>Makes the user owe one step, and no other.</summary>
+    protected async Task OweAsync(string owed)
+    {
+        await UpdateUserAsync(x =>
+        {
+            x.RequireChangePassword = owed == "password";
+            x.Email = owed == "email" ? "synthetic@example.invalid" : null;
+        });
+
+        await UpdateStateAsync(x =>
+        {
+            x.LocalMfaRecoveryRequired = owed == "recovery";
+
+            if (owed == "code")
+                fixture.SetSyntheticFactor(x, fixture.FactorSecret);
+        });
+
+        await UpdatePolicyAsync(x => (x.MfaMandatory, x.RequireVerifiedEmail) = (owed == "mandatory", owed == "email"));
+    }
+
+    protected static string HandleOf(string answer) => answer.Split("\"handle\":\"")[1].Split('"')[0];
+
+    /// <summary>The code of the user's authenticator now.</summary>
+    protected string Code() => new Totp(fixture.FactorSecret).ComputeTotp(Clock.GetUtcNow().UtcDateTime);
+
+    /// <summary>The answer to a body that may be no JSON, with what the host itself answers.</summary>
+    protected static async Task<string> RawAsync(IdentityHttpHost host, string route, string? handle, string body, string type = "application/json")
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, "api/identity/v2/" + route)
+        {
+            Content = new StringContent(body, Encoding.UTF8, type),
+        };
+
+        if (handle is not null)
+            message.Headers.Authorization = new AuthenticationHeaderValue("Operation", handle);
+
+        using var response = await host.Client.SendAsync(message, Ct);
+
+        return $"{(int)response.StatusCode} [{response.Headers.CacheControl}] {response.Content.Headers.ContentType} {await response.Content.ReadAsStringAsync(Ct)}";
     }
 
     /// <summary>The answer is a step, with a handle and a new authenticator only when it says so; both are hidden in it.</summary>
