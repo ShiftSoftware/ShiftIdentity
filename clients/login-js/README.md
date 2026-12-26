@@ -276,10 +276,11 @@ to that Identity, so open it with `?identity=http://localhost:5300` (and `&app=`
 1. Raise `version` in `package.json`, `src/index.ts` and `site/docs/index.html` (a unit test checks they match), merge to `master`.
 2. Tag that commit `login-js-release-<version>` (for example `login-js-release-0.2.0`) and push the tag.
 3. The pipeline checks the tag matches the version, runs `npm run test:unit`, builds, and publishes with the `NPM` service
-   connection. npm stages the publish: nothing is released yet.
-4. On npmjs.com, a maintainer of `@shift-software/login-js` approves the staged release. Only then is the version installable.
-5. Run `npm run purge` so jsDelivr drops its cached `@latest` files. The pipeline also purges, but that runs before
-   the approval.
+   connection.
+4. Wait until `npm view @shift-software/login-js version` shows the new version. This took up to 5 minutes until now. Nobody
+   has to approve it. If it does not appear, look for it under Staged Packages on npmjs.com.
+5. Run `npm run purge` so jsDelivr drops its cached `@latest` files. The pipeline also purges, but that can run before
+   npm shows the version.
 
 jsDelivr needs no setup: every npm version is at `https://cdn.jsdelivr.net/npm/@shift-software/login-js@<version>/`.
 
