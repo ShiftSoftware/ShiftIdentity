@@ -1,16 +1,22 @@
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Devices;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Entities;
+using ApproveDeviceRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.ApproveDeviceRequest;
 using CancelOperationRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.CancelOperationRequest;
 using CompleteMfaRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.CompleteMfaRequest;
 using CompletePasswordChangeRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.CompletePasswordChangeRequest;
+using DeviceTokenRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.DeviceTokenRequest;
+using DeviceUserCodeRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.DeviceUserCodeRequest;
 using PasswordChangeProofRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.PasswordChangeProofRequest;
 using PasswordLoginRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.PasswordLoginRequest;
+using StartDeviceAuthorizationRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.StartDeviceAuthorizationRequest;
 using StartMfaRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.StartMfaRequest;
 using StartPasswordChangeRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.StartPasswordChangeRequest;
 
@@ -263,6 +269,52 @@ internal sealed class IdentityEndpointHost(IdentityAdmissionServices services) :
         return (MfaAnswerOf(answer), user!);
     }
 
+    public override async Task<DeviceAuthorizationStartedAnswer> StartDeviceAsync(StartDeviceAuthorizationRequest request, AuthEndpointContext context)
+    {
+        var flow = new IdentityDeviceSignInFlow(services);
+        var start = await flow.StartAsync(request.ClientId, AddressOf(context), context.CancellationToken);
+
+        return start.Status == AuthDeviceSignInStatus.Done
+            ? DeviceAnswers.Of(start, flow.Options!)
+            : throw new AuthorityAnswerException(IdentityDeviceSignInFlow.RefusalOf(start.Status));
+    }
+
+    public override async Task<AuthSignInResult<User, UserSession>> PollDeviceAsync(DeviceTokenRequest request,
+        Func<User, Task<bool>> canSignIn, AuthEndpointContext context)
+    {
+        var answer = await AuthService.PollDeviceAuthorizationAsync(
+            services,
+            request.DeviceCode,
+            AddressOf(context),
+            canSignIn,
+            context.CancellationToken);
+
+        return new(SignInAnswerOf(answer));
+    }
+
+    public override async Task<DeviceAuthorizationAnswer> LookUpDeviceAsync(string userCode, AuthEndpointContext context) =>
+        DeviceAnswerOf(await new IdentityDeviceSignInFlow(services).LookUpAsync(userCode, AddressOf(context), context.CancellationToken));
+
+    public override async Task<DeviceAuthorizationAnswer> DenyDeviceAsync(DeviceUserCodeRequest request, AuthEndpointContext context) =>
+        DeviceAnswerOf(await new IdentityDeviceSignInFlow(services).DenyAsync(request.UserCode, AddressOf(context), context.CancellationToken));
+
+    public override async Task<AuthDeviceApprovalResult<User>> ApproveDeviceAsync(ApproveDeviceRequest request,
+        Func<User, Task<bool>> canApprove, AuthEndpointContext context)
+    {
+        var answer = await AuthService.ApproveDeviceAuthorizationAsync(
+            services,
+            request.UserCode,
+            request.Username,
+            request.Password,
+            AddressOf(context),
+            canApprove,
+            context.CancellationToken);
+
+        return answer is AuthService.DeviceApproved { Device: var device, User: var user }
+            ? new(DeviceAnswers.Of(device, user.FullName), user)
+            : new(SignInAnswerOf(answer));
+    }
+
     public override Exception Refuse(AuthResultCode code) =>
         new AuthorityAnswerException(AdmissionRules.Refuse((AuthenticationFailure)AuthFailureCodes.Of(code)));
 
@@ -272,6 +324,13 @@ internal sealed class IdentityEndpointHost(IdentityAdmissionServices services) :
 
     // The route's policy let the request through, so the header is "Operation " and the handle.
     private static string HandleOf(AuthEndpointContext context) => context.HttpContext.Request.Headers.Authorization.ToString()[10..];
+
+    private static string AddressOf(AuthEndpointContext context) => context.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    private static DeviceAuthorizationAnswer DeviceAnswerOf(AuthDeviceSignInLookup<DeviceAuthorization> found) =>
+        found.Status == AuthDeviceSignInStatus.Done
+            ? DeviceAnswers.Of(found)
+            : throw new AuthorityAnswerException(IdentityDeviceSignInFlow.RefusalOf(found.Status));
 
     private static SignInAnswer SignInAnswerOf(AuthOutcome answer) => answer switch
     {

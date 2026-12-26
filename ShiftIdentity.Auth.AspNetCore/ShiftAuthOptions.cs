@@ -40,6 +40,9 @@ public sealed class ShiftAuthOptions<TAccount>
     /// <summary>Sign-in with Google and Microsoft: off, unless the host turns one on.</summary>
     public ShiftAuthProviderOptions Providers { get; } = new();
 
+    /// <summary>Signing in a device without a keyboard, with a code a phone approves: off, unless the host turns it on.</summary>
+    public ShiftAuthDeviceSignInOptions<TAccount> DeviceSignIn { get; } = new();
+
     /// <summary>How often sign-in and register may be tried.</summary>
     public ShiftAuthThrottleOptions Throttle { get; } = new();
 
@@ -199,6 +202,9 @@ public sealed class ShiftAuthTables
 
     /// <summary>The accounts at Google and Microsoft that sign in. In the model only while a provider is on.</summary>
     public string ProviderLinks { get; set; } = "AuthProviderLinks";
+
+    /// <summary>The codes of devices that ask to be signed in. In the model only while <c>DeviceSignIn</c> is on.</summary>
+    public string DeviceSignIns { get; set; } = "AuthDeviceSignIns";
 
     /// <summary>The attempt counts.</summary>
     public string Throttle { get; set; } = "AuthThrottleBuckets";

@@ -53,11 +53,14 @@ internal sealed partial class AccountServices<TAccount, TSession>
     }
 
     /// <summary>The answer for a session whose account owes a new password now: it is set by signing in again.</summary>
-    public AuthChallengeStep OwedPasswordStep()
+    public AuthChallengeStep OwedPasswordStep() => OwedStep(AuthOperationStep.PasswordChange);
+
+    /// <summary>A step that is taken by signing in again, so it has no handle.</summary>
+    public AuthChallengeStep OwedStep(AuthOperationStep step)
     {
         return new()
         {
-            Step = AuthOperationStep.PasswordChange,
+            Step = step,
             ExpiresAt = Operations.Now + Options.Password.StepLifetime,
         };
     }

@@ -99,6 +99,9 @@ public abstract class AuthDeviceSignInFlow<TRow>
         codes = new(key);
     }
 
+    /// <summary>The host's devices and limits; null while it has device sign-in off.</summary>
+    public AuthDeviceSignInOptions? Options => options;
+
     /// <summary>The time now.</summary>
     protected abstract DateTimeOffset Now { get; }
 
@@ -337,7 +340,11 @@ public abstract class AuthDeviceSignInFlow<TRow>
     /// </summary>
     protected abstract Task<bool> CanIssueAsync(TRow row, CancellationToken cancellationToken);
 
-    /// <summary>Issues the session of the locked account, in the open transaction. The host keeps it for its answer.</summary>
+    /// <summary>
+    /// Issues the session of the locked account, in the open transaction, and keeps it for the host's answer. A host whose
+    /// sessions are saved in a transaction of their own does nothing here, and issues it once the poll answered
+    /// <see cref="AuthDeviceSignInStatus.Done"/>: the code is used up by then, so it gives one session at the most.
+    /// </summary>
     protected abstract Task IssueAsync(TRow row, CancellationToken cancellationToken);
 
     /// <summary>The host's own fields of a new row.</summary>

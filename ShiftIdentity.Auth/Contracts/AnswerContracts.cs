@@ -182,6 +182,13 @@ public record RefusedAnswer : AuthAnswer
     /// <summary>The rule a new password breaks, with <see cref="AuthFailureCode.InvalidNewPassword"/>.</summary>
     public AuthPasswordFailure? PasswordFailure { get; set; }
 
+    /// <summary>
+    /// The error code of OAuth, only in the refusal of a device's poll (<see cref="DeviceTokenErrors"/>): what the device does
+    /// next.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Error { get; set; }
+
     /// <summary>Exactly which refusal it is: a name of <see cref="AuthResultCode"/>, or the host's own.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Reason { get; set; }

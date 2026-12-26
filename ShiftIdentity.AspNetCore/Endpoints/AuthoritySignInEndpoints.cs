@@ -7,6 +7,7 @@ using ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Devices;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Sessions;
@@ -44,7 +45,12 @@ internal static class AuthoritySignInEndpoints
         .Add<MfaPasswordEndpoint<User, UserSession>>(AuthEndpoints.MfaPassword, AuthEndpointGroups.Mfa, "POST", IdentityV2Routes.MfaPassword)
         .Add<MfaExistingEndpoint<User, UserSession>>(AuthEndpoints.MfaExisting, AuthEndpointGroups.Mfa, "POST", IdentityV2Routes.MfaExisting)
         .Add<MfaConfirmEndpoint<User, UserSession>>(AuthEndpoints.MfaConfirm, AuthEndpointGroups.Mfa, "POST", IdentityV2Routes.MfaConfirm)
-        .Add<MfaTurnOffEndpoint<User, UserSession>>(AuthEndpoints.MfaTurnOff, AuthEndpointGroups.Mfa, "POST", IdentityV2Routes.MfaTurnOff);
+        .Add<MfaTurnOffEndpoint<User, UserSession>>(AuthEndpoints.MfaTurnOff, AuthEndpointGroups.Mfa, "POST", IdentityV2Routes.MfaTurnOff)
+        .Add<StartDeviceEndpoint<User, UserSession>>(AuthEndpoints.StartDevice, AuthEndpointGroups.Devices, "POST", IdentityV2Routes.DeviceAuthorize)
+        .Add<PollDeviceEndpoint<User, UserSession>>(AuthEndpoints.PollDevice, AuthEndpointGroups.Devices, "POST", IdentityV2Routes.DeviceToken)
+        .Add<DeviceEndpoint<User, UserSession>>(AuthEndpoints.Device, AuthEndpointGroups.Devices, "GET", IdentityV2Routes.Device)
+        .Add<ApproveDeviceEndpoint<User, UserSession>>(AuthEndpoints.ApproveDevice, AuthEndpointGroups.Devices, "POST", IdentityV2Routes.DeviceApprove)
+        .Add<DenyDeviceEndpoint<User, UserSession>>(AuthEndpoints.DenyDevice, AuthEndpointGroups.Devices, "POST", IdentityV2Routes.DeviceDeny);
 
     /// <summary>Adds what the ready-made endpoint classes run on, for the authority's users.</summary>
     internal static void AddAuthoritySignInEndpoints(this IServiceCollection services)

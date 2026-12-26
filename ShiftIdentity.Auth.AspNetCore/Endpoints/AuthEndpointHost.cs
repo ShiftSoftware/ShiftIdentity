@@ -155,6 +155,53 @@ internal abstract class AuthEndpointHost<TAccount, TSession>
     /// </summary>
     public abstract Task<(MfaChangeAnswer Answer, TAccount Account)> ConfirmMfaAsync(CompleteMfaRequest request, AuthEndpointContext context);
 
+    /// <summary>Gives a device its codes, with <see cref="AuthDeviceSignInFlow{TRow}.StartAsync"/>.</summary>
+    public abstract Task<DeviceAuthorizationStartedAnswer> StartDeviceAsync(StartDeviceAuthorizationRequest request, AuthEndpointContext context);
+
+    /// <summary>
+    /// A device's poll, with <see cref="AuthDeviceSignInFlow{TRow}.PollAsync"/>: the session of the account that approved it, or a
+    /// refusal, which says what the device does next.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="canSignIn">The endpoint's own rule for the account, asked before the session.</param>
+    /// <param name="context">The endpoint's context.</param>
+    public abstract Task<AuthSignInResult<TAccount, TSession>> PollDeviceAsync(
+        DeviceTokenRequest request,
+        Func<TAccount, Task<bool>> canSignIn,
+        AuthEndpointContext context);
+
+    /// <summary>What a phone shows of a code, with <see cref="AuthDeviceSignInFlow{TRow}.LookUpAsync"/>.</summary>
+    public abstract Task<DeviceAuthorizationAnswer> LookUpDeviceAsync(string userCode, AuthEndpointContext context);
+
+    /// <summary>Refuses a code, with <see cref="AuthDeviceSignInFlow{TRow}.DenyAsync"/>.</summary>
+    public abstract Task<DeviceAuthorizationAnswer> DenyDeviceAsync(DeviceUserCodeRequest request, AuthEndpointContext context);
+
+    /// <summary>
+    /// Gives a device the account of a password, checked with the shared <see cref="AuthPasswordLoginFlow{TAccount}"/>, with
+    /// <see cref="AuthDeviceSignInFlow{TRow}.ApproveAsync"/>. Nobody is signed in on the phone.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="canApprove">The endpoint's own rule for an account whose password was right.</param>
+    /// <param name="context">The endpoint's context.</param>
+    public abstract Task<AuthDeviceApprovalResult<TAccount>> ApproveDeviceAsync(
+        ApproveDeviceRequest request,
+        Func<TAccount, Task<bool>> canApprove,
+        AuthEndpointContext context);
+
+    /// <summary>
+    /// Gives a device the account that is signed in on the phone. ShiftIdentity has no such route: there the account's password is
+    /// typed every time.
+    /// </summary>
+    /// <param name="caller">The signed-in caller.</param>
+    /// <param name="request">The request.</param>
+    /// <param name="canApprove">The endpoint's own rule for the account.</param>
+    /// <param name="context">The endpoint's context.</param>
+    public virtual Task<AuthDeviceApprovalResult<TAccount>> ApproveDeviceAsync(
+        AuthCaller<TAccount> caller,
+        DeviceUserCodeRequest request,
+        Func<TAccount, Task<bool>> canApprove,
+        AuthEndpointContext context) => throw new NotSupportedException("This host takes the password for every device.");
+
     /// <summary>A refusal to throw.</summary>
     public abstract Exception Refuse(AuthResultCode code);
 
@@ -183,6 +230,12 @@ internal sealed record AuthPasswordChangeResult<TAccount, TSession>(
     TSession? SignedIn = null)
     where TAccount : class, IAuthAccount
     where TSession : AuthSession<TSession>, new();
+
+/// <summary>What an approval of a device came to.</summary>
+/// <param name="Answer">The device as it is now, or the step the account owes first.</param>
+/// <param name="Approved">The account, once the device has it.</param>
+internal sealed record AuthDeviceApprovalResult<TAccount>(AuthAnswer Answer, TAccount? Approved = null)
+    where TAccount : class, IAuthAccount;
 
 /// <summary>A signed-in caller: the device that asks, and its account.</summary>
 internal sealed class AuthCaller<TAccount>(AuthSignedInDevice device)

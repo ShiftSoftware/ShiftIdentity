@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using ShiftIdentity.Tests.Infrastructure;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
+using ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.Models;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
@@ -364,6 +366,45 @@ public sealed class DeviceSignInAnswerTests(SqliteIdentityFixture fixture) : Exa
         fault.On = false;
 
         Assert.StartsWith("""200 {"kind":"session",""", await PollAsync(host, deviceCode));
+    }
+
+    [Fact]
+    public async Task A_rule_of_the_endpoint_is_asked_after_the_password_and_before_the_session()
+    {
+        using var host = await StartHostAsync();
+
+        var (deviceCode, userCode) = await AuthorizeAsync(host);
+        var registrations = new ServiceCollection();
+
+        IdentityHttpHost.AddAdmissionServices(registrations, fixture, new("test-client", "test-api"), null, runStartupMigration: false);
+
+        await using var provider = registrations.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+
+        var services = scope.ServiceProvider.GetRequiredService<IdentityAdmissionServices>();
+        var asked = 0;
+
+        Assert.Equal(AuthenticationFailure.InvalidProof, CodeOf(await ApproveAsync("not the password", may: true)));
+        Assert.Equal(0, asked);
+        Assert.Equal(AuthenticationFailure.AccountUnavailable, CodeOf(await ApproveAsync(fixture.Password, may: false)));
+        Assert.IsType<AuthService.DeviceApproved>(await ApproveAsync(fixture.Password, may: true));
+        Assert.Equal(AuthenticationFailure.AccountUnavailable, CodeOf(await PollAsync(may: false)));
+        Assert.IsType<SessionIssued>(await PollAsync(may: true));
+        Assert.Equal(4, asked);
+
+        Task<AuthOutcome> ApproveAsync(string password, bool may) => AuthService.ApproveDeviceAuthorizationAsync(
+            services, userCode, fixture.Username, password, "192.0.2.1", _ => Answer(may), Ct);
+
+        Task<AuthOutcome> PollAsync(bool may) => AuthService.PollDeviceAuthorizationAsync(services, deviceCode, "192.0.2.1", _ => Answer(may), Ct);
+
+        Task<bool> Answer(bool may)
+        {
+            asked++;
+
+            return Task.FromResult(may);
+        }
+
+        static AuthenticationFailure CodeOf(AuthOutcome outcome) => Assert.IsType<AuthenticationRefused>(outcome).Code;
     }
 
     private async Task<IdentityHttpHost> StartHostAsync()

@@ -43,6 +43,23 @@ public enum AuthFailureCode
 
     /// <summary>The person signs in again before this is done.</summary>
     ReauthenticationRequired = 11,
+
+    // 12 and 13 are of ShiftIdentity's sign-in with a provider.
+
+    /// <summary>Nobody has approved the device's code yet. The device polls on.</summary>
+    AuthorizationPending = 14,
+
+    /// <summary>The device polled before its interval passed. It waits 5 seconds more from now on.</summary>
+    SlowDown = 15,
+
+    /// <summary>The device's code was denied. The device stops.</summary>
+    AccessDenied = 16,
+
+    /// <summary>The device's code expired before it got a session. The device asks for a new one.</summary>
+    ExpiredToken = 17,
+
+    /// <summary>The account may not be signed in on a device. Said only after its password was right.</summary>
+    DeviceSignInNotAllowed = 18,
 }
 
 /// <summary>The kind of each refusal.</summary>
@@ -91,6 +108,16 @@ public static class AuthFailureCodes
         AuthResultCode.IdentifierInUse => AuthFailureCode.DuplicateIdentifier,
 
         AuthResultCode.ReauthenticationRequired => AuthFailureCode.ReauthenticationRequired,
+
+        AuthResultCode.DeviceUnknown => AuthFailureCode.ClientDenied,
+        AuthResultCode.DeviceCodeUnknown => AuthFailureCode.InvalidGrant,
+        AuthResultCode.DeviceCodeExpired => AuthFailureCode.Expired,
+        AuthResultCode.DeviceCodeDecided => AuthFailureCode.StaleOperation,
+        AuthResultCode.DevicePending => AuthFailureCode.AuthorizationPending,
+        AuthResultCode.DeviceSlowDown => AuthFailureCode.SlowDown,
+        AuthResultCode.DeviceDenied => AuthFailureCode.AccessDenied,
+        AuthResultCode.DeviceEnded => AuthFailureCode.ExpiredToken,
+        AuthResultCode.DeviceSignInNotAllowed => AuthFailureCode.DeviceSignInNotAllowed,
 
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, "No failure code for this result code."),
     };

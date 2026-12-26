@@ -12,6 +12,7 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Codes;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Devices;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Providers;
@@ -20,6 +21,7 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Localization;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Model;
 using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.Challenges;
+using ShiftSoftware.ShiftIdentity.Auth.DeviceSignIn;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
@@ -97,7 +99,8 @@ public static class ShiftAuthServiceCollectionExtensions
         services.AddSingleton<AuthAnswers>();
         services.AddSingleton<IModelBuildingContributor>(new ShiftAuthModelContributor<TDbContext, TAccount, TSession>(
             options.Tables,
-            options.Providers.Enabled));
+            options.Providers.Enabled,
+            options.DeviceSignIn.Enabled));
 
         AddServices<TDbContext, TAccount, TSession>(services, options);
         AddScheme(services, options);
@@ -171,6 +174,12 @@ public static class ShiftAuthServiceCollectionExtensions
                 x.GetRequiredService<IHttpClientFactory>(),
                 x.GetRequiredService<ILogger<ProviderServices>>(),
                 x.GetRequiredService<AuthAnswers>()));
+        }
+
+        if (options.DeviceSignIn.Enabled)
+        {
+            services.AddSingleton(_ => new DeviceSignInServices(options.DeviceSignIn.Build(options.Throttle.Window), DeriveKey(options, "device-codes")));
+            services.AddScoped(x => new AuthDeviceSignIns(x.GetRequiredService<TDbContext>()));
         }
 
         services.AddScoped<AccountServices<TAccount, TSession>>();
@@ -292,6 +301,41 @@ public static class ShiftAuthServiceCollectionExtensions
 
         if (options.Mfa.Enabled)
             AddMfaEndpoints<TAccount, TSession>(endpoints);
+
+        if (options.DeviceSignIn.Enabled)
+            AddDeviceEndpoints<TAccount, TSession>(endpoints, options.Password.Enabled, options.DeviceSignIn.SignedInApproval);
+    }
+
+    private static void AddDeviceEndpoints<TAccount, TSession>(AuthEndpointRegistry endpoints, bool byPassword, bool bySignedIn)
+        where TAccount : class, IAuthAccount, new()
+        where TSession : AuthSession<TSession>, new()
+    {
+        endpoints.Add(new(AuthEndpoints.StartDevice, AuthEndpointGroups.Devices, HttpMethods.Post, "device/authorize",
+            typeof(StartDeviceEndpoint<TAccount, TSession>)));
+
+        endpoints.Add(new(AuthEndpoints.PollDevice, AuthEndpointGroups.Devices, HttpMethods.Post, "device/token",
+            typeof(PollDeviceEndpoint<TAccount, TSession>)));
+
+        endpoints.Add(new(AuthEndpoints.Device, AuthEndpointGroups.Devices, HttpMethods.Get, "device/{userCode}",
+            typeof(DeviceEndpoint<TAccount, TSession>)));
+
+        endpoints.Add(new(AuthEndpoints.DenyDevice, AuthEndpointGroups.Devices, HttpMethods.Post, "device/deny",
+            typeof(DenyDeviceEndpoint<TAccount, TSession>)));
+
+        if (byPassword)
+        {
+            endpoints.Add(new(AuthEndpoints.ApproveDevice, AuthEndpointGroups.Devices, HttpMethods.Post, "device/approve",
+                typeof(ApproveDeviceEndpoint<TAccount, TSession>)));
+        }
+
+        if (bySignedIn)
+        {
+            endpoints.Add(new(AuthEndpoints.ApproveDeviceSignedIn, AuthEndpointGroups.Devices, HttpMethods.Post, "device/approve-signed-in",
+                typeof(ApproveDeviceSignedInEndpoint<TAccount, TSession>))
+            {
+                SignedIn = true,
+            });
+        }
     }
 
     // The steps a sign-in can ask for, all in the group of the sign-in.
@@ -482,6 +526,13 @@ public static class ShiftAuthServiceCollectionExtensions
                 "of the two around in AddShiftAuthEndpoints.");
         }
 
+        if (options.DeviceSignIn is { Enabled: true, SignedInApproval: false } && !options.Password.Enabled)
+        {
+            throw new InvalidOperationException(
+                "DeviceSignIn is on, but nobody could approve a device: sign-in with a password is off, and so is SignedInApproval. " +
+                "Turn one of the two on in AddShiftAuthEndpoints.");
+        }
+
         if (options.Sessions.HostTransactions)
         {
             throw new InvalidOperationException(
@@ -504,6 +555,9 @@ public static class ShiftAuthServiceCollectionExtensions
 
         if (options.Providers.Enabled)
             tables.Add((typeof(AuthProviderLink), "ConfigureAuthProviderLinks"));
+
+        if (options.DeviceSignIn.Enabled)
+            tables.Add((typeof(AuthDeviceSignIn), "ConfigureAuthDeviceSignIns"));
 
         var missing = tables
             .Where(x => model.FindEntityType(x.Entity) is null)
@@ -530,6 +584,9 @@ public static class ShiftAuthServiceCollectionExtensions
 
         if (options.Providers.Enabled)
             _ = provider.GetRequiredService<ProviderServices>();
+
+        if (options.DeviceSignIn.Enabled)
+            _ = provider.GetRequiredService<DeviceSignInServices>();
     }
 
     private static InvalidOperationException NoColumnFor<TAccount>(string kind, string contract)

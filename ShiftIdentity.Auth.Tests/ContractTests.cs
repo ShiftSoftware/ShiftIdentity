@@ -98,7 +98,9 @@ public sealed class ContractTests
             "15 ResendTooSoon", "16 TooManySends", "17 SendFailed", "18 SessionUnknown", "19 SessionEnded",
             "20 SessionHeld", "21 IdentifierInvalid", "22 IdentifierInUse", "23 NotFound", "24 Unavailable",
             "25 StepExpired", "26 PasswordWrong", "27 ProviderTokenRefused", "28 StepUnknown", "29 SessionOutdated",
-            "30 StepOutdated", "31 ReauthenticationRequired",
+            "30 StepOutdated", "31 ReauthenticationRequired", "32 DeviceUnknown", "33 DeviceCodeUnknown",
+            "34 DeviceCodeExpired", "35 DeviceCodeDecided", "36 DevicePending", "37 DeviceSlowDown", "38 DeviceDenied",
+            "39 DeviceEnded", "40 DeviceSignInNotAllowed",
         ];
 
         Assert.Equal(pinned, Enum.GetValues<AuthResultCode>().Select(x => $"{(int)x} {x}"));
@@ -120,6 +122,8 @@ public sealed class ContractTests
         AssertCodes(AuthResultCodes.Of, AuthAuthenticatorStatus.Accepted);
         AssertCodes(AuthResultCodes.Of, AuthPasswordLoginStatus.Proven);
         AssertCodes(AuthResultCodes.Of, AuthIdentifierSetResult.Set);
+        AssertCodes(AuthResultCodes.Of, AuthDeviceSignInStatus.Done);
+        AssertCodes(AuthResultCodes.OfPoll, AuthDeviceSignInStatus.Done);
 
         Assert.All(Enum.GetValues<AuthPasswordFailure>(), x => Assert.True(Enum.IsDefined(AuthResultCodes.Of(x))));
     }
@@ -132,7 +136,8 @@ public sealed class ContractTests
         [
             "0 InvalidRequest", "1 InvalidProof", "2 InvalidGrant", "3 StaleOperation", "4 Expired", "5 AttemptsExhausted",
             "6 AccountUnavailable", "7 ClientDenied", "8 Unavailable", "9 InvalidNewPassword", "10 DuplicateIdentifier",
-            "11 ReauthenticationRequired",
+            "11 ReauthenticationRequired", "14 AuthorizationPending", "15 SlowDown", "16 AccessDenied", "17 ExpiredToken",
+            "18 DeviceSignInNotAllowed",
         ];
 
         Assert.Equal(pinned, Enum.GetValues<AuthFailureCode>().Select(x => $"{(int)x} {x}"));

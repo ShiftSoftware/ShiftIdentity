@@ -82,8 +82,8 @@ internal static class AdmissionEndpoints
             }
             return await next(context);
         });
-        // Sign-in, refresh, sign-out, the account's own devices, its password change and its authenticator, as the auth
-        // endpoints package maps them.
+        // Sign-in, refresh, sign-out, the account's own devices, its password change and its authenticator, and
+        // device sign-in for screens, as the auth endpoints package maps them.
         group.MapAuthoritySignInEndpoints(sessionRoutes);
         // The redirect sign-in. Identity's page creates a one-time code for an app with Identity's own access token,
         // and the app exchanges the code for a session of its own. v2/refresh renews that session.
@@ -177,8 +177,6 @@ internal static class AdmissionEndpoints
         group.MapPost(IdentityV2Routes.ProvidersComplete, async (CompleteProviderSignInRequest request,
             IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AuthService.CompleteProviderSignInAsync(services, request, ct)));
-        // Device sign-in for screens: authorize, token, lookup, approve and deny.
-        group.MapDeviceAuthorizationEndpoints();
 
         if (!sessionRoutes)
             return;

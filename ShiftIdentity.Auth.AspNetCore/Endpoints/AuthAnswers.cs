@@ -95,6 +95,15 @@ internal sealed class AuthAnswers(ShiftAuthLocalizer localizer)
             AuthResultCode.PasswordWrong => (400, localizer["The password is wrong."]),
             AuthResultCode.NotFound => (400, localizer["It was not found."]),
             AuthResultCode.ProviderTokenRefused => (400, localizer["The sign-in was not accepted. Try again."]),
+            AuthResultCode.DeviceUnknown => (400, localizer["This kind of device cannot be signed in here."]),
+            AuthResultCode.DeviceCodeUnknown => (400, localizer["This code does not work. Check the code on the device."]),
+            AuthResultCode.DeviceCodeExpired => (400, localizer["The code has expired. Use the new one on the device."]),
+            AuthResultCode.DeviceCodeDecided => (409, localizer["This code was approved or denied already."]),
+            AuthResultCode.DevicePending => (400, localizer["The code is waiting for approval."]),
+            AuthResultCode.DeviceSlowDown => (400, localizer["The device asks too often."]),
+            AuthResultCode.DeviceDenied => (400, localizer["The code was denied."]),
+            AuthResultCode.DeviceEnded => (400, localizer["The code has expired. Use the new one on the device."]),
+            AuthResultCode.DeviceSignInNotAllowed => (400, localizer["This account cannot be signed in on a device."]),
             _ => throw new ArgumentOutOfRangeException(nameof(code), code, "No answer for this code."),
         };
     }

@@ -13,7 +13,9 @@ namespace ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 /// the rules of the user form (<see cref="Data.Entities.User.AllowDeviceSignIn"/>), the policy and the provider pinned with the
 /// approval, and the audit rows. One is made for each request.
 /// </summary>
-internal sealed class IdentityDeviceSignInFlow(IdentityAdmissionServices services)
+/// <param name="services">The authority's services.</param>
+/// <param name="canSignIn">The endpoint's own rule for the user of a poll.</param>
+internal sealed class IdentityDeviceSignInFlow(IdentityAdmissionServices services, Func<Data.Entities.User, Task<bool>>? canSignIn = null)
     : AuthDeviceSignInFlow<DeviceAuthorization>(OptionsOf(services), services.Options.OperationKey)
 {
     private IdentitySecurityTransaction? unit;
@@ -114,11 +116,14 @@ internal sealed class IdentityDeviceSignInFlow(IdentityAdmissionServices service
             cancellationToken);
     }
 
-    protected override Task<bool> CanIssueAsync(DeviceAuthorization row, CancellationToken cancellationToken)
+    protected override async Task<bool> CanIssueAsync(DeviceAuthorization row, CancellationToken cancellationToken)
     {
         Answer = RefusalFor(row);
 
-        return Task.FromResult(Answer is null);
+        if (Answer is null && canSignIn is not null && !await canSignIn(unit!.User))
+            Answer = Refuse(AuthenticationFailure.AccountUnavailable);
+
+        return Answer is null;
     }
 
     protected override async Task IssueAsync(DeviceAuthorization row, CancellationToken cancellationToken)

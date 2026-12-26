@@ -89,6 +89,27 @@ public static class AuthEndpoints
 
     /// <summary><c>POST mfa/turn-off</c>: <see cref="Mfa.MfaTurnOffEndpoint{TAccount, TSession}"/>.</summary>
     public const string MfaTurnOff = "MfaTurnOff";
+
+    /// <summary><c>POST device/authorize</c>: <see cref="Devices.StartDeviceEndpoint{TAccount, TSession}"/>.</summary>
+    public const string StartDevice = "StartDevice";
+
+    /// <summary><c>POST device/token</c>: <see cref="Devices.PollDeviceEndpoint{TAccount, TSession}"/>.</summary>
+    public const string PollDevice = "PollDevice";
+
+    /// <summary>
+    /// <c>GET device/{userCode}</c>: <see cref="Devices.DeviceEndpoint{TAccount, TSession}"/>. A route of the host's own without
+    /// <c>{userCode}</c> takes the code from the query, <c>?userCode=</c>.
+    /// </summary>
+    public const string Device = "Device";
+
+    /// <summary><c>POST device/approve</c>: <see cref="Devices.ApproveDeviceEndpoint{TAccount, TSession}"/>.</summary>
+    public const string ApproveDevice = "ApproveDevice";
+
+    /// <summary><c>POST device/approve-signed-in</c>: <see cref="Devices.ApproveDeviceSignedInEndpoint{TAccount, TSession}"/>.</summary>
+    public const string ApproveDeviceSignedIn = "ApproveDeviceSignedIn";
+
+    /// <summary><c>POST device/deny</c>: <see cref="Devices.DenyDeviceEndpoint{TAccount, TSession}"/>.</summary>
+    public const string DenyDevice = "DenyDevice";
 }
 
 /// <summary>The groups' names, for <see cref="ShiftAuthEndpointOptions.Groups"/>.</summary>
@@ -120,4 +141,10 @@ public static class AuthEndpointGroups
     /// <see cref="Account"/>, so turning this group off locks out nobody who has an authenticator.
     /// </summary>
     public const string Mfa = "Mfa";
+
+    /// <summary>
+    /// Signing in a device without a keyboard, with a code a phone approves. Mapped while the host has it on. The devices an
+    /// account is signed in on are in <see cref="Sessions"/>.
+    /// </summary>
+    public const string Devices = "Devices";
 }

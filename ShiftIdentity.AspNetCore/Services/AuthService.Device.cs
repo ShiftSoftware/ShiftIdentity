@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
+using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
@@ -16,77 +17,34 @@ namespace ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 /// </summary>
 public partial class AuthService
 {
-    internal static Task<AuthOutcome> StartDeviceAuthorizationAsync(IdentityAdmissionServices services,
-        StartDeviceAuthorizationRequest request, string address, CancellationToken ct) => AtBoundary(async () =>
+    /// <summary>The screen's poll. The route's filter says every refusal with its OAuth error code.</summary>
+    internal static async Task<AuthOutcome> PollDeviceAuthorizationAsync(IdentityAdmissionServices services, string deviceCode,
+        string address, Func<Data.Entities.User, Task<bool>> canSignIn, CancellationToken ct)
     {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
-        var start = await new IdentityDeviceSignInFlow(services).StartAsync(request.ClientId, address, ct);
-
-        if (start.Status != AuthDeviceSignInStatus.Done)
-            return IdentityDeviceSignInFlow.RefusalOf(start.Status);
-
-        var device = services.Device!;
-
-        return new DeviceAuthorizationStarted(
-            start.DeviceCode,
-            start.UserCode,
-            device.VerificationUri,
-            device.VerificationUri + "?code=" + start.UserCode,
-            device.LifetimeSeconds,
-            device.IntervalSeconds);
-    });
-
-    /// <summary>The screen's poll. Every refusal carries its OAuth error code.</summary>
-    internal static async Task<AuthOutcome> PollDeviceAuthorizationAsync(IdentityAdmissionServices services,
-        DeviceTokenRequest request, string address, CancellationToken ct)
-    {
-        if (!Valid(request))
-            return DeviceRefusal(AuthenticationFailure.InvalidRequest);
-
-        var flow = new IdentityDeviceSignInFlow(services);
+        var flow = new IdentityDeviceSignInFlow(services, canSignIn);
 
         try
         {
-            var status = await flow.PollAsync(request.DeviceCode, address, ct);
+            var status = await flow.PollAsync(deviceCode, address, ct);
 
             return status switch
             {
                 AuthDeviceSignInStatus.Done => flow.Answer!,
-                AuthDeviceSignInStatus.Refused => DeviceRefusal(((AuthenticationRefused)flow.Answer!).Code),
-                AuthDeviceSignInStatus.Pending => DeviceRefusal(AuthenticationFailure.AuthorizationPending),
-                AuthDeviceSignInStatus.SlowDown => DeviceRefusal(AuthenticationFailure.SlowDown),
-                AuthDeviceSignInStatus.Denied => DeviceRefusal(AuthenticationFailure.AccessDenied),
-                AuthDeviceSignInStatus.Expired => DeviceRefusal(AuthenticationFailure.ExpiredToken),
-                _ => DeviceRefusal(IdentityDeviceSignInFlow.RefusalOf(status).Code),
+                AuthDeviceSignInStatus.Refused => flow.Answer!,
+                AuthDeviceSignInStatus.Pending => Refuse(AuthenticationFailure.AuthorizationPending),
+                AuthDeviceSignInStatus.SlowDown => Refuse(AuthenticationFailure.SlowDown),
+                AuthDeviceSignInStatus.Denied => Refuse(AuthenticationFailure.AccessDenied),
+                AuthDeviceSignInStatus.Expired => Refuse(AuthenticationFailure.ExpiredToken),
+                _ => IdentityDeviceSignInFlow.RefusalOf(status),
             };
         }
         // A conflict or an unavailable store is temporary: the screen keeps its code and polls again.
         catch (Exception error) when (error is IdentitySecurityConflictException or IdentitySecurityUnavailableException
             or CryptographicException or OperationCanceledException)
         {
-            return DeviceRefusal(AuthenticationFailure.Unavailable);
+            return Refuse(AuthenticationFailure.Unavailable);
         }
     }
-
-    /// <summary>What the phone shows about a code before anything is typed. It needs no sign-in and involves no account.</summary>
-    internal static Task<AuthOutcome> ReadDeviceAuthorizationAsync(IdentityAdmissionServices services, string? userCode,
-        string address, CancellationToken ct) => AtBoundary(async () =>
-        ViewOf(await new IdentityDeviceSignInFlow(services).LookUpAsync(userCode, address, ct)));
-
-    /// <summary>
-    /// Refuses the code a device shows. It needs no sign-in: anyone who can see the code may deny it, and the device then asks
-    /// for a new one.
-    /// </summary>
-    internal static Task<AuthOutcome> DenyDeviceAuthorizationAsync(IdentityAdmissionServices services,
-        DeviceUserCodeRequest request, string address, CancellationToken ct) => AtBoundary(async () =>
-    {
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
-        return ViewOf(await new IdentityDeviceSignInFlow(services).DenyAsync(request.UserCode, address, ct));
-    });
 
     /// <summary>
     /// Signs the device that shows the code in as the account whose username and password are typed on the phone. The
@@ -94,29 +52,22 @@ public partial class AuthService
     /// account, and an account out of attempts is refused. Only after a correct password is the account asked whether
     /// it allows device sign-in, so the answer never tells a stranger which accounts do. An account that owes a step
     /// (a password change, a recovery, a verified email) must sign in normally first; it is never asked for MFA here.
-    /// The lock order is the account, then the row, as for the issue.
+    /// The lock order is the account, then the row, as for the issue. It answers a
+    /// <see cref="DeviceApproved"/>, a step that is owed, or a refusal.
     /// </summary>
-    internal static Task<AuthOutcome> ApproveDeviceAuthorizationAsync(IdentityAdmissionServices services,
-        ApproveDeviceRequest request, string address, CancellationToken ct) => AtBoundary(async () =>
+    internal static async Task<AuthOutcome> ApproveDeviceAuthorizationAsync(IdentityAdmissionServices services, string userCode,
+        string username, string password, string address, Func<Data.Entities.User, Task<bool>> canApprove,
+        CancellationToken ct)
     {
         var startedAt = services.Clock.GetUtcNow();
-
-        if (request is null)
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
-        request = request with { Username = request.Username?.Trim()! };
-
-        if (!Valid(request))
-            return Refuse(AuthenticationFailure.InvalidRequest);
-
         var devices = new IdentityDeviceSignInFlow(services);
-        var found = await devices.FindAsync(request.UserCode, address, ct);
+        var found = await devices.FindAsync(userCode, address, ct);
 
         if (found.Row is not { ID: var deviceID })
             return IdentityDeviceSignInFlow.RefusalOf(found.Status);
 
         // The password is checked as the login checks it. What follows runs in the same admission, after a right one.
-        var password = new IdentityDevicePasswordFlow(services, startedAt, deviceID, async (unit, provenAt, now) =>
+        var flow = new IdentityDevicePasswordFlow(services, startedAt, deviceID, async (unit, provenAt, now) =>
         {
             // A device signs in with the account's password, which an account held to a trusted tenant does not use.
             var notAllowed = SignInMethodRefusal(services, unit.User, null, null) ??
@@ -128,6 +79,9 @@ public partial class AuthService
 
                 return notAllowed;
             }
+
+            if (!await canApprove(unit.User))
+                return Refuse(AuthenticationFailure.AccountUnavailable);
 
             // The device's session must be able to renew, so the account may owe nothing.
             if (LocalStep(unit, false) is { } step)
@@ -142,28 +96,16 @@ public partial class AuthService
 
             unit.Audit("DeviceApproved", now, deviceID);
 
-            return ViewOf(approved, unit.User.FullName);
+            return new DeviceApproved(approved, unit.User);
         });
 
-        return await password.RunAsync(request.Username, request.Password, ct);
-    });
+        return await flow.RunAsync(username, password, ct);
+    }
 
-    // The account's name is shown to the one who approved, and to nobody who only has the code.
-    private static AuthOutcome ViewOf(AuthDeviceSignInLookup<DeviceAuthorization> found, string? accountName = null) =>
-        found.Row is { } row
-            ? new DeviceAuthorizationView(found.UserCode, found.ClientName, accountName, row.State, row.CreatedAt, row.ExpiresAt)
-            : IdentityDeviceSignInFlow.RefusalOf(found.Status);
+    /// <summary>A device that has its user now. It stays inside the host, which answers what the phone shows.</summary>
+    internal sealed record DeviceApproved(AuthDeviceSignInLookup<DeviceAuthorization> Device, Data.Entities.User User) : AuthOutcome;
 
     /// <summary>A refusal on the device token route, with the OAuth error code that tells the screen what to do next.</summary>
-    internal static AuthenticationRefused DeviceRefusal(AuthenticationFailure code) => new(code, Error: code switch
-    {
-        AuthenticationFailure.AuthorizationPending => "authorization_pending",
-        AuthenticationFailure.SlowDown or AuthenticationFailure.AttemptsExhausted => "slow_down",
-        AuthenticationFailure.ExpiredToken => "expired_token",
-        AuthenticationFailure.InvalidRequest => "invalid_request",
-        AuthenticationFailure.InvalidGrant => "invalid_grant",
-        AuthenticationFailure.Unavailable => "temporarily_unavailable",
-        // Denied, or the account can no longer sign the device in (inactive, deleted, changed, no longer allowed, client removed).
-        _ => "access_denied"
-    });
+    internal static AuthenticationRefused DeviceRefusal(AuthenticationFailure code) =>
+        new(code, Error: DeviceTokenErrors.Of((AuthFailureCode)code));
 }

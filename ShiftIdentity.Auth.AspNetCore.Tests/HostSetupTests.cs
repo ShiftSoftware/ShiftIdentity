@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftEntity.Core;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.Challenges;
+using ShiftSoftware.ShiftIdentity.Auth.DeviceSignIn;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
@@ -181,8 +182,27 @@ public sealed class HostSetupTests
         Assert.Equal(on ? "auth.Links" : null, links?.GetSchemaQualifiedTableName());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_table_of_the_device_sign_ins_is_there_only_while_they_are_on(bool on)
+    {
+        using var services = Services(sqlServer: true, o =>
+        {
+            o.DeviceSignIn.Enabled = on;
+            o.Tables.Schema = "auth";
+            o.Tables.DeviceSignIns = "Screens";
+        });
+
+        using var scope = services.CreateScope();
+
+        var table = scope.ServiceProvider.GetRequiredService<TestDb>().Model.FindEntityType(typeof(AuthDeviceSignIn));
+
+        Assert.Equal(on ? "auth.Screens" : null, table?.GetSchemaQualifiedTableName());
+    }
+
     [Fact]
-    public async Task Codes_and_providers_need_their_tables()
+    public async Task Codes_providers_and_device_sign_ins_need_their_tables()
     {
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             TestHost.StartAsync<ConfiguredPlainDb, Customer, CustomerSession>(options: o =>
@@ -190,10 +210,12 @@ public sealed class HostSetupTests
                 Flow.WithCodes(o);
 
                 o.Providers.Google.Enabled = true;
+                o.DeviceSignIn.Enabled = true;
             }));
 
         Assert.Contains("ConfigureAuthChallenges", error.Message);
         Assert.Contains("ConfigureAuthProviderLinks", error.Message);
+        Assert.Contains("ConfigureAuthDeviceSignIns", error.Message);
     }
 
     [Fact]

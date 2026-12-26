@@ -106,6 +106,33 @@ public enum AuthResultCode
 
     /// <summary>The account owes a step that is taken at a sign-in: sign in again.</summary>
     ReauthenticationRequired = 31,
+
+    /// <summary>The host has no such kind of device.</summary>
+    DeviceUnknown = 32,
+
+    /// <summary>No device shows this code, or it was used.</summary>
+    DeviceCodeUnknown = 33,
+
+    /// <summary>The time of the code passed: the device shows a new one.</summary>
+    DeviceCodeExpired = 34,
+
+    /// <summary>The code was approved or denied already.</summary>
+    DeviceCodeDecided = 35,
+
+    /// <summary>To a device that polls: nobody has approved its code yet.</summary>
+    DevicePending = 36,
+
+    /// <summary>To a device that polls: it polls too often.</summary>
+    DeviceSlowDown = 37,
+
+    /// <summary>To a device that polls: its code was denied.</summary>
+    DeviceDenied = 38,
+
+    /// <summary>To a device that polls: the time of its code passed.</summary>
+    DeviceEnded = 39,
+
+    /// <summary>The account may not be signed in on a device.</summary>
+    DeviceSignInNotAllowed = 40,
 }
 
 /// <summary>The code for each refusal the package's services answer; null for an answer that is not a refusal.</summary>
@@ -225,6 +252,29 @@ public static class AuthResultCodes
         AuthIdentifierSetResult.InUse => AuthResultCode.IdentifierInUse,
         _ => throw Unknown(result),
     };
+
+    /// <summary>What a phone or a device that starts is refused with.</summary>
+    /// <remarks><see cref="AuthDeviceSignInStatus.Refused"/> is a rule of the host's own, which has its own answer.</remarks>
+    public static AuthResultCode? Of(AuthDeviceSignInStatus status) => status switch
+    {
+        AuthDeviceSignInStatus.Done => null,
+        AuthDeviceSignInStatus.UnknownClient => AuthResultCode.DeviceUnknown,
+        AuthDeviceSignInStatus.UnknownCode => AuthResultCode.DeviceCodeUnknown,
+        AuthDeviceSignInStatus.TooManyRequests => AuthResultCode.TooManyAttempts,
+        AuthDeviceSignInStatus.Expired => AuthResultCode.DeviceCodeExpired,
+        AuthDeviceSignInStatus.AlreadyDecided => AuthResultCode.DeviceCodeDecided,
+        AuthDeviceSignInStatus.Pending => AuthResultCode.DevicePending,
+        AuthDeviceSignInStatus.SlowDown => AuthResultCode.DeviceSlowDown,
+        AuthDeviceSignInStatus.Denied => AuthResultCode.DeviceDenied,
+        AuthDeviceSignInStatus.Refused => AuthResultCode.DeviceSignInNotAllowed,
+        AuthDeviceSignInStatus.Unavailable => AuthResultCode.Unavailable,
+        _ => throw Unknown(status),
+    };
+
+    /// <summary>What a device that polls is refused with.</summary>
+    public static AuthResultCode? OfPoll(AuthDeviceSignInStatus status) => status == AuthDeviceSignInStatus.Expired
+        ? AuthResultCode.DeviceEnded
+        : Of(status);
 
     private static ArgumentOutOfRangeException Unknown<T>(T value) where T : struct, Enum =>
         new(nameof(value), value, $"No result code for {typeof(T).Name}.{value}.");

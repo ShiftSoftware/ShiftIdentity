@@ -8,6 +8,7 @@ using ShiftSoftware.ShiftEntity.Model;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Devices;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Localization;
 using ShiftSoftware.ShiftIdentity.Auth.Challenges;
@@ -121,7 +122,10 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
         var group = app.MapGroup(options.Prefix);
 
         if (callers is not null)
+        {
             group.AddEndpointFilter(new PrivateAnswerFilter());
+            group.AddEndpointFilter(new DeviceTokenErrorFilter());
+        }
 
         group.AddEndpointFilter(new AuthValidationEndpointFilter());
 

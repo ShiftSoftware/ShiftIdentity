@@ -86,6 +86,12 @@ public static class AuthFailure
         return new(new Message(title), statusCode, Additional(code));
     }
 
+    /// <summary>Whether a refusal is this one.</summary>
+    internal static bool IsFor(ShiftEntityException exception, AuthResultCode code)
+    {
+        return exception.AdditionalData?.GetValueOrDefault(CodeKey) as string == code.ToString();
+    }
+
     internal static Dictionary<string, object> Additional(AuthResultCode code)
     {
         return new()

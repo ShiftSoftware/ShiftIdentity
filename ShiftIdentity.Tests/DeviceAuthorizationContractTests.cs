@@ -3,6 +3,7 @@ using ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 using ShiftSoftware.ShiftIdentity.Auth.DeviceSignIn;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using Xunit;
+using AuthFailureCode = ShiftSoftware.ShiftIdentity.Auth.Contracts.AuthFailureCode;
 
 namespace ShiftIdentity.Tests;
 
@@ -34,6 +35,13 @@ public sealed class DeviceAuthorizationContractTests
         Assert.Equal(20, DeviceUserCode.Alphabet.Distinct().Count());
         Assert.DoesNotContain(DeviceUserCode.Alphabet, c => "AEIOUY".Contains(c) || char.IsDigit(c));
         Assert.True(Math.Pow(DeviceUserCode.Alphabet.Length, DeviceUserCode.Length) > Math.Pow(2, 34));
+    }
+
+    [Fact]
+    public void Every_failure_of_the_package_has_the_name_and_the_number_it_has_here()
+    {
+        foreach (var code in Enum.GetValues<AuthFailureCode>())
+            Assert.Equal(code.ToString(), ((AuthenticationFailure)code).ToString());
     }
 
     [Fact]

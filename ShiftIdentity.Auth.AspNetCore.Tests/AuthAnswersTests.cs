@@ -23,6 +23,7 @@ public sealed class AuthAnswersTests
             [AuthResultCode.Conflict] = 409,
             [AuthResultCode.SessionOutdated] = 409,
             [AuthResultCode.StepOutdated] = 409,
+            [AuthResultCode.DeviceCodeDecided] = 409,
             [AuthResultCode.SendFailed] = 503,
             [AuthResultCode.SessionHeld] = 503,
             [AuthResultCode.Unavailable] = 503,
