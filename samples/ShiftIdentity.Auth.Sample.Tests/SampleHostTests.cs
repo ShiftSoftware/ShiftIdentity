@@ -387,6 +387,7 @@ public sealed class SampleHostTests : IAsyncLifetime
                 "/api/account/password-change/complete",
                 "/api/account/sessions", "/api/account/sessions/sign-out", "/api/account/sessions/sign-out-others",
                 "/api/account/providers/google", "/api/account/providers/microsoft",
+                "/api/account/providers/{provider}/start", "/api/account/providers/{provider}/callback", "/api/account/providers/{provider}/complete",
                 "/api/account/sessions/sign-out-all",
                 "/api/account/device/authorize", "/api/account/device/token", "/api/account/device/{userCode}", "/api/account/device/approve",
                 "/api/account/device/approve-signed-in", "/api/account/device/deny",

@@ -50,6 +50,9 @@
                 <MudButton OnClick="() => Use(aCode: true)" Class="use-code">Use a code</MudButton>
                 <MudButton Href="forgot-password">Forgot password</MudButton>
             </div>
+            <MudDivider Class="my-4" />
+            <MudButton OnClick="@(() => GoToAsync("google"))" Disabled="busy" Variant="Variant.Outlined" FullWidth="true" Class="google mb-2">Continue with Google</MudButton>
+            <MudButton OnClick="@(() => GoToAsync("microsoft"))" Disabled="busy" Variant="Variant.Outlined" FullWidth="true" Class="microsoft mb-4">Continue with Microsoft</MudButton>
             <MudButton Href="screen">This is a screen: use my phone</MudButton>
         }
     </form>
@@ -73,11 +76,61 @@
     [SupplyParameterFromQuery(Name = SignInAddress.ReturnTo)]
     private string? ReturnTo { get; set; }
 
+    // The same, from before the browser went to Google or Microsoft: the address it comes back to does not have it.
+    private string? askedBefore;
+
     private string Title => step?.Step switch
     {
         StepKind.Authenticator => "Your authenticator",
         StepKind.NewPassword => "A new password",
         _ => "Sign in",
+    };
+
+    // The browser may be back from Google or Microsoft, with what they said in the fragment of the address.
+    protected override async Task OnInitializedAsync()
+    {
+        if (ProviderReturn.Of(Navigation.Uri) is not { } returned)
+            return;
+
+        var started = await Account.TakeStartedAsync();
+
+        askedBefore = started?.ReturnTo;
+
+        // Out of the address and of the browser's history.
+        Navigation.NavigateTo("sign-in", replace: true);
+
+        if (returned.Handle is { } handle && started?.Provider == returned.Provider)
+            await ContinueAsync(Account.CompleteProviderAsync(started, handle));
+        else
+            answer = Answer<Progress>.Say(WhyNot(returned));
+    }
+
+    private async Task GoToAsync(string provider)
+    {
+        busy = true;
+
+        var result = await Account.StartProviderAsync(provider, ReturnTo ?? askedBefore);
+
+        // Still busy while the browser leaves.
+        if (result.Body is { } redirect)
+        {
+            Navigation.NavigateTo(redirect.Url, forceLoad: true);
+
+            return;
+        }
+
+        busy = false;
+        answer = result;
+    }
+
+    // The handle belongs to the tab that started: a link that somebody else sent signs nobody in here.
+    private static string WhyNot(ProviderReturn returned) => returned.Error switch
+    {
+        "Expired" => "That took too long. Try again.",
+        "Unavailable" => "The provider cannot be reached now. Try again later.",
+        "AttemptsExhausted" => "Too many attempts. Try again later.",
+        null => "This sign-in was not started here. Try again.",
+        _ => "The sign-in was cancelled, or did not work. Try again.",
     };
 
     private async Task SubmitAsync()
@@ -115,7 +168,7 @@
 
         if (progress.Tokens is not null)
         {
-            Navigation.NavigateTo(SignInAddress.After(Navigation, ReturnTo));
+            Navigation.NavigateTo(SignInAddress.After(Navigation, ReturnTo ?? askedBefore));
 
             return;
         }

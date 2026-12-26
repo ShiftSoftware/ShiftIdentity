@@ -37,12 +37,18 @@ builder.Services
         // customer proves their phone or email with one: until then their password does not sign in.
         o.Codes.UsePhone<LogCodeSender>().UseEmail<LogCodeSender>();
 
-        // The client ID is the one the host's apps ask the provider for a token for. The one in the development settings
-        // belongs to nobody, so put a real one there to sign in.
+        // An app that has the provider's own SDK sends the ID token it got for the client ID. The sample's UI is in a browser,
+        // which goes to the provider and comes back (Redirect): that takes the client's secret and the page to come back to. The
+        // clients in the development settings belong to nobody, so set your own to sign in, the secrets with user secrets.
+        o.Providers.ReturnUri = settings["SignInPage"] ?? "";
         o.Providers.Google.Enabled = true;
         o.Providers.Google.ClientId = settings["GoogleClientId"] ?? "";
+        o.Providers.Google.ClientSecret = settings["GoogleClientSecret"] ?? "";
+        o.Providers.Google.Redirect = true;
         o.Providers.Microsoft.Enabled = true;
         o.Providers.Microsoft.ClientId = settings["MicrosoftClientId"] ?? "";
+        o.Providers.Microsoft.ClientSecret = settings["MicrosoftClientSecret"] ?? "";
+        o.Providers.Microsoft.Redirect = true;
 
         // A customer can add an authenticator app, and signs in with its code after the password from then on. To change
         // the key, add a second one, make it active, and keep this one for the secrets it encrypted.

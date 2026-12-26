@@ -1,5 +1,6 @@
 using Blazored.LocalStorage;
 using Microsoft.JSInterop;
+using System.Text.Json;
 
 namespace ShiftIdentity.Auth.Sample.Web.Api;
 
@@ -13,6 +14,12 @@ public interface ISessionStorage
 
     /// <summary>This device's own ID, made once: the device list shows it, and a new sign-in here replaces the old one.</summary>
     ValueTask<string> DeviceIDAsync();
+
+    /// <summary>Keeps a sign-in for this tab alone while its browser is at the provider.</summary>
+    ValueTask KeepStartedAsync(StartedSignIn started);
+
+    /// <summary>The sign-in this tab kept, which is then forgotten; null when it kept none.</summary>
+    ValueTask<StartedSignIn?> TakeStartedAsync();
 
     /// <summary>
     /// Does the work while nothing else that shares the storage does any. A refresh token works once, so two tabs must not
@@ -29,6 +36,7 @@ public sealed class BrowserSessionStorage(ILocalStorageService storage, IJSRunti
 {
     private const string SessionKey = "session";
     private const string DeviceKey = "device";
+    private const string StartedKey = "started-sign-in";
 
     private Task<IJSObjectReference>? script;
 
@@ -51,6 +59,22 @@ public sealed class BrowserSessionStorage(ILocalStorageService storage, IJSRunti
         await storage.SetItemAsync(DeviceKey, made);
 
         return made;
+    }
+
+    // The tab's own storage, which another tab does not see and which ends with the tab.
+    public ValueTask KeepStartedAsync(StartedSignIn started)
+    {
+        return js.InvokeVoidAsync("sessionStorage.setItem", StartedKey, JsonSerializer.Serialize(started));
+    }
+
+    public async ValueTask<StartedSignIn?> TakeStartedAsync()
+    {
+        if (await js.InvokeAsync<string?>("sessionStorage.getItem", StartedKey) is not { } kept)
+            return null;
+
+        await js.InvokeVoidAsync("sessionStorage.removeItem", StartedKey);
+
+        return JsonSerializer.Deserialize<StartedSignIn>(kept);
     }
 
     public async Task<T> LockedAsync<T>(Func<Task<T>> work)

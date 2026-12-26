@@ -336,6 +336,89 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_customer_goes_to_Google_and_comes_back_signed_in_to_the_page_they_asked_for()
+    {
+        var navigation = Services.GetRequiredService<NavigationManager>();
+
+        navigation.NavigateTo("sign-in?returnTo=devices");
+
+        var page = Render<SignIn>();
+
+        await page.InvokeAsync(() => page.Find(".google").Click());
+        page.WaitForAssertion(() => Assert.StartsWith("https://accounts.google.com/", Address));
+
+        // The browser at Google, then at the API, which sends it on to the sign-in page.
+        var back = await BackFromGoogleAsync(Address);
+
+        Assert.StartsWith("http://localhost:5181/sign-in#google=", back);
+        Assert.Null(storage.Tokens);
+
+        navigation.NavigateTo("http://localhost/" + new Uri(back).PathAndQuery.TrimStart('/') + new Uri(back).Fragment);
+        page = Render<SignIn>();
+
+        page.WaitForAssertion(() => Assert.Equal("http://localhost/devices", Address));
+        Assert.NotNull(storage.Tokens);
+        Assert.Null(storage.Started);
+        Assert.Equal("person@example.com", (await host.CustomerAsync()).Email);
+    }
+
+    [Theory]
+    [InlineData("google-error=InvalidGrant", "was cancelled, or did not work")]
+    [InlineData("google-error=Expired", "took too long")]
+    [InlineData("google-error=Unavailable", "cannot be reached now")]
+    [InlineData("google=a-handle", "was not started here")]
+    [InlineData("microsoft=a-handle", "was not started here")]
+    [InlineData("anything=else", null)]
+    public async Task What_the_browser_came_back_with_is_said_and_leaves_the_address(string fragment, string? says)
+    {
+        // Another provider's sign-in is waiting in this tab, or none.
+        if (fragment.StartsWith("microsoft"))
+            Assert.True((await Account.StartProviderAsync("google", null)).Succeeded);
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo("sign-in#" + fragment);
+
+        var page = Render<SignIn>();
+
+        if (says is null)
+        {
+            Assert.Empty(page.FindAll(".mud-alert"));
+
+            return;
+        }
+
+        page.WaitForAssertion(() => Assert.Contains(says, page.Markup));
+        Assert.Equal("http://localhost/sign-in", Address);
+        Assert.DoesNotContain(wire.Sent, x => x.EndsWith("/complete"));
+        Assert.Null(storage.Tokens);
+    }
+
+    [Fact]
+    public async Task A_customer_with_an_authenticator_gives_its_code_after_Google()
+    {
+        await RegisterAsync("person@example.com");
+
+        var app = await SetUpAuthenticatorAsync();
+
+        await Account.SignOutAsync();
+        await host.ForgetLastMfaCodeAsync();
+
+        var start = (await Account.StartProviderAsync("google", null)).Body!;
+        var back = await BackFromGoogleAsync(start.Url);
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo("sign-in" + new Uri(back).Fragment);
+
+        var page = Render<SignIn>();
+
+        page.WaitForAssertion(() => Assert.Equal("Your authenticator", page.Find("h1").TextContent));
+        Assert.Null(storage.Tokens);
+
+        await TypeAsync(page, "Code", app.ComputeTotp());
+        await SubmitAsync(page);
+
+        page.WaitForAssertion(() => Assert.NotNull(storage.Tokens));
+    }
+
+    [Fact]
     public async Task A_screen_shows_a_code_and_is_signed_in_once_a_phone_approves_it()
     {
         await RegisterAsync();
@@ -537,12 +620,25 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/account/nothing", Ct)).StatusCode);
     }
 
-    // A customer with every field of the sample, signed in here.
-    private async Task RegisterAsync()
+    // The person signs in at the address of the start, and the browser follows Google's answer to the API and from there on.
+    private async Task<string> BackFromGoogleAsync(string url)
     {
-        Assert.True((await Account.SendCodeAsync(PhoneOrEmail.Of(Phone), CodePurpose.Register)).Succeeded);
+        var callback = host.Providers.SignIn(url, nonce => host.Providers.Google("person-1", "person@example.com", nonce: nonce));
 
-        var answer = await Account.RegisterAsync(new(Phone, null, Password, host.Codes.Last, "Erbil", "ku"));
+        using var browser = host.CreateClient(new Browser());
+        using var response = await browser.GetAsync(callback, Ct);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+
+        return response.Headers.Location!.ToString();
+    }
+
+    // A customer with every field of the sample, signed in here: with the phone, or with an email.
+    private async Task RegisterAsync(string? email = null)
+    {
+        Assert.True((await Account.SendCodeAsync(PhoneOrEmail.Of(email ?? Phone), CodePurpose.Register)).Succeeded);
+
+        var answer = await Account.RegisterAsync(new(email is null ? Phone : null, email, Password, host.Codes.Last, "Erbil", "ku"));
 
         Assert.NotNull(answer.Body?.Session);
         Assert.Equal(answer.Body.Session.RefreshToken, storage.Tokens?.RefreshToken);
@@ -633,6 +729,24 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
 
         public ValueTask<string> DeviceIDAsync() => new(DeviceID);
 
+        public StartedSignIn? Started { get; set; }
+
+        public ValueTask KeepStartedAsync(StartedSignIn started)
+        {
+            Started = started;
+
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask<StartedSignIn?> TakeStartedAsync()
+        {
+            var taken = Started;
+
+            Started = null;
+
+            return new(taken);
+        }
+
         public async Task<T> LockedAsync<T>(Func<Task<T>> work)
         {
             await gate.WaitAsync();
@@ -647,6 +761,9 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
             }
         }
     }
+
+    /// <summary>Follows no redirect by itself.</summary>
+    private sealed class Browser : DelegatingHandler;
 
     /// <summary>What the pages send, and a way to cut them off.</summary>
     private sealed class Wire : DelegatingHandler

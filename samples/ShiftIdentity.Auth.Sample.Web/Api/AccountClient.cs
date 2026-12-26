@@ -69,6 +69,37 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
         }));
     }
 
+    /// <summary>
+    /// Starts a sign-in with Google or Microsoft, and answers the address to open in the browser. The browser comes back to the
+    /// sign-in page, which completes it.
+    /// </summary>
+    /// <param name="provider"><c>google</c> or <c>microsoft</c>.</param>
+    /// <param name="returnTo">The page to open after the sign-in, or null.</param>
+    public async Task<Answer<ProviderRedirect>> StartProviderAsync(string provider, string? returnTo)
+    {
+        var verifier = NewVerifier();
+        var answer = await PostAsync<ProviderRedirect>($"providers/{provider}/start", new { CodeChallenge = ChallengeOf(verifier) });
+
+        if (answer.Succeeded)
+            await storage.KeepStartedAsync(new(provider, verifier, returnTo));
+
+        return answer;
+    }
+
+    /// <summary>The sign-in that this tab started, when the browser is back; null when it started none.</summary>
+    public ValueTask<StartedSignIn?> TakeStartedAsync() => storage.TakeStartedAsync();
+
+    /// <summary>Completes a sign-in with Google or Microsoft, with the handle the browser came back with.</summary>
+    public async Task<Answer<Progress>> CompleteProviderAsync(StartedSignIn started, string handle)
+    {
+        return await SignedInWithAsync(started.Verifier, PostAsync<Progress>($"providers/{started.Provider}/complete", new
+        {
+            Handle = handle,
+            CodeVerifier = started.Verifier,
+            DeviceID = await storage.DeviceIDAsync(),
+        }));
+    }
+
     /// <summary>Goes on with a sign-in that asked for a code of the authenticator.</summary>
     public Task<Answer<Progress>> SignInMfaAsync(NextStep step, string code)
     {

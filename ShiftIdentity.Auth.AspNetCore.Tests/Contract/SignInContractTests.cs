@@ -10,6 +10,7 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Tests.Contract;
 public sealed class SignInContractTests : SignInContract, IAsyncLifetime
 {
     private readonly ContractClock clock = new();
+    private readonly FakeProviders providers = new();
 
     private TestHost host = default!;
 
@@ -39,7 +40,14 @@ public sealed class SignInContractTests : SignInContract, IAsyncLifetime
                 o.DeviceSignIn.Enabled = true;
                 o.DeviceSignIn.Clients[DeviceClient] = "A screen";
                 o.DeviceSignIn.VerificationUri = "https://example.com/device";
-            });
+
+                o.Providers.Google.Enabled = true;
+                o.Providers.Google.ClientId = FakeProviders.Server;
+                o.Providers.Google.ClientSecret = FakeProviders.Secret;
+                o.Providers.Google.Redirect = true;
+                o.Providers.ReturnUri = ReturnPage;
+            },
+            services: x => x.AddHttpClient(ShiftAuthProviderOptions.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => providers));
 
         host.App.Services.GetRequiredService<MfaServices>().Authenticator.Clock = clock;
         host.App.Services.GetRequiredService<AuthOperations>().Clock = clock;
@@ -67,6 +75,8 @@ public sealed class SignInContractTests : SignInContract, IAsyncLifetime
 
     // Every account may, unless the host says otherwise.
     protected override Task AllowDeviceAsync() => Task.CompletedTask;
+
+    protected override string SignInAtGoogle(string url) => providers.SignIn(url, nonce => providers.Google("person-1", Flow.Email, nonce: nonce));
 
     // The time of the steps and of the authenticator's codes, which the contract moves.
     private sealed class ContractClock : TimeProvider

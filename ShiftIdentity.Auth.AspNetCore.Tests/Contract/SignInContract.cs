@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Web;
 using Xunit;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Tests.Contract;
@@ -68,6 +69,15 @@ public abstract partial class SignInContract
     /// <summary>Lets the account be signed in on a device, where an administrator decides that.</summary>
     protected abstract Task AllowDeviceAsync();
 
+    /// <summary>The page the browser goes to after the provider, the same on every server.</summary>
+    protected const string ReturnPage = "https://identity.invalid/Identity/login";
+
+    /// <summary>
+    /// Signs the person of the account's email in at Google, whose address the server gave, and answers the address that Google sends
+    /// the browser back to.
+    /// </summary>
+    protected abstract string SignInAtGoogle(string url);
+
     protected async Task CheckAsync()
     {
         var folder = Path.Combine(AppContext.BaseDirectory, "Contract");
@@ -83,6 +93,7 @@ public abstract partial class SignInContract
             await LogOutAsync();
             await DeviceAsync();
             await WaitedAsync();
+            await ProviderAsync();
         }
         finally
         {
@@ -404,6 +415,74 @@ public abstract partial class SignInContract
         await ContinueAsync("too late", "password-change/password", step, new { CurrentPassword = Password });
     }
 
+    // Last: the person at Google proves the email, and an account that never did so loses its password with it.
+    //
+    // Two things are not the same on both servers, and are not here. ShiftIdentity stores what the handle is for, so it works once;
+    // the package's is good for its five minutes. And ShiftIdentity finds the account at the browser's return, where it refuses one
+    // that is stopped; the package finds it when the app completes.
+    private async Task ProviderAsync()
+    {
+        Section("SIGNING IN WITH GOOGLE");
+
+        await PostAsync("nothing in it", "providers/google/start", new { });
+        await PostAsync("a code challenge that is not one", "providers/google/start", new { CodeChallenge = "abc" });
+        await PostAsync("nothing in it", "providers/google/complete", new { });
+        await PostAsync("a wrong handle", "providers/google/complete", CompleteWith("nonsense"));
+
+        const string Callback = "providers/google/callback";
+
+        await ReturnAsync("nothing in it", Callback);
+        await ReturnAsync("a wrong state", Callback + "?code=x&state=nonsense");
+
+        var url = await StartProviderAsync();
+        var state = Uri.EscapeDataString(HttpUtility.ParseQueryString(new Uri(url).Query)["state"]!);
+
+        await ReturnAsync("the person cancelled", $"{Callback}?error=access_denied&state={state}");
+        await ReturnAsync("a code that is not one", $"{Callback}?code=nonsense&state={state}");
+
+        var handle = await ReturnAsync("the person signed in", SignInAtGoogle(url));
+
+        await PostAsync("another verifier", "providers/google/complete", new { Handle = handle, CodeVerifier = NewVerifier() });
+
+        var session = SessionOf(await PostAsync("completed", "providers/google/complete", CompleteWith(handle!)));
+
+        await GetAsync("signed in", "mfa", session.Access);
+        await PostAsync("signed in", "refresh", new { RefreshToken = session.Refresh });
+
+        handle = await ReturnAsync("the person signed in", SignInAtGoogle(await StartProviderAsync()));
+
+        Advance(TimeSpan.FromMinutes(5));
+
+        await PostAsync("completed too late", "providers/google/complete", CompleteWith(handle!));
+
+        url = await StartProviderAsync();
+
+        Advance(TimeSpan.FromMinutes(10));
+
+        await ReturnAsync("too late", SignInAtGoogle(url));
+    }
+
+    private object CompleteWith(string handle) => new { Handle = handle, CodeVerifier = verifier };
+
+    private async Task<string> StartProviderAsync()
+    {
+        return Get(await PostAsync("started", "providers/google/start", new { CodeChallenge = Challenge }), "Url").GetString()!;
+    }
+
+    // The browser at the address of the provider's return, and the handle in the address it is sent on to.
+    private async Task<string?> ReturnAsync(string name, string address)
+    {
+        using var response = await Client.GetAsync(address, Ct);
+
+        var location = response.Headers.Location?.ToString() ?? "";
+        var parts = location.Split("#google=");
+
+        record.Append($"GET providers/google/callback: {name} -> {(int)response.StatusCode} [{HeadersOf(response)}]\n");
+        record.Append($"  {(parts.Length == 2 ? parts[0] + "#google=<text>" : location)}\n");
+
+        return parts.Length == 2 ? Uri.UnescapeDataString(parts[1]) : null;
+    }
+
     private string Challenge => Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
 
     private static string NewVerifier() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
@@ -503,16 +582,12 @@ public abstract partial class SignInContract
 
         using var response = await Client.SendAsync(request, Ct);
 
-        var headers = Headers
-            .Where(response.Headers.Contains)
-            .Select(x => $"{x}: {string.Join(", ", response.Headers.GetValues(x))}");
-
         var text = await response.Content.ReadAsStringAsync(Ct);
 
         // The code of a device is in the address, and another one each time.
         var address = method == HttpMethod.Get && route.StartsWith("device/", StringComparison.Ordinal) ? "device/{code}" : route;
 
-        record.Append($"{method} {address}: {name} -> {(int)response.StatusCode} [{string.Join("; ", headers)}] {response.Content.Headers.ContentType}\n");
+        record.Append($"{method} {address}: {name} -> {(int)response.StatusCode} [{HeadersOf(response)}] {response.Content.Headers.ContentType}\n");
 
         if (text.Length == 0)
             return default;
@@ -524,6 +599,13 @@ public abstract partial class SignInContract
         return answer;
     }
 
+    private static string HeadersOf(HttpResponseMessage response)
+    {
+        return string.Join("; ", Headers
+            .Where(response.Headers.Contains)
+            .Select(x => $"{x}: {string.Join(", ", response.Headers.GetValues(x))}"));
+    }
+
     // The names, their order and their types. A value only where it is one of a few: tokens, handles and times differ.
     private string Shape(JsonElement value, string name) => value.ValueKind switch
     {
@@ -531,6 +613,8 @@ public abstract partial class SignInContract
         JsonValueKind.Array => $"[{string.Join(", ", value.EnumerateArray().Select(x => Shape(x, name)))}]",
         JsonValueKind.String => name is "kind" or "Error" ? $"\"{value.GetString()}\"" : Moment().IsMatch(value.GetString()!) ? "<time>" : "<text>",
         JsonValueKind.Number => name is "ID" || name.EndsWith("Seconds", StringComparison.Ordinal) ? "<number>" : value.GetRawText(),
+        // ShiftIdentity says false of every email. The package says whether the account has proven it.
+        JsonValueKind.True or JsonValueKind.False when name is "IsVerified" => "<true or false>",
         _ => value.GetRawText(),
     };
 

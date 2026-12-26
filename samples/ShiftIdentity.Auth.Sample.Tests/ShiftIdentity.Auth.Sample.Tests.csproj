@@ -17,4 +17,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
     <ProjectReference Include="..\ShiftIdentity.Auth.Sample\ShiftIdentity.Auth.Sample.csproj" />
   </ItemGroup>
+  <!-- Google and Microsoft of the package's own tests. -->
+  <ItemGroup>
+    <Compile Include="..\..\ShiftIdentity.Auth.AspNetCore.Tests\FakeProviders.cs" Link="FakeProviders.cs" />
+  </ItemGroup>
 </Project>

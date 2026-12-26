@@ -9,6 +9,8 @@ using Microsoft.Extensions.Logging;
 using ShiftIdentity.Auth.Sample.Codes;
 using ShiftIdentity.Auth.Sample.Data;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Tests;
 using System.Collections.Concurrent;
 using Xunit;
 
@@ -25,15 +27,22 @@ internal sealed class SampleHost : IAsyncDisposable
     {
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(x => x.ConfigureTestServices(services =>
         {
+            services.AddHttpClient(ShiftAuthProviderOptions.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Providers);
+
             services.RemoveAll<DbContextOptions<SampleDb>>();
             services.RemoveAll<IDbContextOptionsConfiguration<SampleDb>>();
 
             services.AddDbContext<SampleDb>(o => o.UseSqlite($"Data Source={database};Pooling=False"));
             services.AddSingleton<ILoggerProvider>(Codes);
-        }));
+        })
+        .UseSetting("Auth:GoogleClientId", FakeProviders.Server)
+        .UseSetting("Auth:GoogleClientSecret", FakeProviders.Secret));
     }
 
     public CodeLog Codes { get; } = new();
+
+    /// <summary>Google and Microsoft, which the host calls.</summary>
+    public FakeProviders Providers { get; } = new();
 
     public IServiceProvider Services => factory.Services;
 
