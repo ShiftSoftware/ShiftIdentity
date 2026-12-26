@@ -1,3 +1,4 @@
+using ShiftSoftware.ShiftIdentity.Auth.DeviceSignIn;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 
 namespace ShiftSoftware.ShiftIdentity.Data.Authentication;
@@ -7,7 +8,7 @@ namespace ShiftSoftware.ShiftIdentity.Data.Authentication;
 /// why it is not an <see cref="AuthenticationOperation"/>, whose account is required. Both codes are stored only as
 /// keyed digests. The device code digest is cleared when the row delivers its session, so the code works once.
 /// </summary>
-public sealed class DeviceAuthorization
+public sealed class DeviceAuthorization : IAuthDeviceSignIn
 {
     public Guid ID { get; set; }
     /// <summary>The keyed digest of the secret device code. Null once the row is consumed or expired.</summary>
@@ -36,4 +37,17 @@ public sealed class DeviceAuthorization
     /// <summary>The polling interval in seconds. A poll that arrives too early adds 5 seconds.</summary>
     public int Interval { get; set; }
     public byte[] RowVersion { get; set; } = [];
+
+    // The shared flow's names for what the table calls otherwise.
+    long? IAuthDeviceSignIn.AccountID
+    {
+        get => UserID;
+        set => UserID = value;
+    }
+
+    AuthDeviceSignInState IAuthDeviceSignIn.State
+    {
+        get => (AuthDeviceSignInState)State;
+        set => State = (DeviceAuthorizationState)value;
+    }
 }

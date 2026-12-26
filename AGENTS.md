@@ -36,7 +36,8 @@ ShiftIdentity's own routes. ShiftIdentity's requests, answers, status codes and 
 change the package.
 
 Both run one sign-in logic, in `ShiftIdentity.Auth/Flows`: the password step, a password change, a code of the
-authenticator, adding, replacing and turning it off, refresh, sign-out and the device sign-outs. A flow does not know where a
+authenticator, adding, replacing and turning it off, refresh, sign-out, the device sign-outs and device sign-in (a screen
+that a phone approves). A flow does not know where a
 step is kept between two requests: ShiftIdentity stores it (`AuthenticationOperation`), the package gives the client an
 encrypted handle (`AuthOperation`). ShiftIdentity derives from each flow (`Identity*Flow` in
 `ShiftIdentity.AspNetCore/Services`) for what is its own: its transaction, its checks, its audit rows and its answers. A rule

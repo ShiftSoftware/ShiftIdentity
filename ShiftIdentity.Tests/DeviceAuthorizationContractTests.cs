@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Services;
+using ShiftSoftware.ShiftIdentity.Auth.DeviceSignIn;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using Xunit;
 
@@ -33,6 +34,19 @@ public sealed class DeviceAuthorizationContractTests
         Assert.Equal(20, DeviceUserCode.Alphabet.Distinct().Count());
         Assert.DoesNotContain(DeviceUserCode.Alphabet, c => "AEIOUY".Contains(c) || char.IsDigit(c));
         Assert.True(Math.Pow(DeviceUserCode.Alphabet.Length, DeviceUserCode.Length) > Math.Pow(2, 34));
+    }
+
+    [Fact]
+    public void The_codes_and_the_states_are_those_of_the_shared_flow()
+    {
+        Assert.Equal((AuthDeviceUserCode.Alphabet, AuthDeviceUserCode.Length), (DeviceUserCode.Alphabet, DeviceUserCode.Length));
+
+        foreach (var typed in new[] { "WDJB-MJHT", " wdjb mjht ", "WDJA-MJHT", "", null })
+            Assert.Equal(AuthDeviceUserCode.Normalize(typed), DeviceUserCode.Normalize(typed));
+
+        Assert.Equal(
+            Enum.GetValues<AuthDeviceSignInState>().Select(x => (x.ToString(), (int)x)),
+            Enum.GetValues<DeviceAuthorizationState>().Select(x => (x.ToString(), (int)x)));
     }
 
     [Theory]
