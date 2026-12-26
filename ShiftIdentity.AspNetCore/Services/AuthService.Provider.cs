@@ -14,29 +14,15 @@ internal sealed record ProviderConfirmationReturned(AuthenticationFailure? Failu
 
 public partial class AuthService
 {
-    /// <summary>Starts a provider sign-in for the login screen's challenge. Nothing is stored until the provider returns.</summary>
-    internal static AuthOutcome StartProviderSignIn(IdentityAdmissionServices services, SignInProvider provider,
-        StartProviderSignInRequest request, string redirectUri)
-    {
-        if (services.Provider(provider) is not { } signIn) return Refuse(AuthenticationFailure.ClientDenied);
-        if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge)) return Refuse(AuthenticationFailure.InvalidRequest);
-
-        return new ProviderRedirect(new IdentityProviderRedirectFlow(services).Start(
-            signIn,
-            request.CodeChallenge,
-            SecurityEmailTemplate.WellFormedLanguage(request.Language),
-            redirectUri));
-    }
-
     /// <summary>
     /// The provider's return. A verified email that matches an existing active account (or that account's earlier link)
     /// proves the account: the link is recorded, the email marked verified and a completion handle bound to the login
     /// screen's challenge is created. No session is issued here; the browser completes with its verifier.
     /// </summary>
-    internal static Task<AuthOutcome> ProviderCallbackAsync(IdentityAdmissionServices services, SignInProvider provider,
+    internal static Task<AuthOutcome> ProviderCallbackAsync(IdentityAdmissionServices services, ProviderSignIn signIn,
         string? code, string? state, string? error, string redirectUri, CancellationToken ct) => AtBoundary(async () =>
     {
-        if (services.Provider(provider) is not { } signIn) return Refuse(AuthenticationFailure.ClientDenied);
+        var provider = signIn.Provider;
         var flow = new IdentityProviderRedirectFlow(services);
         if (flow.Read((AuthProvider)provider, state) is not { } payload) return Refuse(AuthenticationFailure.InvalidGrant);
         // A popup that confirms an administrator returns to its own page, never to the login screen.
@@ -130,21 +116,26 @@ public partial class AuthService
     /// Completes a provider sign-in on the login screen that started it (its verifier). Issues the session, or continues
     /// into the Shift MFA step where the host's provider settings ask for one.
     /// </summary>
-    internal static Task<AuthOutcome> CompleteProviderSignInAsync(IdentityAdmissionServices services,
-        CompleteProviderSignInRequest request, CancellationToken ct) => AtBoundary(async () =>
+    /// <param name="services">The authority's services.</param>
+    /// <param name="handle">The handle of the provider's return.</param>
+    /// <param name="codeVerifier">The verifier that the sign-in started with.</param>
+    /// <param name="canSignIn">The endpoint's own rule for the user, asked before any step or session.</param>
+    /// <param name="ct">Cancels the call.</param>
+    internal static Task<AuthOutcome> CompleteProviderSignInAsync(IdentityAdmissionServices services, string handle, string codeVerifier,
+        Func<Data.Entities.User, Task<bool>> canSignIn, CancellationToken ct) => AtBoundary(async () =>
     {
-        if (!Valid(request)) return Refuse(AuthenticationFailure.InvalidRequest);
-        var reference = await AdmissionOperations.ReadAsync(services, request.Handle, AuthenticationOperationPurpose.ProviderLogin, ct);
+        var reference = await AdmissionOperations.ReadAsync(services, handle, AuthenticationOperationPurpose.ProviderLogin, ct);
         if (reference is null) return Refuse(AuthenticationFailure.InvalidGrant);
         return await services.Store.AdmitAsync<AuthOutcome>(reference.UserID, reference.ID, services.Client, async unit =>
         {
-            var refusal = AdmissionOperations.Check(services, unit, reference, request.CodeVerifier,
+            var refusal = AdmissionOperations.Check(services, unit, reference, codeVerifier,
                 AuthenticationOperationPurpose.ProviderLogin, AuthenticationOperationState.AwaitingProviderCompletion);
             if (refusal is not null) return refusal;
             var op = unit.Operation!;
             if (op.SessionProvider is null) return Refuse(AuthenticationFailure.InvalidGrant);
             if (ProviderRefusal(services, op.SessionProvider) is { } providerRefusal) return providerRefusal;
             if (SignInMethodRefusal(services, unit.User, op.SessionProvider, op.SessionTenant) is { } method) return method;
+            if (!await canSignIn(unit.User)) return Refuse(AuthenticationFailure.AccountUnavailable);
             var now = services.Clock.GetUtcNow();
             var challenge = op.CodeChallenge;
             var provenAt = op.PasswordProvenAt!.Value;

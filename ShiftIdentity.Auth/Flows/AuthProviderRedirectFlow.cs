@@ -1,7 +1,5 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.WebUtilities;
 using ShiftSoftware.ShiftIdentity.Auth.Authenticator;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
@@ -27,7 +25,8 @@ public enum AuthProviderReturnStatus
 /// <summary>What the provider's return says.</summary>
 /// <param name="Status">How it went.</param>
 /// <param name="Identity">The person, as the provider knows them; null with another status than <see cref="AuthProviderReturnStatus.Proven"/>.</param>
-public sealed record AuthProviderReturn(AuthProviderReturnStatus Status, ProviderIdentity? Identity = null);
+/// <param name="Fault">What went wrong with <see cref="AuthProviderReturnStatus.Unavailable"/>, for the host's log.</param>
+public sealed record AuthProviderReturn(AuthProviderReturnStatus Status, ProviderIdentity? Identity = null, Exception? Fault = null);
 
 /// <summary>
 /// What the browser carries to the provider and back, encrypted. A host that needs more derives from it. It is written as JSON,
@@ -87,30 +86,11 @@ public abstract class AuthProviderRedirectFlow<TState>
     /// <param name="state">The state as it came back.</param>
     public TState? Read(AuthProvider provider, string? state)
     {
-        if (state is not { Length: > 0 and <= LongestState })
-            return null;
+        var read = AuthSealedJson.Read<TState>(protector, state, LongestState);
 
-        try
-        {
-            var plain = protector.Unprotect(WebEncoders.Base64UrlDecode(state));
-
-            try
-            {
-                var read = JsonSerializer.Deserialize<TState>(plain);
-
-                return read is not null && read.Client == Client && read.Provider == provider && IsChallenge(read.Challenge)
-                    ? read
-                    : null;
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(plain);
-            }
-        }
-        catch (Exception e) when (e is CryptographicException or FormatException or JsonException)
-        {
-            return null;
-        }
+        return read is not null && read.Client == Client && read.Provider == provider && IsChallenge(read.Challenge)
+            ? read
+            : null;
     }
 
     /// <summary>Redeems the provider's code. The provider is asked only when the return can still be good.</summary>
@@ -141,7 +121,7 @@ public abstract class AuthProviderRedirectFlow<TState>
         }
         catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException)
         {
-            return new(AuthProviderReturnStatus.Unavailable);
+            return new(AuthProviderReturnStatus.Unavailable, Fault: e);
         }
 
         return identity is null
@@ -154,16 +134,7 @@ public abstract class AuthProviderRedirectFlow<TState>
     {
         ArgumentNullException.ThrowIfNull(state);
 
-        var plain = JsonSerializer.SerializeToUtf8Bytes(state);
-
-        try
-        {
-            return WebEncoders.Base64UrlEncode(protector.Protect(plain));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(plain);
-        }
+        return AuthSealedJson.Write(protector, state);
     }
 
     private static bool IsChallenge(string? challenge) => challenge is not null && Regex.IsMatch(challenge, CodeChallengeFormat.Challenge);

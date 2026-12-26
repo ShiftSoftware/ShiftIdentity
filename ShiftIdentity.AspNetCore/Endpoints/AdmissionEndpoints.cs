@@ -149,35 +149,10 @@ internal static class AdmissionEndpoints
         group.MapGet(IdentityV2Routes.Providers, (IdentityAdmissionServices services) =>
             Results.Ok(new SignInProviders(services.Microsoft is not null, services.Google is not null,
                 services.TrustedTenants.Any ? services.TrustedTenants.Domains : null)));
-        group.MapPost(IdentityV2Routes.ProvidersStart, (string provider, StartProviderSignInRequest request,
-            HttpContext context, IdentityAdmissionServices services) =>
-        {
-            var signIn = ProviderSignIn.FromRouteName(provider)!.Value;
-            return Result(AuthService.StartProviderSignIn(services, signIn, request, services.Provider(signIn)?.CallbackUri(context.Request) ?? ""));
-        });
-        // The provider returns the browser here. It always answers with a redirect to the login screen, carrying a
-        // completion handle or the reason there is none in the fragment, which never reaches a server or a referrer.
-        group.MapGet(IdentityV2Routes.ProvidersCallback, async (string provider, HttpContext context,
-            IdentityAdmissionServices services, CancellationToken ct) =>
-        {
-            var signIn = ProviderSignIn.FromRouteName(provider)!.Value;
-            if (services.Provider(signIn) is not { } enabled) return Results.NotFound();
-            var query = context.Request.Query;
-            var outcome = await AuthService.ProviderCallbackAsync(services, signIn, query["code"], query["state"],
-                query["error"].Count > 0 ? (string?)query["error"] : null, enabled.CallbackUri(context.Request), ct);
-            // A confirmation popup goes back to its own page, which reports to the dashboard that opened it and closes.
-            if (outcome is ProviderConfirmationReturned confirmation) return Results.Redirect(enabled.ConfirmationReturnUrl(confirmation.Failure));
-            return Results.Redirect(enabled.ReturnUrl((outcome as ProviderProven)?.Handle, (outcome as AuthenticationRefused)?.Code));
-        });
         group.MapGet(IdentityV2Routes.ProvidersLinks, async (HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AuthService.ReadProviderLinksAsync(services, context.Request.Headers.Authorization, null, ct)));
         group.MapGet(IdentityV2Routes.ProvidersLinksByUserKey, async (string userKey, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AuthService.ReadProviderLinksAsync(services, context.Request.Headers.Authorization, userKey, ct)));
-        // The handle's operation names its provider, so every provider completes the same way.
-        group.MapPost(IdentityV2Routes.ProvidersComplete, async (CompleteProviderSignInRequest request,
-            IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AuthService.CompleteProviderSignInAsync(services, request, ct)));
-
         if (!sessionRoutes)
             return;
 

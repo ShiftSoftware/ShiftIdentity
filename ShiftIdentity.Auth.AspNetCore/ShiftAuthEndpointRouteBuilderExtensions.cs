@@ -189,7 +189,11 @@ public static class ShiftAuthEndpointRouteBuilderExtensions
 
         builder.WithMetadata(new ShiftAuthEndpointMetadata(endpoint.Name, endpoint.Group));
 
-        if (readyMade)
+        if (readyMade && typeof(TResponse) == typeof(AuthNoAnswer))
+        {
+            builder.Produces(StatusCodes.Status302Found);
+        }
+        else if (readyMade)
         {
             builder
                 .Produces(endpoint.SuccessStatus, typeof(TResponse))

@@ -3,6 +3,7 @@ using ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Devices;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
@@ -11,6 +12,7 @@ using ShiftSoftware.ShiftIdentity.Data.Entities;
 using ApproveDeviceRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.ApproveDeviceRequest;
 using CancelOperationRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.CancelOperationRequest;
 using CompleteMfaRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.CompleteMfaRequest;
+using CompleteProviderSignInRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.CompleteProviderSignInRequest;
 using CompletePasswordChangeRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.CompletePasswordChangeRequest;
 using DeviceTokenRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.DeviceTokenRequest;
 using DeviceUserCodeRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.DeviceUserCodeRequest;
@@ -19,6 +21,7 @@ using PasswordLoginRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.Password
 using StartDeviceAuthorizationRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.StartDeviceAuthorizationRequest;
 using StartMfaRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.StartMfaRequest;
 using StartPasswordChangeRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.StartPasswordChangeRequest;
+using StartProviderSignInRequest = ShiftSoftware.ShiftIdentity.Auth.Contracts.StartProviderSignInRequest;
 
 namespace ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 
@@ -313,6 +316,54 @@ internal sealed class IdentityEndpointHost(IdentityAdmissionServices services) :
         return answer is AuthService.DeviceApproved { Device: var device, User: var user }
             ? new(DeviceAnswers.Of(device, user.FullName), user)
             : new(SignInAnswerOf(answer));
+    }
+
+    // The filter of these routes says that a provider is off, before the endpoint runs.
+    public override string StartProvider(AuthProvider provider, StartProviderSignInRequest request, AuthEndpointContext context)
+    {
+        var signIn = services.Provider((SignInProvider)provider)!;
+
+        return new IdentityProviderRedirectFlow(services).Start(
+            signIn,
+            request.CodeChallenge,
+            SecurityEmailTemplate.WellFormedLanguage(request.Language),
+            signIn.CallbackUri(context.HttpContext.Request));
+    }
+
+    public override async Task<string> ReturnFromProviderAsync(AuthProvider provider, AuthProviderCallback returned, AuthEndpointContext context)
+    {
+        var signIn = services.Provider((SignInProvider)provider)!;
+
+        var answer = await AuthService.ProviderCallbackAsync(
+            services,
+            signIn,
+            returned.Code,
+            returned.State,
+            returned.Error,
+            signIn.CallbackUri(context.HttpContext.Request),
+            context.CancellationToken);
+
+        return answer switch
+        {
+            // The popup of a confirmation goes back to its own page, which tells the dashboard that opened it, and closes.
+            ProviderConfirmationReturned confirmation => signIn.ConfirmationReturnUrl(confirmation.Failure),
+            ProviderProven proven => signIn.ReturnUrl(proven.Handle, null),
+            _ => signIn.ReturnUrl(null, (answer as AuthenticationRefused)?.Code),
+        };
+    }
+
+    // The user was found and linked when the provider sent the browser back, and none is ever made here.
+    public override async Task<AuthSignInResult<User, UserSession>> CompleteProviderAsync(CompleteProviderSignInRequest request,
+        AuthProviderSteps<User> steps, AuthEndpointContext context)
+    {
+        var answer = await AuthService.CompleteProviderSignInAsync(
+            services,
+            request.Handle,
+            request.CodeVerifier,
+            steps.CanSignIn,
+            context.CancellationToken);
+
+        return new(SignInAnswerOf(answer));
     }
 
     public override Exception Refuse(AuthResultCode code) =>

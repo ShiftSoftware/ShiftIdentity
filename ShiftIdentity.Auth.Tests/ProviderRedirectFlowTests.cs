@@ -118,7 +118,7 @@ public sealed class ProviderRedirectFlowTests : IProviderTokenClient
         {
             answer = () => throw fault;
 
-            Assert.Equal(new AuthProviderReturn(AuthProviderReturnStatus.Unavailable), await RedeemAsync(Start));
+            Assert.Equal(new AuthProviderReturn(AuthProviderReturnStatus.Unavailable, Fault: fault), await RedeemAsync(Start));
         }
 
         answer = () => throw new NotSupportedException();

@@ -177,6 +177,9 @@ public sealed class ShiftAuthThrottleOptions
 
     /// <summary>Registrations from one address.</summary>
     public int? RegistrationsPerAddress { get; set; } = 20;
+
+    /// <summary>Returns from Google and Microsoft in a sign-in by redirect, from one address. Each one is a request to them.</summary>
+    public int? ProviderReturnsPerAddress { get; set; } = 100;
 }
 
 /// <summary>

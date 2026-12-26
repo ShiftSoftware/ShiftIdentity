@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 
@@ -23,11 +24,8 @@ internal abstract class ProviderSignIn(SignInProvider provider, string clientId,
     public string CallbackUri(HttpRequest request)
     {
         if (!string.IsNullOrWhiteSpace(redirectUri)) return redirectUri.Trim();
-        var host = request.Host.Host;
-        var loopback = host is "localhost" or "127.0.0.1" or "[::1]";
-        var scheme = loopback ? request.Scheme : "https";
-        var port = request.Host.Port is { } value && !(scheme == "https" && value == 443) && !(scheme == "http" && value == 80) ? ":" + value : "";
-        return $"{scheme}://{host}{port}{request.PathBase}/api/identity/v2/providers/{Name}/callback";
+
+        return AuthProviderAddresses.CallbackOf(request, $"/{IdentityV2Routes.Base}/providers/{Name}/callback");
     }
 
     public abstract string AuthorizeUrl(string state, string nonce, string codeChallenge, string redirectUri);
@@ -52,24 +50,15 @@ internal abstract class ProviderSignIn(SignInProvider provider, string clientId,
     public string ReturnUrl(string? handle, AuthenticationFailure? failure)
     {
         var login = (string.IsNullOrWhiteSpace(frontEndUrl) ? "" : frontEndUrl.Trim().TrimEnd('/')) + "/" + Core.Constants.IdentityRoutePreifix + "/login";
+
         return handle is not null
-            ? login + "#" + Name + "=" + Uri.EscapeDataString(handle)
-            : login + "#" + Name + "-error=" + (failure ?? AuthenticationFailure.InvalidGrant);
+            ? AuthProviderAddresses.WithHandle(login, (AuthProvider)Provider, handle)
+            : AuthProviderAddresses.WithFailure(login, (AuthProvider)Provider, (failure ?? AuthenticationFailure.InvalidGrant).ToString());
     }
 
-    internal static string RouteName(SignInProvider provider) => provider switch
-    {
-        SignInProvider.Microsoft => "microsoft",
-        SignInProvider.Google => "google",
-        _ => throw new InvalidOperationException("Unknown sign-in provider.")
-    };
+    internal static string RouteName(SignInProvider provider) => AuthProviderAddresses.NameOf((AuthProvider)provider);
 
-    internal static SignInProvider? FromRouteName(string? name) => name switch
-    {
-        "microsoft" => SignInProvider.Microsoft,
-        "google" => SignInProvider.Google,
-        _ => null
-    };
+    internal static SignInProvider? FromRouteName(string? name) => (SignInProvider?)AuthProviderAddresses.Find(name);
 }
 
 /// <summary>The identity's wire enum at the package's boundary: the two enums share their values, which the link table stores.</summary>

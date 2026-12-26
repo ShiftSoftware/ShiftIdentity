@@ -3,7 +3,6 @@ using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.Operations;
 
@@ -116,7 +115,7 @@ public sealed class AuthOperations
     {
         ArgumentNullException.ThrowIfNull(operation);
 
-        return Base64Url.EncodeToString(protector.Protect(JsonSerializer.SerializeToUtf8Bytes(operation)));
+        return AuthSealedJson.Write(protector, operation);
     }
 
     /// <summary>
@@ -125,17 +124,7 @@ public sealed class AuthOperations
     /// </summary>
     public AuthOperation? Read(string? handle)
     {
-        if (string.IsNullOrEmpty(handle) || handle.Length > MaxLength || !Base64Url.IsValid(handle))
-            return null;
-
-        try
-        {
-            return JsonSerializer.Deserialize<AuthOperation>(protector.Unprotect(Base64Url.DecodeFromChars(handle)));
-        }
-        catch (Exception exception) when (exception is CryptographicException or JsonException)
-        {
-            return null;
-        }
+        return AuthSealedJson.Read<AuthOperation>(protector, handle, MaxLength);
     }
 
     /// <summary>Whether the operation's time has passed.</summary>
@@ -151,14 +140,22 @@ public sealed class AuthOperations
     {
         ArgumentNullException.ThrowIfNull(operation);
 
+        return IsProvenBy(operation.CodeChallenge, verifier);
+    }
+
+    /// <summary>Whether <paramref name="verifier"/> is the one of <paramref name="codeChallenge"/>.</summary>
+    public static bool IsProvenBy(string codeChallenge, string? verifier)
+    {
+        ArgumentNullException.ThrowIfNull(codeChallenge);
+
         if (verifier is not { Length: >= 43 and <= 128 } || !verifier.All(IsVerifierCharacter))
             return false;
 
-        var challenge = Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        var hash = Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
 
         return CryptographicOperations.FixedTimeEquals(
-            Encoding.ASCII.GetBytes(challenge),
-            Encoding.ASCII.GetBytes(operation.CodeChallenge));
+            Encoding.ASCII.GetBytes(hash),
+            Encoding.ASCII.GetBytes(codeChallenge));
     }
 
     private static bool IsVerifierCharacter(char x) => char.IsAsciiLetterOrDigit(x) || x is '-' or '_' or '.' or '~';

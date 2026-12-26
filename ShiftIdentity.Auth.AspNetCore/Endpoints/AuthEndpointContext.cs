@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Operations;
 using System.Security.Claims;
@@ -9,6 +12,9 @@ namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 /// <summary>The request an endpoint is handling.</summary>
 public sealed class AuthEndpointContext
 {
+    /// <summary>The route value with the name of a provider.</summary>
+    internal const string ProviderValue = "provider";
+
     internal AuthEndpointContext(HttpContext httpContext)
     {
         HttpContext = httpContext;
@@ -28,6 +34,10 @@ public sealed class AuthEndpointContext
 
     /// <summary>Cancelled when the client goes away.</summary>
     public CancellationToken CancellationToken => HttpContext.RequestAborted;
+
+    /// <summary>The provider the request's address names, or a refusal.</summary>
+    internal AuthProvider Provider => AuthProviderAddresses.Find(HttpContext.GetRouteValue(ProviderValue) as string)
+        ?? throw Answers.Refuse(AuthResultCode.NotFound);
 
     /// <summary>The device that asks, once an endpoint has checked who is signed in.</summary>
     internal AuthSignedInDevice? SignedIn { get; set; }

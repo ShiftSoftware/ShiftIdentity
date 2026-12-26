@@ -45,7 +45,8 @@ that holds for both goes in the shared flow, and one that is only ShiftIdentity'
 copy of a step.
 
 The endpoint classes are the package's too, for every route both have (`AuthoritySignInEndpoints` lists them): the login and its
-steps, refresh, logout, the devices, the password change, the authenticator and device sign-in. They run as `SignInEndpoint<User, UserSession, …>`
+steps, refresh, logout, the devices, the password change, the authenticator, device sign-in and the sign-in with Google and
+Microsoft by redirect. They run as `SignInEndpoint<User, UserSession, …>`
 and its neighbours. An endpoint asks its host through `AuthEndpointHost`: the package's is `AccountServices`, ShiftIdentity's is
 `IdentityEndpointHost`, whose answers are in `AuthorityAnswers.cs`. What takes the account's lock is one question to the host
 (`SignInAsync`, `CompletePasswordChangeAsync`), because ShiftIdentity proves, asks for the next step and starts the session in

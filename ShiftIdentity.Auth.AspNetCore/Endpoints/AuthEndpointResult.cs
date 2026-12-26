@@ -19,6 +19,19 @@ public sealed class AuthEndpointResult<T>
     /// <summary>The body of a refusal; when it is set, it is what the client gets.</summary>
     public RefusedAnswer? Refusal { get; set; }
 
+    /// <summary>The address the browser is sent to, in the place of a body.</summary>
+    public string? RedirectTo { get; set; }
+
+    /// <summary>Sends the browser to <paramref name="address"/>: a 302 with no body.</summary>
+    public static AuthEndpointResult<T> Redirect(string address)
+    {
+        return new()
+        {
+            StatusCode = StatusCodes.Status302Found,
+            RedirectTo = address,
+        };
+    }
+
     /// <summary>A success with <paramref name="answer"/> as the body.</summary>
     public static AuthEndpointResult<T> Ok(T answer, int statusCode = StatusCodes.Status200OK)
     {
@@ -55,8 +68,11 @@ public sealed class AuthEndpointResult<T>
     // The runtime type is written, so the fields of a host's derived answer are in the body.
     internal IResult ToHttp()
     {
-        return Refusal is { } refusal
-            ? Results.Json(refusal, statusCode: StatusCode)
+        if (Refusal is { } refusal)
+            return Results.Json(refusal, statusCode: StatusCode);
+
+        return RedirectTo is { } address
+            ? Results.Redirect(address)
             : Results.Json<T>(Answer!, statusCode: StatusCode);
     }
 }

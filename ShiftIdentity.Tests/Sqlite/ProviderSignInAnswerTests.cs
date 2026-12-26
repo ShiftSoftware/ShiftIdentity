@@ -2,12 +2,14 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
 using ShiftIdentity.Tests.Infrastructure;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
+using ShiftSoftware.ShiftIdentity.AspNetCore.Services;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
 using ShiftSoftware.ShiftIdentity.Core.Models;
@@ -91,6 +93,112 @@ public sealed class ProviderSignInAnswerTests(SqliteIdentityFixture fixture) : E
         Assert.Equal(HttpStatusCode.NotFound, callback.StatusCode);
     }
 
+    [Fact]
+    public async Task What_a_body_that_is_none_is_answered()
+    {
+        const string Json = " application/json; charset=utf-8 ";
+
+        using var host = await StartHostAsync();
+
+        foreach (var route in new[] { "providers/google/start", "providers/google/complete" })
+        {
+            Assert.Equal("400 [no-store]  ", await RawAsync(host, route, null, ""));
+            Assert.Equal("400 [no-store]  ", await RawAsync(host, route, null, "null"));
+            Assert.Equal("400 [no-store]" + Json + InvalidRequest[4..], await RawAsync(host, route, null, "{}"));
+            Assert.Equal("400 []  ", await RawAsync(host, route, null, "[]"));
+            Assert.Equal("400 []  ", await RawAsync(host, route, null, "{"));
+            Assert.Equal("400 []  ", await RawAsync(host, route, null, """{"codeChallenge":1,"handle":1}"""));
+            Assert.Equal("415 []  ", await RawAsync(host, route, null, "{}", "text/plain"));
+        }
+
+        // The case of a name and a field nobody knows do not matter.
+        Assert.StartsWith(
+            "200 [no-store]" + Json + """{"kind":"providerRedirect","url":""",
+            await RawAsync(host, "providers/google/start", null, $$"""{"CODECHALLENGE":"{{Proof.Challenge}}","more":1}"""));
+
+        Assert.Equal(InvalidRequest, await CompleteAsync(host, "google", "x", "short"));
+        Assert.Equal(InvalidRequest, await CompleteAsync(host, "google", "x", new string('v', 129)));
+        Assert.Equal(InvalidRequest, await CompleteAsync(host, "google", new string('h', 2049)));
+        Assert.Equal(InvalidGrant, await CompleteAsync(host, "google", new string('h', 2048)));
+
+        fixture.Google = null;
+
+        using var off = new IdentityHttpHost(fixture);
+
+        // The start says first that the provider is off. To the completion it does not matter: a handle names its provider.
+        Assert.Equal("400 [no-store]" + Json + ClientDenied[4..], await RawAsync(off, "providers/google/start", null, "{}"));
+        Assert.Equal("400 [no-store]  ", await RawAsync(off, "providers/google/start", null, "null"));
+        Assert.Equal("400 [no-store]  ", await RawAsync(off, "providers/google/start", null, ""));
+        Assert.Equal("400 []  ", await RawAsync(off, "providers/google/start", null, "{"));
+        Assert.Equal("400 [no-store]" + Json + InvalidRequest[4..], await RawAsync(off, "providers/google/complete", null, "{}"));
+        Assert.Equal(InvalidGrant, await CompleteAsync(off, "google", "x"));
+        Assert.Equal("404 []  ", await RawAsync(off, "providers/facebook/start", null, "{}"));
+        Assert.Equal("404 []  ", await RawAsync(off, "providers/facebook/complete", null, "{}"));
+    }
+
+    [Theory]
+    [InlineData("in time")]
+    [InlineData("at the other provider's address")]
+    [InlineData("too late")]
+    [InlineData("blocked")]
+    [InlineData("version")]
+    [InlineData("policy")]
+    [InlineData("the provider is off")]
+    [InlineData("another client")]
+    [InlineData("a code owed")]
+    public async Task What_changed_since_the_return_can_refuse_the_completion(string scenario)
+    {
+        using var host = await StartHostAsync();
+        using var other = new IdentityHttpHost(fixture, new("another-client", "test-api"));
+
+        var location = await ReturnAsync(host, "google", QueryOf(await StartAsync(host, "google"))["state"]!);
+        var handle = Uri.UnescapeDataString(location.Split("#google=")[1]);
+
+        Clock.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(scenario == "too late" ? 0 : 1));
+
+        switch (scenario)
+        {
+            case "blocked": await UpdateUserAsync(x => x.IsActive = false); break;
+            case "version": await UpdateStateAsync(x => x.SecurityVersion++); break;
+            case "policy": await UpdatePolicyAsync(x => x.Revision++); break;
+            case "the provider is off": fixture.Google = null; break;
+            case "a code owed":
+                fixture.Google = new GoogleSignIn(
+                    new GoogleSignInSettings { Enabled = true, ClientId = "test.apps.googleusercontent.com", ClientSecret = "test", RequireShiftMfa = true },
+                    FrontEnd,
+                    tokens);
+                await UpdateStateAsync(x => fixture.SetSyntheticFactor(x, fixture.FactorSecret));
+                break;
+        }
+
+        using var now = new IdentityHttpHost(fixture);
+
+        var answer = await CompleteAsync(scenario == "another client" ? other : now, scenario.StartsWith("at the other") ? "microsoft" : "google", handle);
+
+        if (scenario is "in time" or "at the other provider's address")
+        {
+            // The same answer as a sign-in with the password.
+            var password = await SendAsync(now, "login", null, new PasswordLoginRequest(fixture.Username, fixture.Password, Proof.Challenge));
+
+            Assert.StartsWith("""200 {"kind":"session","session":{"token":"…",""", WithoutTokens(answer));
+            Assert.Equal(WithoutTokens(password), WithoutTokens(answer));
+
+            return;
+        }
+
+        // A code is owed in five minutes from the provider's return, not from the completion.
+        Assert.Equal(
+            scenario switch
+            {
+                "too late" => Expired,
+                "blocked" => AccountUnavailable,
+                "the provider is off" => ClientDenied,
+                "a code owed" => Step(0, "09:05:00", handle: true),
+                _ => Stale,
+            },
+            Hidden(answer));
+    }
+
     [Theory]
     [InlineData("cancelled", "InvalidGrant")]
     [InlineData("an empty error", "InvalidGrant")]
@@ -164,6 +272,42 @@ public sealed class ProviderSignInAnswerTests(SqliteIdentityFixture fixture) : E
 
         Assert.Empty(await db.Set<AuthProviderLink>().ToListAsync(Ct));
         Assert.Empty(await db.Set<AuthenticationOperation>().ToListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_rule_of_the_endpoint_refuses_a_completion_that_was_right()
+    {
+        using var host = await StartHostAsync();
+
+        var location = await ReturnAsync(host, "google", QueryOf(await StartAsync(host, "google"))["state"]!);
+        var handle = Uri.UnescapeDataString(location.Split("#google=")[1]);
+        var asked = new List<long>();
+
+        using var scope = host.Services.CreateScope();
+
+        var services = scope.ServiceProvider.GetRequiredService<IdentityAdmissionServices>();
+
+        Assert.Equal(AuthenticationFailure.InvalidGrant, await CodeOfAsync(IdentityHttpHost.Pkce().Verifier));
+        Assert.Empty(asked);
+        Assert.Equal(AuthenticationFailure.AccountUnavailable, await CodeOfAsync(Proof.Verifier));
+        Assert.Equal([fixture.UserID], asked);
+
+        async Task<AuthenticationFailure> CodeOfAsync(string verifier)
+        {
+            var answer = await AuthService.CompleteProviderSignInAsync(
+                services,
+                handle,
+                verifier,
+                user =>
+                {
+                    asked.Add(user.ID);
+
+                    return Task.FromResult(false);
+                },
+                Ct);
+
+            return Assert.IsType<AuthenticationRefused>(answer).Code;
+        }
     }
 
     [Fact]
@@ -306,6 +450,8 @@ public sealed class ProviderSignInAnswerTests(SqliteIdentityFixture fixture) : E
             case "another policy": await UpdatePolicyAsync(x => x.Revision++); break;
         }
     }
+
+    private static string WithoutTokens(string answer) => Regex.Replace(answer, "oken\":\"[^\"]+\"", "oken\":\"…\"");
 
     private static string CallbackOf(string provider) => $"http://localhost/api/identity/v2/providers/{provider}/callback";
 

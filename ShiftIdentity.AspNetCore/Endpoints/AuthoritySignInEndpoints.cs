@@ -10,6 +10,7 @@ using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Devices;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Mfa;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Passwords;
+using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Providers;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Sessions;
 using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
@@ -50,7 +51,10 @@ internal static class AuthoritySignInEndpoints
         .Add<PollDeviceEndpoint<User, UserSession>>(AuthEndpoints.PollDevice, AuthEndpointGroups.Devices, "POST", IdentityV2Routes.DeviceToken)
         .Add<DeviceEndpoint<User, UserSession>>(AuthEndpoints.Device, AuthEndpointGroups.Devices, "GET", IdentityV2Routes.Device)
         .Add<ApproveDeviceEndpoint<User, UserSession>>(AuthEndpoints.ApproveDevice, AuthEndpointGroups.Devices, "POST", IdentityV2Routes.DeviceApprove)
-        .Add<DenyDeviceEndpoint<User, UserSession>>(AuthEndpoints.DenyDevice, AuthEndpointGroups.Devices, "POST", IdentityV2Routes.DeviceDeny);
+        .Add<DenyDeviceEndpoint<User, UserSession>>(AuthEndpoints.DenyDevice, AuthEndpointGroups.Devices, "POST", IdentityV2Routes.DeviceDeny)
+        .Add<StartProviderSignInEndpoint<User, UserSession>>(AuthEndpoints.StartProviderSignIn, AuthEndpointGroups.Providers, "POST", IdentityV2Routes.ProvidersStart)
+        .Add<ProviderCallbackEndpoint<User, UserSession>>(AuthEndpoints.ProviderCallback, AuthEndpointGroups.Providers, "GET", IdentityV2Routes.ProvidersCallback)
+        .Add<CompleteProviderSignInEndpoint<User, UserSession>>(AuthEndpoints.CompleteProviderSignIn, AuthEndpointGroups.Providers, "POST", IdentityV2Routes.ProvidersComplete);
 
     /// <summary>Adds what the ready-made endpoint classes run on, for the authority's users.</summary>
     internal static void AddAuthoritySignInEndpoints(this IServiceCollection services)
@@ -70,6 +74,7 @@ internal static class AuthoritySignInEndpoints
         var signIn = group.MapGroup("");
 
         signIn.AddEndpointFilter(new AuthorityAnswerFilter());
+        signIn.AddEndpointFilter(new ProviderOffFilter());
 
         signIn.MapAuthEndpointSet(Set, options =>
         {

@@ -1,5 +1,6 @@
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
+using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
 using ShiftSoftware.ShiftIdentity.Auth.Flows;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
@@ -202,6 +203,27 @@ internal abstract class AuthEndpointHost<TAccount, TSession>
         Func<TAccount, Task<bool>> canApprove,
         AuthEndpointContext context) => throw new NotSupportedException("This host takes the password for every device.");
 
+    /// <summary>
+    /// The provider's address for a sign-in by redirect, with the state of <see cref="AuthProviderRedirectFlow{TState}"/> in it.
+    /// </summary>
+    public abstract string StartProvider(AuthProvider provider, StartProviderSignInRequest request, AuthEndpointContext context);
+
+    /// <summary>
+    /// The browser's return from a provider, with <see cref="AuthProviderRedirectFlow{TState}.RedeemAsync"/>, and the page it goes on
+    /// to, with a handle or the failure in the fragment. ShiftIdentity finds and links the user here; the package keeps who the
+    /// person is in the handle. A return can also prove an administrator to ShiftIdentity, and then goes to a page of its own.
+    /// </summary>
+    public abstract Task<string> ReturnFromProviderAsync(AuthProvider provider, AuthProviderCallback returned, AuthEndpointContext context);
+
+    /// <summary>Completes a sign-in by redirect: the step the account owes next, or its session.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="steps">The endpoint's own steps. ShiftIdentity makes no accounts, so only the rule for one runs there.</param>
+    /// <param name="context">The endpoint's context.</param>
+    public abstract Task<AuthSignInResult<TAccount, TSession>> CompleteProviderAsync(
+        CompleteProviderSignInRequest request,
+        AuthProviderSteps<TAccount> steps,
+        AuthEndpointContext context);
+
     /// <summary>A refusal to throw.</summary>
     public abstract Exception Refuse(AuthResultCode code);
 
@@ -235,6 +257,22 @@ internal sealed record AuthPasswordChangeResult<TAccount, TSession>(
 /// <param name="Answer">The device as it is now, or the step the account owes first.</param>
 /// <param name="Approved">The account, once the device has it.</param>
 internal sealed record AuthDeviceApprovalResult<TAccount>(AuthAnswer Answer, TAccount? Approved = null)
+    where TAccount : class, IAuthAccount;
+
+/// <summary>What a provider sent the browser back with.</summary>
+/// <param name="Code">Its code, or null.</param>
+/// <param name="State">The state the browser carried there.</param>
+/// <param name="Error">Its error, or null.</param>
+internal sealed record AuthProviderCallback(string? Code, string? State, string? Error);
+
+/// <summary>An endpoint's own steps in a sign-in with a provider.</summary>
+/// <param name="Fill">Sets the host's own columns of a new account, before it is saved.</param>
+/// <param name="Registered">Runs after a new account was saved.</param>
+/// <param name="CanSignIn">The host's own rule for the account.</param>
+internal sealed record AuthProviderSteps<TAccount>(
+    Func<ProviderIdentity, TAccount, Task> Fill,
+    Func<TAccount, Task> Registered,
+    Func<TAccount, Task<bool>> CanSignIn)
     where TAccount : class, IAuthAccount;
 
 /// <summary>A signed-in caller: the device that asks, and its account.</summary>

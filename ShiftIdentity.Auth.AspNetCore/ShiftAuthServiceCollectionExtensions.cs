@@ -171,6 +171,8 @@ public static class ShiftAuthServiceCollectionExtensions
 
             services.AddSingleton(x => new ProviderServices(
                 options.Providers,
+                options.Sessions.Issuer,
+                ProtectorOf(options),
                 x.GetRequiredService<IHttpClientFactory>(),
                 x.GetRequiredService<ILogger<ProviderServices>>(),
                 x.GetRequiredService<AuthAnswers>()));
@@ -452,6 +454,29 @@ public static class ShiftAuthServiceCollectionExtensions
             endpoints.Add(new(AuthEndpoints.SignInMicrosoft, AuthEndpointGroups.Providers, HttpMethods.Post, "providers/microsoft",
                 typeof(MicrosoftSignInEndpoint<TAccount, TSession>)));
         }
+
+        // Only the names of the providers that are on: any other address is not there.
+        var redirects = new List<string>();
+
+        if (options.Google is { Enabled: true, Redirect: true })
+            redirects.Add($"^{AuthProviderAddresses.NameOf(AuthProvider.Google)}$");
+
+        if (options.Microsoft is { Enabled: true, Redirect: true })
+            redirects.Add($"^{AuthProviderAddresses.NameOf(AuthProvider.Microsoft)}$");
+
+        if (redirects.Count == 0)
+            return;
+
+        var provider = $"providers/{{{AuthEndpointContext.ProviderValue}:regex({string.Join('|', redirects)})}}";
+
+        endpoints.Add(new(AuthEndpoints.StartProviderSignIn, AuthEndpointGroups.Providers, HttpMethods.Post, provider + "/start",
+            typeof(StartProviderSignInEndpoint<TAccount, TSession>)));
+
+        endpoints.Add(new(AuthEndpoints.ProviderCallback, AuthEndpointGroups.Providers, HttpMethods.Get, provider + "/callback",
+            typeof(ProviderCallbackEndpoint<TAccount, TSession>)));
+
+        endpoints.Add(new(AuthEndpoints.CompleteProviderSignIn, AuthEndpointGroups.Providers, HttpMethods.Post, provider + "/complete",
+            typeof(CompleteProviderSignInEndpoint<TAccount, TSession>)));
     }
 
     private static void AddMfaEndpoints<TAccount, TSession>(AuthEndpointRegistry endpoints)
@@ -619,6 +644,13 @@ public static class ShiftAuthServiceCollectionExtensions
         if (options.Password.StepLifetime <= TimeSpan.Zero)
             throw new InvalidOperationException("Password needs a StepLifetime above zero.");
 
+        return new(ProtectorOf(options));
+    }
+
+    // Encrypts what a client holds between two requests.
+    private static AuthMaterialProtector ProtectorOf<TAccount>(ShiftAuthOptions<TAccount> options)
+        where TAccount : class, IAuthAccount
+    {
         const string keyID = "operations";
 
         var keys = new Dictionary<string, string>
@@ -626,7 +658,7 @@ public static class ShiftAuthServiceCollectionExtensions
             [keyID] = Convert.ToBase64String(DeriveKey(options, keyID)),
         };
 
-        return new(new AuthMaterialProtector(keyID, keys));
+        return new(keyID, keys);
     }
 
     // From the refresh token key, so a host keeps one secret and not one for each use. A purpose of its own keeps them apart.

@@ -47,3 +47,11 @@ public sealed class AuthNoRequest
     /// <summary>The one value.</summary>
     public static AuthNoRequest Instance { get; } = new();
 }
+
+/// <summary>The answer of an endpoint that writes no body, as it sends the browser to another address.</summary>
+public sealed class AuthNoAnswer
+{
+    private AuthNoAnswer()
+    {
+    }
+}

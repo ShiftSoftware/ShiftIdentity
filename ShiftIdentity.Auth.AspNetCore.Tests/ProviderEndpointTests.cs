@@ -1,14 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.IdentityModel.JsonWebTokens;
-using Microsoft.IdentityModel.Tokens;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Providers;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
-using System.Net;
-using System.Net.Http.Json;
-using System.Security.Cryptography;
 using Xunit;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Tests;
@@ -22,9 +17,9 @@ public sealed class ProviderEndpointTests
     private const string Phone = Flow.Phone;
     private const string Email = Flow.Email;
     private const string Password = Flow.Password;
-    private const string Server = "server-client";
+    private const string Server = FakeProviders.Server;
     private const string App = "ios-client";
-    private const string Nonce = "a-nonce-of-the-app";
+    private const string Nonce = FakeProviders.Nonce;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -320,86 +315,6 @@ public sealed class ProviderEndpointTests
     private static Task<List<AuthProviderLink>> LinksAsync(TestHost host)
     {
         return host.WithAsync((TestDb db) => db.Set<AuthProviderLink>().AsNoTracking().OrderBy(x => x.CreatedAt).ToListAsync(Ct));
-    }
-
-    /// <summary>Google and Microsoft: their metadata and keys over HTTP, and their tokens.</summary>
-    private sealed class FakeProviders : HttpMessageHandler
-    {
-        private readonly RsaSecurityKey key = new(RSA.Create(2048)) { KeyId = "provider-key" };
-
-        public List<string> Requests { get; } = [];
-
-        public bool Down { get; set; }
-
-        public string Google(string person, string email, bool verified = true, string audience = Server)
-        {
-            return Token("https://accounts.google.com", audience, new()
-            {
-                ["sub"] = person,
-                ["email"] = email,
-                ["email_verified"] = verified,
-                ["nonce"] = Nonce,
-            });
-        }
-
-        public string Microsoft(string tenant, string email)
-        {
-            return Token($"https://login.microsoftonline.com/{tenant}/v2.0", Server, new()
-            {
-                ["tid"] = tenant,
-                ["oid"] = "2c1d5b8e-3a4f-4b6c-8d9e-0a1b2c3d4e5f",
-                ["email"] = email,
-                ["nonce"] = Nonce,
-            });
-        }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            if (Down)
-                throw new HttpRequestException("No route to the provider.");
-
-            Requests.Add(request.RequestUri!.ToString());
-
-            var parameters = key.Rsa.ExportParameters(includePrivateParameters: false);
-
-            object body = request.RequestUri.AbsolutePath == "/keys"
-                ? new
-                {
-                    keys = new[]
-                    {
-                        new
-                        {
-                            kty = "RSA",
-                            use = "sig",
-                            kid = key.KeyId,
-                            n = Base64UrlEncoder.Encode(parameters.Modulus),
-                            e = Base64UrlEncoder.Encode(parameters.Exponent),
-                        },
-                    },
-                }
-                : new { issuer = "https://provider.test", jwks_uri = "https://provider.test/keys" };
-
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(body) });
-        }
-
-        // The factory owns the handlers it makes, and this one is the test's.
-        protected override void Dispose(bool disposing)
-        {
-        }
-
-        private string Token(string issuer, string audience, Dictionary<string, object> claims)
-        {
-            return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
-            {
-                Issuer = issuer,
-                Audience = audience,
-                Claims = claims,
-                IssuedAt = DateTime.UtcNow.AddMinutes(-1),
-                NotBefore = DateTime.UtcNow.AddMinutes(-1),
-                Expires = DateTime.UtcNow.AddMinutes(10),
-                SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.RsaSha256),
-            });
-        }
     }
 
     public sealed class LoggedGoogle(List<string> log) : GoogleSignInEndpoint<Customer, CustomerSession>

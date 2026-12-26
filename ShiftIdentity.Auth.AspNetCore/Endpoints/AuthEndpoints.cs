@@ -72,6 +72,23 @@ public static class AuthEndpoints
     /// <summary><c>POST providers/microsoft</c>: <see cref="Providers.MicrosoftSignInEndpoint{TAccount, TSession}"/>.</summary>
     public const string SignInMicrosoft = "SignInMicrosoft";
 
+    /// <summary>
+    /// <c>POST providers/{provider}/start</c>: <see cref="Providers.StartProviderSignInEndpoint{TAccount, TSession}"/>. A route of the
+    /// host's own keeps <c>{provider}</c>, which is <c>google</c> or <c>microsoft</c>.
+    /// </summary>
+    public const string StartProviderSignIn = "StartProviderSignIn";
+
+    /// <summary>
+    /// <c>GET providers/{provider}/callback</c>: <see cref="Providers.ProviderCallbackEndpoint{TAccount, TSession}"/>. Its address is
+    /// the one registered at the provider. A route of the host's own keeps <c>{provider}</c>.
+    /// </summary>
+    public const string ProviderCallback = "ProviderCallback";
+
+    /// <summary>
+    /// <c>POST providers/{provider}/complete</c>: <see cref="Providers.CompleteProviderSignInEndpoint{TAccount, TSession}"/>.
+    /// </summary>
+    public const string CompleteProviderSignIn = "CompleteProviderSignIn";
+
     /// <summary><c>GET mfa</c>: <see cref="Mfa.MfaStatusEndpoint{TAccount, TSession}"/>.</summary>
     public const string MfaStatus = "MfaStatus";
 

@@ -1,10 +1,8 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Account;
 using ShiftSoftware.ShiftIdentity.Auth.Contracts;
 using ShiftSoftware.ShiftIdentity.Auth.ExternalLogins;
-using ShiftSoftware.ShiftIdentity.Auth.Identifiers;
 using ShiftSoftware.ShiftIdentity.Auth.Sessions;
 
 namespace ShiftSoftware.ShiftIdentity.Auth.AspNetCore.Endpoints.Providers;
@@ -46,27 +44,25 @@ public abstract class ProviderSignInEndpoint<TAccount, TSession, TRequest> : Aut
         await CheckAsync(request, context);
 
         var identity = await services.Providers!.ReadAsync(Provider, request, context.CancellationToken);
-        var email = EmailOf(identity, services);
 
-        var (account, state) = await FindAsync(identity, email, services, context.CancellationToken)
-            ?? await RegisterAsync(request, identity, email, services, context);
+        var steps = new AuthProviderSteps<TAccount>(
+            (person, account) => FillAccountAsync(request, person, account, context),
+            account => OnRegisteredAsync(request, account, context),
+            account => CanSignInAsync(account, context));
 
-        if (!await CanSignInAsync(account, context))
-            throw context.Answers.Refuse(AuthResultCode.SignInNotAllowed);
-
-        if (services.NextStep(account, state, request.CodeChallenge, request.DeviceID, Provider) is { } step)
-            return AuthEndpointResult<SignInAnswer>.Ok(step);
-
-        var (session, answer) = await services.StartSessionAsync(
-            account,
-            request.DeviceID,
-            state.SecurityVersion,
+        var result = await services.SignInWithProviderAsync(
             Provider,
-            context.CancellationToken);
+            identity,
+            nameof(request.IdToken),
+            request.CodeChallenge,
+            request.DeviceID,
+            steps,
+            context);
 
-        await OnSignedInAsync(request, account, session, context);
+        if (result is { Account: { } account, Session: { } session })
+            await OnSignedInAsync(request, account, session, context);
 
-        return AuthEndpointResult<SignInAnswer>.Ok(answer);
+        return AuthEndpointResult<SignInAnswer>.Ok(result.Answer);
     }
 
     /// <summary>
@@ -95,132 +91,4 @@ public abstract class ProviderSignInEndpoint<TAccount, TSession, TRequest> : Aut
     /// this one too.
     /// </summary>
     protected virtual Task OnSignedInAsync(TRequest request, TAccount account, TSession session, AuthEndpointContext context) => Task.CompletedTask;
-
-    // Only an email the provider vouches for reaches an account: anyone can put another person's address into a profile.
-    private static AuthDestination? EmailOf(ProviderIdentity identity, AccountServices<TAccount, TSession> services)
-    {
-        if (!identity.EmailVerified || !typeof(IEmailAuthAccount).IsAssignableFrom(typeof(TAccount)))
-            return null;
-
-        return services.Keys.Normalize(AuthIdentifierKind.Email, identity.Email) is null
-            ? null
-            : new(AuthIdentifierKind.Email, identity.Email!, nameof(ProviderSignInRequest.IdToken));
-    }
-
-    // The account this person signed in to before, or the one with the email, linked now. Null when there is neither.
-    private async Task<(TAccount Account, AuthSecurityState State)?> FindAsync(
-        ProviderIdentity identity,
-        AuthDestination? email,
-        AccountServices<TAccount, TSession> services,
-        CancellationToken cancellationToken)
-    {
-        var known = await services.Db.Set<AuthProviderLink>()
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                x => x.Provider == Provider && x.TenantID == identity.Directory && x.ObjectID == identity.Subject,
-                cancellationToken);
-
-        TAccount? account;
-
-        if (known is not null)
-        {
-            // The host's own filters hide it, a deleted one for example. It is not free for a new account either.
-            account = await services.Store.FindAsync(known.AccountID, cancellationToken)
-                ?? throw services.Answers.Refuse(AuthResultCode.SignInNotAllowed);
-        }
-        else
-        {
-            account = email is null
-                ? null
-                : await services.FindHolderAsync(email, cancellationToken);
-        }
-
-        if (account is null)
-            return null;
-
-        await using var transaction = await services.Db.Database.BeginTransactionAsync(cancellationToken);
-
-        var state = await services.LockAsync(account, cancellationToken)
-            ?? throw services.Answers.Refuse(AuthResultCode.Conflict);
-
-        if (!account.CanSignIn)
-            throw services.Answers.Refuse(AuthResultCode.SignInNotAllowed);
-
-        var link = await AuthProviderLinks.ReadForUpdateAsync(
-            services.Db,
-            Provider,
-            identity.Directory,
-            identity.Subject,
-            cancellationToken);
-
-        if (link is not null && link.HoldsFor(account.ID))
-        {
-            link.LastUsedAt = DateTimeOffset.UtcNow;
-        }
-        else if (link is null && known is null && await services.ProveAsync(account, state, email!, cancellationToken))
-        {
-            services.Db.Add(NewLink(account, identity));
-        }
-        else
-        {
-            // Linked, unlinked or changed since it was read.
-            throw services.Answers.Refuse(AuthResultCode.Conflict);
-        }
-
-        if (services.IsComplete(account, state, Provider))
-            services.Budget.Clear(state);
-
-        await services.CommitAsync(transaction, account, state, cancellationToken);
-
-        return (account, state);
-    }
-
-    private async Task<(TAccount Account, AuthSecurityState State)> RegisterAsync(
-        TRequest request,
-        ProviderIdentity identity,
-        AuthDestination? email,
-        AccountServices<TAccount, TSession> services,
-        AuthEndpointContext context)
-    {
-        if (!services.Options.Providers.CreateAccounts)
-            throw context.Answers.Refuse(AuthResultCode.NotFound);
-
-        await services.CountRegistrationAsync(context);
-
-        var account = services.Store.New();
-
-        if (email is not null)
-            ((IEmailAuthAccount)account).Email = email.Value;
-
-        await FillAccountAsync(request, identity, account, context);
-
-        var state = await services.AddAccountAsync(
-            account,
-            securityVersion: 0,
-            email is null ? [] : [new(email, Verified: true)],
-            () => services.Db.Add(NewLink(account, identity)),
-            context.CancellationToken);
-
-        await OnRegisteredAsync(request, account, context);
-
-        return (account, state);
-    }
-
-    private AuthProviderLink NewLink(TAccount account, ProviderIdentity identity)
-    {
-        var now = DateTimeOffset.UtcNow;
-
-        return new()
-        {
-            ID = Guid.CreateVersion7(),
-            AccountID = account.ID,
-            Provider = Provider,
-            TenantID = identity.Directory,
-            ObjectID = identity.Subject,
-            Email = identity.EmailVerified ? identity.Email : null,
-            PersonalAccount = identity.PersonalAccount,
-            CreatedAt = now,
-            LastUsedAt = now,
-        };
-    }
 }
