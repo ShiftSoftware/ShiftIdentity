@@ -35,6 +35,10 @@ public sealed class SignInContractTests : SignInContract, IAsyncLifetime
                 o.Mfa.AppName = "Example";
                 o.Mfa.ActiveKeyId = "test";
                 o.Mfa.Keys["test"] = Convert.ToBase64String([.. Enumerable.Range(1, 32).Select(x => (byte)x)]);
+
+                o.DeviceSignIn.Enabled = true;
+                o.DeviceSignIn.Clients[DeviceClient] = "A screen";
+                o.DeviceSignIn.VerificationUri = "https://example.com/device";
             });
 
         host.App.Services.GetRequiredService<MfaServices>().Authenticator.Clock = clock;
@@ -60,6 +64,9 @@ public sealed class SignInContractTests : SignInContract, IAsyncLifetime
     protected override Task RequireNewPasswordAsync() => host.ChangeAccountAsync(x => x.RequireChangePassword = true);
 
     protected override Task SetActiveAsync(bool active) => host.ChangeAccountAsync(x => x.Blocked = !active);
+
+    // Every account may, unless the host says otherwise.
+    protected override Task AllowDeviceAsync() => Task.CompletedTask;
 
     // The time of the steps and of the authenticator's codes, which the contract moves.
     private sealed class ContractClock : TimeProvider

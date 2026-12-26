@@ -111,6 +111,32 @@ public sealed class DeviceEndpointTests
     }
 
     [Fact]
+    public async Task Each_device_has_a_name_of_its_own_among_the_sessions_and_signs_no_other_one_out()
+    {
+        await using var host = await StartAsync();
+
+        var phone = await host.RegisterAsync(outbox);
+
+        for (var i = 0; i < 2; i++)
+        {
+            var (deviceCode, userCode) = Codes(await host.PostAsync("device/authorize", new { ClientId = "tv" }));
+
+            await ApproveAsync(host, userCode);
+
+            Assert.Equal(200, (await PollAsync(host, deviceCode)).Status);
+        }
+
+        var names = (await host.GetAsync("sessions", phone.AccessToken)).Body.Get("Devices").EnumerateArray()
+            .Select(x => x.TryGetProperty("DeviceID", out var id) ? id.GetString() : null)
+            .OfType<string>()
+            .Where(x => x.StartsWith("tv-"))
+            .ToList();
+
+        Assert.Equal(2, names.Distinct().Count());
+        Assert.All(names, x => Assert.Matches("^tv-[0-9a-f]{8}$", x));
+    }
+
+    [Fact]
     public async Task With_an_authenticator_the_password_alone_approves_nothing_and_a_signed_in_phone_does()
     {
         await using var host = await StartAsync(o =>

@@ -16,13 +16,13 @@ partial class SampleDbModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217201514_ProviderLinks";
+    public override string LastMigrationId => "20261226102129_DeviceSignIn";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -268,6 +268,76 @@ partial class SampleDbModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("ShiftSoftware.ShiftIdentity.Auth.DeviceSignIn.AuthDeviceSignIn", b =>
+            {
+                b.Property<Guid>("ID")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<long?>("AccountID")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset?>("ApprovedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("AuthenticatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("ClientID")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<byte[]>("DeviceCodeDigest")
+                    .HasMaxLength(32)
+                    .HasColumnType("varbinary(32)");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<long?>("FactorGeneration")
+                    .HasColumnType("bigint");
+
+                b.Property<int>("Interval")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("LastPolledAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<byte[]>("RowVersion")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.Property<long?>("SecurityVersion")
+                    .HasColumnType("bigint");
+
+                b.Property<int>("State")
+                    .HasColumnType("int");
+
+                b.Property<byte[]>("UserCodeDigest")
+                    .HasMaxLength(32)
+                    .HasColumnType("varbinary(32)");
+
+                b.HasKey("ID");
+
+                b.HasIndex("AccountID");
+
+                b.HasIndex("ExpiresAt");
+
+                b.HasIndex("UserCodeDigest")
+                    .IsUnique()
+                    .HasFilter("[UserCodeDigest] IS NOT NULL");
+
+                b.ToTable("AuthDeviceSignIns", t =>
+                    {
+                        t.HasCheckConstraint("CK_AuthDeviceSignIns_State", "[State] BETWEEN 1 AND 5 AND [ExpiresAt] > [CreatedAt] AND [Interval] > 0 AND ([State] NOT IN (4, 5) OR ([DeviceCodeDigest] IS NULL AND [UserCodeDigest] IS NULL)) AND ([State] <> 2 OR ([AccountID] IS NOT NULL AND [SecurityVersion] IS NOT NULL AND [FactorGeneration] IS NOT NULL AND [AuthenticatedAt] IS NOT NULL))");
+                    });
+            });
+
         modelBuilder.Entity("ShiftSoftware.ShiftIdentity.Auth.ExternalLogins.AuthProviderLink", b =>
             {
                 b.Property<Guid>("ID")
@@ -409,6 +479,14 @@ partial class SampleDbModelSnapshot : ModelSnapshot
                     .HasForeignKey("ShiftSoftware.ShiftIdentity.Auth.Accounts.AuthSecurityState", "AccountID")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("ShiftSoftware.ShiftIdentity.Auth.DeviceSignIn.AuthDeviceSignIn", b =>
+            {
+                b.HasOne("ShiftIdentity.Auth.Sample.Data.Customer", null)
+                    .WithMany()
+                    .HasForeignKey("AccountID")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("ShiftSoftware.ShiftIdentity.Auth.ExternalLogins.AuthProviderLink", b =>

@@ -275,6 +275,81 @@ POST logout: once more -> 200 [Cache-Control: no-store; Referrer-Policy: no-refe
 POST refresh: the signed-out device -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
   {kind: "refused", Code: 2, PasswordFailure: null}
 
+A DEVICE WITHOUT A KEYBOARD
+
+POST device/authorize: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST device/authorize: an unknown device -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 7, PasswordFailure: null}
+POST device/token: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null, Error: "invalid_request"}
+POST device/token: a wrong code -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null, Error: "invalid_grant"}
+GET device/{code}: a code nobody shows -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST device/approve: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST device/approve: a code nobody shows -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST device/deny: nothing in it -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 0, PasswordFailure: null}
+POST device/deny: a code nobody shows -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+POST device/authorize: started -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "deviceAuthorizationStarted", DeviceCode: <text>, UserCode: <text>, VerificationUri: <text>, VerificationUriComplete: <text>, ExpiresIn: 600, Interval: 5}
+POST device/token: the code it shows -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null, Error: "invalid_grant"}
+POST device/token: waiting -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 14, PasswordFailure: null, Error: "authorization_pending"}
+POST device/token: too soon -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 15, PasswordFailure: null, Error: "slow_down"}
+GET device/{code}: waiting -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "deviceAuthorization", UserCode: <text>, ClientDisplayName: <text>, AccountName: null, State: 1, CreatedAt: <time>, ExpiresAt: <time>}
+POST device/approve: a wrong password -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 1, PasswordFailure: null}
+POST device/approve: approved -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "deviceAuthorization", UserCode: <text>, ClientDisplayName: <text>, AccountName: <text>, State: 2, CreatedAt: <time>, ExpiresAt: <time>}
+POST device/approve: once more -> 409 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 3, PasswordFailure: null}
+POST device/deny: too late -> 409 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 3, PasswordFailure: null}
+GET device/{code}: approved -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "deviceAuthorization", UserCode: <text>, ClientDisplayName: <text>, AccountName: null, State: 2, CreatedAt: <time>, ExpiresAt: <time>}
+POST device/token: approved -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST device/token: once more -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null, Error: "invalid_grant"}
+GET device/{code}: used -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null}
+GET mfa: the device -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "authenticatorStatus", Enrolled: false, RecoveryRequired: false, Mandatory: false, MicrosoftOnly: false}
+POST refresh: the device -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "session", Session: {Token: <text>, TokenLifeTimeInSeconds: <number>, RefreshToken: <text>, RefreshTokenLifeTimeInSeconds: <number>, Flow: 0, UserData: {ID: <text>, Username: <text>, FullName: <text>, Emails: [{Email: <text>, IsVerified: false}], Phones: null}}}
+POST device/authorize: started -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "deviceAuthorizationStarted", DeviceCode: <text>, UserCode: <text>, VerificationUri: <text>, VerificationUriComplete: <text>, ExpiresIn: 600, Interval: 5}
+POST device/deny: denied -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "deviceAuthorization", UserCode: <text>, ClientDisplayName: <text>, AccountName: null, State: 3, CreatedAt: <time>, ExpiresAt: <time>}
+GET device/{code}: denied -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "deviceAuthorization", UserCode: <text>, ClientDisplayName: <text>, AccountName: null, State: 3, CreatedAt: <time>, ExpiresAt: <time>}
+POST device/token: denied -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 16, PasswordFailure: null, Error: "access_denied"}
+POST device/authorize: started -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "deviceAuthorizationStarted", DeviceCode: <text>, UserCode: <text>, VerificationUri: <text>, VerificationUriComplete: <text>, ExpiresIn: 600, Interval: 5}
+POST device/approve: approved -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "deviceAuthorization", UserCode: <text>, ClientDisplayName: <text>, AccountName: <text>, State: 2, CreatedAt: <time>, ExpiresAt: <time>}
+POST device/token: the account is stopped -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 6, PasswordFailure: null, Error: "access_denied"}
+POST device/authorize: started -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "deviceAuthorizationStarted", DeviceCode: <text>, UserCode: <text>, VerificationUri: <text>, VerificationUriComplete: <text>, ExpiresIn: 600, Interval: 5}
+POST device/token: expired -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 17, PasswordFailure: null, Error: "expired_token"}
+POST device/token: expired, once more -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 2, PasswordFailure: null, Error: "invalid_grant"}
+POST device/authorize: started -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "deviceAuthorizationStarted", DeviceCode: <text>, UserCode: <text>, VerificationUri: <text>, VerificationUriComplete: <text>, ExpiresIn: 600, Interval: 5}
+POST device/approve: expired -> 400 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8
+  {kind: "refused", Code: 4, PasswordFailure: null}
+
 A STEP THAT WAITED TOO LONG
 
 POST login: signed in -> 200 [Cache-Control: no-store; Referrer-Policy: no-referrer] application/json; charset=utf-8

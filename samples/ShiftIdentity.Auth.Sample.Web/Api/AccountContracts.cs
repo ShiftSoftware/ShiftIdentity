@@ -107,6 +107,26 @@ public record DeviceList(List<Device> Devices);
 
 public record Device(long ID, bool Current, string? DeviceID, DateTimeOffset SignedInAt, DateTimeOffset LastSeenAt);
 
+/// <summary>
+/// The codes of a screen that asks to be signed in. It keeps the first to itself and asks with it every few seconds, and shows
+/// the second for somebody to approve on a phone.
+/// </summary>
+public record ScreenCodes(string DeviceCode, string UserCode, string VerificationUri, string VerificationUriComplete, int ExpiresIn, int Interval);
+
+/// <summary>
+/// A screen as the phone sees it, or the step the customer owes before they can approve one: they take it by signing in.
+/// </summary>
+public record Screen(string UserCode, string ClientDisplayName, string? AccountName, ScreenState State, NextStep? Challenge);
+
+public enum ScreenState
+{
+    Waiting = 1,
+    Approved = 2,
+    Denied = 3,
+    SignedIn = 4,
+    Expired = 5,
+}
+
 /// <summary>How many devices were signed out.</summary>
 public record SignedOut(int Count);
 

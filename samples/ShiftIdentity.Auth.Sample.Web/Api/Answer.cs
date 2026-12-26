@@ -17,6 +17,9 @@ public record Answer
     /// <summary>Why it was refused, as a fixed name for the program.</summary>
     public string? Reason { get; init; }
 
+    /// <summary>What a screen that waits for its approval does next: <c>authorization_pending</c>, <c>slow_down</c> and so on.</summary>
+    public string? Error { get; init; }
+
     /// <summary>What is wrong with each field of the request, by the field's name.</summary>
     public IReadOnlyDictionary<string, string> Errors { get; init; } = new Dictionary<string, string>();
 
@@ -37,7 +40,7 @@ public record Answer
 }
 
 /// <summary>A refusal, as the API writes it.</summary>
-public record Refusal(string? Reason, Message? Message, DateTimeOffset? ResendAfter);
+public record Refusal(string? Reason, string? Error, Message? Message, DateTimeOffset? ResendAfter);
 
 /// <inheritdoc />
 /// <typeparam name="T">What a success carries.</typeparam>
@@ -55,6 +58,7 @@ public sealed record Answer<T> : Answer
             Status = Status,
             Title = Title,
             Reason = Reason,
+            Error = Error,
             Errors = Errors,
             ResendAfter = ResendAfter,
         };
@@ -73,6 +77,7 @@ public sealed record Answer<T> : Answer
             Status = status,
             Title = refusal?.Message?.Title ?? "Something went wrong. Try again.",
             Reason = refusal?.Reason,
+            Error = refusal?.Error,
             Errors = ErrorsIn(refusal?.Message),
             ResendAfter = refusal?.ResendAfter,
         };
@@ -82,6 +87,9 @@ public sealed record Answer<T> : Answer
     {
         return new() { Title = "The server cannot be reached. Check your connection and try again." };
     }
+
+    /// <summary>What this app itself has to say about an answer.</summary>
+    public static Answer<T> Say(string title) => new() { Title = title };
 
     public static Answer<T> SignedOut()
     {

@@ -45,7 +45,7 @@ internal sealed partial class AccountServices<TAccount, TSession>
                 throw Answers.Refuse(refusal);
 
             var (account, state) = flow.Collected;
-            var (session, answer) = await StartSessionAsync(account, null, state.SecurityVersion, null, context.CancellationToken);
+            var (session, answer) = await StartSessionAsync(account, flow.DeviceID, state.SecurityVersion, null, context.CancellationToken);
 
             return new(answer, account, session);
         }

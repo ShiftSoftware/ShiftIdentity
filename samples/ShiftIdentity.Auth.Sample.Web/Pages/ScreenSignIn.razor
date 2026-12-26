@@ -1,0 +1,132 @@
+@page "/screen"
+@implements IDisposable
+@inject AccountClient Account
+@inject NavigationManager Navigation
+@using Net.Codecrete.QrCodeGenerator
+
+<PageTitle>Sign in this screen</PageTitle>
+
+@* What a TV or a screen on a wall shows. Open it on another device than your phone, or in a private window: the browser that
+   shows it is signed in. *@
+<MudPaper Class="pa-6">
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="mb-4">Sign in this screen</MudText>
+
+    <AnswerAlert Answer="answer" />
+
+    @if (codes is not null)
+    {
+        <MudText Class="mb-3">Scan this with your phone, or open <strong>@codes.VerificationUri</strong> and type the code.</MudText>
+        <div class="qr-code mb-3">@((MarkupString)QrCode.EncodeText(codes.VerificationUriComplete, QrCode.Ecc.Medium).ToSvgString(4))</div>
+        <MudText Typo="Typo.h3" HtmlTag="p" Class="screen-code">@codes.UserCode</MudText>
+        <MudProgressLinear Indeterminate="true" Class="mt-4" />
+    }
+    else if (stopped)
+    {
+        @if (denied)
+        {
+            <MudText Class="mb-3 screen-denied">Somebody refused this screen on their phone.</MudText>
+        }
+
+        <MudButton OnClick="ShowCodeAsync" Variant="Variant.Filled" Color="Color.Primary" Class="new-code">Show a new code</MudButton>
+    }
+</MudPaper>
+
+@code {
+    private readonly CancellationTokenSource left = new();
+
+    private ScreenCodes? codes;
+    private Answer? answer;
+    private bool denied;
+    private bool stopped;
+
+    protected override Task OnInitializedAsync() => ShowCodeAsync();
+
+    public void Dispose()
+    {
+        left.Cancel();
+        left.Dispose();
+    }
+
+    // Shows a code until somebody approves or refuses it, and a new one each time its time passes.
+    private async Task ShowCodeAsync()
+    {
+        (stopped, denied) = (false, false);
+
+        try
+        {
+            while (true)
+            {
+                var started = await Account.StartScreenAsync();
+
+                left.Token.ThrowIfCancellationRequested();
+
+                (answer, codes) = (started, started.Body);
+
+                if (codes is null)
+                    break;
+
+                StateHasChanged();
+
+                var outcome = await WaitAsync(codes);
+
+                if (outcome == Outcome.SignedIn)
+                {
+                    Navigation.NavigateTo("/");
+
+                    return;
+                }
+
+                if (outcome == Outcome.Denied)
+                {
+                    (codes, denied) = (null, true);
+
+                    break;
+                }
+            }
+
+            stopped = true;
+        }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
+        {
+            // The page was left.
+        }
+    }
+
+    // Asks as often as the API said, and less often when it says so. A lost connection or a busy server is no answer: ask again.
+    private async Task<Outcome> WaitAsync(ScreenCodes shown)
+    {
+        var interval = shown.Interval;
+
+        for (var waited = 0; waited < shown.ExpiresIn; waited += interval)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(interval), left.Token);
+
+            var asked = await Account.AskForScreenAsync(shown);
+
+            if (asked.Body?.Tokens is not null)
+                return Outcome.SignedIn;
+
+            switch (asked.Error)
+            {
+                case "slow_down":
+                    interval += 5;
+                    break;
+
+                case "access_denied":
+                    return Outcome.Denied;
+
+                case "expired_token" or "invalid_grant":
+                    return Outcome.Ended;
+            }
+        }
+
+        return Outcome.Ended;
+    }
+
+    private enum Outcome
+    {
+        SignedIn,
+        Denied,
+        Ended,
+    }
+}

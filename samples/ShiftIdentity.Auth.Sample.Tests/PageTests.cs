@@ -1,7 +1,9 @@
 using Bunit;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.EntityFrameworkCore;
 using MudBlazor;
 using OtpNet;
@@ -10,7 +12,9 @@ using ShiftIdentity.Auth.Sample.Web.Api;
 using ShiftIdentity.Auth.Sample.Web.Components;
 using ShiftIdentity.Auth.Sample.Web.Pages;
 using ShiftSoftware.ShiftBlazor.Extensions;
+using ShiftSoftware.ShiftIdentity.Auth.Accounts;
 using System.Net;
+using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using Xunit;
 
@@ -44,7 +48,12 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
         JSInterop.Mode = JSRuntimeMode.Loose;
 
         Services.AddShiftBlazor(x => x.ShiftConfiguration = o => o.BaseAddress = "http://localhost/");
+
+        // bUnit's own stand-ins only throw. The app registers the real ones.
+        Services.RemoveAll<IAuthorizationService>();
+        Services.RemoveAll<IAuthorizationPolicyProvider>();
         Services.AddAccountClient();
+
         Services.AddScoped<ISessionStorage>(_ => storage);
         Services.AddScoped(_ => host.CreateClient(wire));
 
@@ -327,6 +336,125 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_screen_shows_a_code_and_is_signed_in_once_a_phone_approves_it()
+    {
+        await RegisterAsync();
+        await Account.SignOutAsync();
+
+        var page = Render<ScreenSignIn>();
+        var code = page.WaitForElement(".screen-code").TextContent;
+
+        Assert.Contains("http://localhost:5181/device", page.Markup);
+        Assert.NotEmpty(page.FindAll(".qr-code svg"));
+
+        using var phone = host.CreateClient();
+
+        var approved = await phone.PostAsJsonAsync("api/account/device/approve", new { UserCode = code, Username = Phone, Password }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        Assert.Null(storage.Tokens);
+
+        page.WaitForAssertion(() => Assert.NotNull(storage.Tokens));
+        page.WaitForAssertion(() => Assert.Equal("http://localhost/", Address));
+        Assert.True((await Account.MeAsync()).Succeeded);
+    }
+
+    [Fact]
+    public async Task A_screen_that_was_refused_says_so_and_can_show_a_new_code()
+    {
+        var page = Render<ScreenSignIn>();
+        var code = page.WaitForElement(".screen-code").TextContent;
+
+        Assert.True((await Account.DenyScreenAsync(code)).Succeeded);
+
+        page.WaitForElement(".screen-denied");
+        await page.InvokeAsync(() => page.Find(".new-code").Click());
+        page.WaitForAssertion(() => Assert.NotEqual(code, page.Find(".screen-code").TextContent));
+        Assert.Null(storage.Tokens);
+    }
+
+    [Fact]
+    public async Task A_phone_that_is_signed_in_approves_a_screen_with_its_account()
+    {
+        await RegisterAsync();
+
+        var codes = (await Account.StartScreenAsync()).Body!;
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"device?code={codes.UserCode}");
+
+        var page = Render<ApproveScreen>();
+
+        page.WaitForAssertion(() => Assert.Equal(codes.UserCode, page.Find(".screen-code").TextContent));
+        Assert.Contains("Lobby screen", page.Markup);
+
+        page.WaitForElement(".use-mine");
+        await page.InvokeAsync(() => page.Find(".use-mine").Click());
+        page.WaitForAssertion(() => Assert.Contains($"Lobby screen is signed in as {Phone}.", page.Find(".screen-state").TextContent));
+
+        var mine = storage.Tokens;
+
+        Assert.NotNull((await Account.AskForScreenAsync(codes)).Body?.Tokens);
+        Assert.NotEqual(mine, storage.Tokens);
+
+        // The page said that the screen is signed out there.
+        var devices = Render<Devices>();
+
+        devices.WaitForAssertion(() => Assert.Contains(devices.FindAll(".device"), x => x.TextContent.Contains("lobby-screen-")));
+    }
+
+    [Fact]
+    public async Task A_phone_that_is_not_signed_in_types_the_account_and_stays_signed_out()
+    {
+        await RegisterAsync();
+        await SetUpAuthenticatorAsync();
+        await Account.SignOutAsync();
+
+        var codes = (await Account.StartScreenAsync()).Body!;
+        var page = Render<ApproveScreen>();
+
+        await TypeAsync(page, "UserCode", "BBBB-BBBB");
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("This code does not work.", page.Markup));
+
+        await TypeAsync(page, "UserCode", codes.UserCode.ToLowerInvariant().Replace("-", " "));
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Equal(codes.UserCode, page.Find(".screen-code").TextContent));
+        Assert.Empty(page.FindAll(".use-mine"));
+
+        await TypeAsync(page, "Username", Phone);
+        await TypeAsync(page, "Password", "another long password");
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("The phone, the email or the password is wrong.", page.Markup));
+
+        // The password alone is not enough for an account with an authenticator.
+        await TypeAsync(page, "Password", Password);
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("signs in with an authenticator", page.Markup));
+
+        await TurnOffAuthenticatorAsync();
+
+        await TypeAsync(page, "Password", Password);
+        await SubmitAsync(page);
+        page.WaitForAssertion(() => Assert.Contains("is signed in as", page.Markup));
+        Assert.Null(storage.Tokens);
+    }
+
+    [Fact]
+    public async Task A_phone_refuses_a_screen_that_is_not_the_customer_s()
+    {
+        var codes = (await Account.StartScreenAsync()).Body!;
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"device?code={codes.UserCode}");
+
+        var page = Render<ApproveScreen>();
+
+        page.WaitForElement(".deny");
+        await page.InvokeAsync(() => page.Find(".deny").Click());
+        page.WaitForAssertion(() => Assert.Contains("Lobby screen was refused.", page.Markup));
+        Assert.Equal("access_denied", (await Account.AskForScreenAsync(codes)).Error);
+    }
+
+    [Fact]
     public async Task Tokens_that_ran_out_are_renewed_once_for_calls_made_together()
     {
         await RegisterAsync();
@@ -429,6 +557,14 @@ public sealed class PageTests : BunitContext, IAsyncLifetime
         Assert.True((await Account.MfaStatusAsync()).Body!.Enrolled);
 
         return app;
+    }
+
+    private async Task TurnOffAuthenticatorAsync()
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+
+        await scope.ServiceProvider.GetRequiredService<SampleDb>().Set<AuthSecurityState>()
+            .ExecuteUpdateAsync(x => x.SetProperty(s => s.ProtectedTotpSecret, (byte[]?)null).SetProperty(s => s.TotpProtectionVersion, 0), Ct);
     }
 
     // As an administrator does after giving the customer a password of their own.

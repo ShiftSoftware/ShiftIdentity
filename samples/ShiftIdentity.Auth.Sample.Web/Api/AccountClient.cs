@@ -202,6 +202,43 @@ public sealed class AccountClient(HttpClient http, ISessionStorage storage, Sess
         });
     }
 
+    // A screen without a keyboard. It asks for a code and shows it, and somebody approves it on a phone.
+
+    public Task<Answer<ScreenCodes>> StartScreenAsync() => PostAsync<ScreenCodes>("device/authorize", new { ClientId = "lobby-screen" });
+
+    /// <summary>
+    /// The screen asks whether its code was approved. Then it is signed in; until then <see cref="Answer.Error"/> says what to do
+    /// next.
+    /// </summary>
+    public async Task<Answer<Progress>> AskForScreenAsync(ScreenCodes codes)
+    {
+        var answer = await PostAsync<Progress>("device/token", new { codes.DeviceCode });
+
+        await StartAsync(answer.Body?.Tokens);
+
+        return answer;
+    }
+
+    /// <summary>Which screen shows a code, for the phone.</summary>
+    public Task<Answer<Screen>> FindScreenAsync(string userCode)
+    {
+        return SendAsync<Screen>(HttpMethod.Get, "device/" + Uri.EscapeDataString(userCode), null, null);
+    }
+
+    public Task<Answer<Screen>> DenyScreenAsync(string userCode) => PostAsync<Screen>("device/deny", new { UserCode = userCode });
+
+    /// <summary>Signs the screen in with a phone or an email and its password. This device does not sign in with it.</summary>
+    public Task<Answer<Screen>> ApproveScreenAsync(string userCode, string phoneOrEmail, string password)
+    {
+        return PostAsync<Screen>("device/approve", new { UserCode = userCode, Username = phoneOrEmail, Password = password });
+    }
+
+    /// <summary>Signs the screen in as the customer who is signed in here.</summary>
+    public Task<Answer<Screen>> ApproveScreenAsync(string userCode)
+    {
+        return SignedInAsync<Screen>(HttpMethod.Post, "device/approve-signed-in", new { UserCode = userCode });
+    }
+
     // The app makes a verifier for each sign-in or change, and starts with its hash.
 
     private static string NewVerifier() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));

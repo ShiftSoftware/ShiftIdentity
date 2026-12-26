@@ -34,6 +34,12 @@ internal sealed class AccountDeviceSignInFlow<TAccount, TSession>(
     /// <summary>The account of a poll that was right, and its state then: the session is issued for them.</summary>
     public (TAccount Account, AuthSecurityState State) Collected => (account!, state!);
 
+    /// <summary>
+    /// The device ID of the session: which client it is, and an ending of its own. A second device of the same client would
+    /// otherwise sign the first one out.
+    /// </summary>
+    public string DeviceID => $"{locked!.ClientID}-{locked.ID.ToString("N")[^8..]}";
+
     /// <summary>Why the account of a poll may not have its session.</summary>
     public AuthResultCode? Refusal { get; private set; }
 

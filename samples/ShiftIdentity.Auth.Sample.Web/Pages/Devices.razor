@@ -34,6 +34,7 @@
 
         <MudButton Variant="Variant.Outlined" Disabled="@(busy || devices.All(x => x.Current))" OnClick="SignOutOthersAsync" Class="mr-2 mb-2 sign-out-others">Sign out the others</MudButton>
         <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="busy" OnClick="SignOutEverywhereAsync" Class="mb-2 sign-out-everywhere">Sign out everywhere</MudButton>
+        <MudButton Href="device" Class="mb-2">Sign in a screen</MudButton>
     }
     else if (answer is null)
     {

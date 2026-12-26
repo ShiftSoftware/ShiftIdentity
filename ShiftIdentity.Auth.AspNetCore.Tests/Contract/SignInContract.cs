@@ -62,6 +62,12 @@ public abstract partial class SignInContract
     /// <summary>Stops the account, or lets it sign in again.</summary>
     protected abstract Task SetActiveAsync(bool active);
 
+    /// <summary>The one kind of device the server knows. Its codes work for 10 minutes, and it polls every 5 seconds.</summary>
+    protected const string DeviceClient = "contract-screen";
+
+    /// <summary>Lets the account be signed in on a device, where an administrator decides that.</summary>
+    protected abstract Task AllowDeviceAsync();
+
     protected async Task CheckAsync()
     {
         var folder = Path.Combine(AppContext.BaseDirectory, "Contract");
@@ -75,6 +81,7 @@ public abstract partial class SignInContract
             await OwedPasswordAsync();
             await StoppedAccountAsync();
             await LogOutAsync();
+            await DeviceAsync();
             await WaitedAsync();
         }
         finally
@@ -312,6 +319,79 @@ public abstract partial class SignInContract
         await PostAsync("the signed-out device", "refresh", new { RefreshToken = session.Refresh });
     }
 
+    private async Task DeviceAsync()
+    {
+        Section("A DEVICE WITHOUT A KEYBOARD");
+
+        await PostAsync("nothing in it", "device/authorize", new { });
+        await PostAsync("an unknown device", "device/authorize", new { ClientId = "nobody" });
+        await PostAsync("nothing in it", "device/token", new { });
+        await PostAsync("a wrong code", "device/token", new { DeviceCode = "nonsense" });
+        await GetAsync("a code nobody shows", "device/BBBB-BBBB");
+        await PostAsync("nothing in it", "device/approve", new { });
+        await PostAsync("a code nobody shows", "device/approve", ApproveWith("BBBB-BBBB", Password));
+        await PostAsync("nothing in it", "device/deny", new { });
+        await PostAsync("a code nobody shows", "device/deny", new { UserCode = "BBBB-BBBB" });
+
+        await AllowDeviceAsync();
+
+        var (device, shown) = await StartDeviceAsync();
+
+        await PollAsync("the code it shows", shown);
+        await PollAsync("waiting", device);
+        await PollAsync("too soon", device);
+        await GetAsync("waiting", "device/" + shown);
+        await PostAsync("a wrong password", "device/approve", ApproveWith(shown, "wrong"));
+        await PostAsync("approved", "device/approve", ApproveWith(shown, Password));
+        await PostAsync("once more", "device/approve", ApproveWith(shown, Password));
+        await PostAsync("too late", "device/deny", new { UserCode = shown });
+        await GetAsync("approved", "device/" + shown);
+
+        var session = SessionOf(await PollAsync("approved", device));
+
+        await PollAsync("once more", device);
+        await GetAsync("used", "device/" + shown);
+        await GetAsync("the device", "mfa", session.Access);
+        await PostAsync("the device", "refresh", new { RefreshToken = session.Refresh });
+
+        (device, shown) = await StartDeviceAsync();
+
+        await PostAsync("denied", "device/deny", new { UserCode = shown });
+        await GetAsync("denied", "device/" + shown);
+        await PollAsync("denied", device);
+
+        (device, shown) = await StartDeviceAsync();
+
+        await PostAsync("approved", "device/approve", ApproveWith(shown, Password));
+        await SetActiveAsync(false);
+        await PollAsync("the account is stopped", device);
+        await SetActiveAsync(true);
+
+        (device, shown) = await StartDeviceAsync();
+
+        Advance(TimeSpan.FromMinutes(10));
+
+        await PollAsync("expired", device);
+        await PollAsync("expired, once more", device);
+
+        (_, shown) = await StartDeviceAsync();
+
+        Advance(TimeSpan.FromMinutes(10));
+
+        await PostAsync("expired", "device/approve", ApproveWith(shown, Password));
+    }
+
+    private object ApproveWith(string userCode, string password) => new { UserCode = userCode, Username, Password = password };
+
+    private async Task<(string Device, string Shown)> StartDeviceAsync()
+    {
+        var started = await PostAsync("started", "device/authorize", new { ClientId = DeviceClient });
+
+        return (Get(started, "DeviceCode").GetString()!, Get(started, "UserCode").GetString()!);
+    }
+
+    private Task<JsonElement> PollAsync(string name, string deviceCode) => PostAsync(name, "device/token", new { DeviceCode = deviceCode });
+
     private async Task WaitedAsync()
     {
         Section("A STEP THAT WAITED TOO LONG");
@@ -429,7 +509,10 @@ public abstract partial class SignInContract
 
         var text = await response.Content.ReadAsStringAsync(Ct);
 
-        record.Append($"{method} {route}: {name} -> {(int)response.StatusCode} [{string.Join("; ", headers)}] {response.Content.Headers.ContentType}\n");
+        // The code of a device is in the address, and another one each time.
+        var address = method == HttpMethod.Get && route.StartsWith("device/", StringComparison.Ordinal) ? "device/{code}" : route;
+
+        record.Append($"{method} {address}: {name} -> {(int)response.StatusCode} [{string.Join("; ", headers)}] {response.Content.Headers.ContentType}\n");
 
         if (text.Length == 0)
             return default;
@@ -446,7 +529,7 @@ public abstract partial class SignInContract
     {
         JsonValueKind.Object => $"{{{string.Join(", ", SharedFieldsOf(value, name).Select(x => $"{x.Name}: {Shape(x.Value, x.Name)}"))}}}",
         JsonValueKind.Array => $"[{string.Join(", ", value.EnumerateArray().Select(x => Shape(x, name)))}]",
-        JsonValueKind.String => name == "kind" ? $"\"{value.GetString()}\"" : Moment().IsMatch(value.GetString()!) ? "<time>" : "<text>",
+        JsonValueKind.String => name is "kind" or "Error" ? $"\"{value.GetString()}\"" : Moment().IsMatch(value.GetString()!) ? "<time>" : "<text>",
         JsonValueKind.Number => name is "ID" || name.EndsWith("Seconds", StringComparison.Ordinal) ? "<number>" : value.GetRawText(),
         _ => value.GetRawText(),
     };

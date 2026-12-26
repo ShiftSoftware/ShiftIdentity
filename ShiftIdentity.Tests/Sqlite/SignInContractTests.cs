@@ -36,7 +36,13 @@ public sealed class SignInContractTests(SqliteIdentityFixture fixture) : SignInC
             x.EmailVerified = true;
         });
 
-        host = new(fixture, s => s.Authority.RotateRefreshTokens = true);
+        host = new(fixture, s =>
+        {
+            s.Authority.RotateRefreshTokens = true;
+            s.Authority.DeviceClients = new() { [DeviceClient] = "A screen" };
+            s.Authority.DeviceVerificationUri = "https://identity.invalid/Identity/device";
+        });
+
         host.Client.BaseAddress = new(host.Client.BaseAddress!, "api/identity/v2/");
     }
 
@@ -55,6 +61,8 @@ public sealed class SignInContractTests(SqliteIdentityFixture fixture) : SignInC
     protected override Task RequireNewPasswordAsync() => ChangeUserAsync(x => x.RequireChangePassword = true);
 
     protected override Task SetActiveAsync(bool active) => ChangeUserAsync(x => x.IsActive = active);
+
+    protected override Task AllowDeviceAsync() => ChangeUserAsync(x => x.AllowDeviceSignIn = true);
 
     private async Task ChangeUserAsync(Action<User> change)
     {

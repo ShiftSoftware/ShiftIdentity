@@ -1,0 +1,118 @@
+@page "/device"
+@inject AccountClient Account
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in a screen</PageTitle>
+
+@* What the phone shows for the code of a screen. The code alone approves nothing: the customer compares it with the screen, and
+   says whose account the screen gets. *@
+<MudPaper Class="pa-6">
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="mb-4">Sign in a screen</MudText>
+
+    <AnswerAlert Answer="answer" Fields="@(["UserCode", "Username", "Password"])" />
+
+    @if (screen is null)
+    {
+        <form @key="1" @onsubmit="FindAsync">
+            <MudText Typo="Typo.body2" Class="mb-3">Type the code the screen shows.</MudText>
+            <Field Name="UserCode" Label="Code" @bind-Value="userCode" Answer="answer" AutoComplete="off" />
+            <SubmitButton Busy="busy">Continue</SubmitButton>
+        </form>
+    }
+    else if (screen.State == ScreenState.Waiting)
+    {
+        <MudText><strong>@screen.ClientDisplayName</strong> asks to be signed in. It must show this code:</MudText>
+        <MudText Typo="Typo.h4" HtmlTag="p" Class="my-3 screen-code">@screen.UserCode</MudText>
+        <MudAlert Severity="Severity.Warning" Class="mb-4">
+            Go on only if you are in front of the screen and it shows the same code. Never use a code that somebody sent you.
+            The screen gets the whole account, and stays signed in until you sign it out on the Devices page.
+        </MudAlert>
+
+        <AuthorizeView>
+            <MudButton OnClick="UseMineAsync" Disabled="busy" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="use-mine mb-4">Sign it in with my account</MudButton>
+        </AuthorizeView>
+
+        <form @key="2" @onsubmit="ApproveAsync">
+            <MudText Typo="Typo.body2" Class="mb-3">Or type the account the screen should use. You are not signed in here with it.</MudText>
+            <Field Name="Username" Label="Phone or email" @bind-Value="identifier" Answer="answer" AutoComplete="off" />
+            <Field Name="Password" Label="Password" Type="InputType.Password" @bind-Value="password" Answer="answer" AutoComplete="off" />
+            <SubmitButton Busy="busy">Sign in the screen</SubmitButton>
+        </form>
+
+        <MudButton OnClick="DenyAsync" Disabled="busy" Class="mt-2 deny">This is not my screen</MudButton>
+    }
+    else
+    {
+        <MudText Class="mb-3 screen-state">@State</MudText>
+        <MudButton OnClick="StartAgain">Another code</MudButton>
+    }
+</MudPaper>
+
+@code {
+    private string userCode = "";
+    private string identifier = "";
+    private string password = "";
+
+    private Screen? screen;
+    private Answer? answer;
+    private bool busy;
+
+    /// <summary>The code, from the address in the QR code.</summary>
+    [SupplyParameterFromQuery(Name = "code")]
+    private string? Code { get; set; }
+
+    private string State => screen!.State switch
+    {
+        ScreenState.Approved when screen.AccountName is { } name => $"{screen.ClientDisplayName} is signed in as {name}.",
+        ScreenState.Denied => $"{screen.ClientDisplayName} was refused.",
+        ScreenState.Expired => "The code has expired. The screen shows a new one.",
+        _ => "The code was used already.",
+    };
+
+    protected override Task OnInitializedAsync()
+    {
+        if (string.IsNullOrEmpty(Code))
+            return Task.CompletedTask;
+
+        userCode = Code;
+
+        return FindAsync();
+    }
+
+    private Task FindAsync() => ShowAsync(Account.FindScreenAsync(userCode));
+
+    private Task UseMineAsync() => ShowAsync(Account.ApproveScreenAsync(screen!.UserCode));
+
+    private Task ApproveAsync() => ShowAsync(Account.ApproveScreenAsync(screen!.UserCode, identifier, password));
+
+    private Task DenyAsync() => ShowAsync(Account.DenyScreenAsync(screen!.UserCode));
+
+    private async Task ShowAsync(Task<Answer<Screen>> request)
+    {
+        busy = true;
+
+        var result = await request;
+
+        (busy, password, answer) = (false, "", result);
+
+        // A step this page has no form for: the customer takes it as they sign in, and comes back.
+        if (result.Body is { Challenge: { } step })
+        {
+            answer = Answer<Screen>.Say(step.Step == StepKind.Authenticator
+                ? "This account signs in with an authenticator. Sign in on this phone, and approve the screen with it."
+                : "This account must set a new password first. Sign in with it once.");
+
+            return;
+        }
+
+        if (result.Body is { } found)
+            screen = found;
+        else if (result.Reason is "DeviceCodeUnknown" or "DeviceCodeExpired" or "DeviceCodeDecided")
+            screen = null;
+    }
+
+    private void StartAgain()
+    {
+        (screen, answer, userCode, identifier) = (null, null, "", "");
+    }
+}

@@ -51,6 +51,13 @@ builder.Services
         o.Mfa.ActiveKeyId = "mfa-1";
         o.Mfa.Keys["mfa-1"] = settings["MfaKey"] ?? "";
 
+        // A screen without a keyboard shows a code, and a customer approves it on their phone: with their password, or with one
+        // tap where the phone is signed in. The one tap is off unless a host turns it on, as it is easier to trick someone into.
+        o.DeviceSignIn.Enabled = true;
+        o.DeviceSignIn.Clients["lobby-screen"] = "Lobby screen";
+        o.DeviceSignIn.VerificationUri = settings["DevicePage"] ?? "";
+        o.DeviceSignIn.SignedInApproval = true;
+
         // The answers are in the language the request asks for. The sample's own texts come first; the rest are the
         // package's, in English, Arabic, Kurdish and Russian.
         o.LocalizationResource = typeof(SampleTexts);

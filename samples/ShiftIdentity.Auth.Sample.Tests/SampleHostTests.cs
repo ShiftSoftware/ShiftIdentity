@@ -388,6 +388,8 @@ public sealed class SampleHostTests : IAsyncLifetime
                 "/api/account/sessions", "/api/account/sessions/sign-out", "/api/account/sessions/sign-out-others",
                 "/api/account/providers/google", "/api/account/providers/microsoft",
                 "/api/account/sessions/sign-out-all",
+                "/api/account/device/authorize", "/api/account/device/token", "/api/account/device/{userCode}", "/api/account/device/approve",
+                "/api/account/device/approve-signed-in", "/api/account/device/deny",
             ],
             (string x) => Assert.Contains(x, paths));
 
@@ -427,7 +429,7 @@ public sealed class SampleHostTests : IAsyncLifetime
 
         // Never opened: only the model is compared.
         services.AddDbContext<SampleDb>(x => x.UseSqlServer("Server=none;Database=none").EnableServiceProviderCaching(false));
-        services.AddShiftAuthEndpoints<SampleDb, Customer, CustomerSession>(o => o.Providers.Google.Enabled = true);
+        services.AddShiftAuthEndpoints<SampleDb, Customer, CustomerSession>(o => (o.Providers.Google.Enabled, o.DeviceSignIn.Enabled) = (true, true));
 
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();

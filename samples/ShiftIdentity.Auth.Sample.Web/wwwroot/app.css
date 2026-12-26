@@ -17,6 +17,12 @@ h1:focus {
     white-space: nowrap;
 }
 
+/* Read from the other side of a room, and compared letter by letter. */
+.screen-code {
+    font-family: monospace;
+    letter-spacing: .1em;
+}
+
 /* A scanner needs the white border around the code, in a dark theme too. */
 .qr-code {
     width: 220px;
