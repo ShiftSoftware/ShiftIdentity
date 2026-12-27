@@ -84,6 +84,9 @@ internal sealed class IdentityAuthorityRegistration
     /// <summary>How many wrong passwords and codes an account takes, and for how long: the host's lockout settings.</summary>
     public AuthProofBudgetOptions ProofLimit { get; private init; } = new();
 
+    /// <summary>How many passwords one network address may try in a window; zero when the host turned the limit off.</summary>
+    public int SignInsPerAddress { get; private init; } = SignInLimit.DefaultPerAddress;
+
     internal static bool IsWebUrl(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && uri.Scheme is "http" or "https"
@@ -199,6 +202,11 @@ internal sealed class IdentityAuthorityRegistration
             throw Invalid("Authority.RefreshReuseGraceSeconds", "must be between 0 and 300 seconds.");
 
         var proofLimit = CreateProofLimit(configuration.Security);
+        var signInsPerAddress = configuration.Security?.SignInsPerAddress ?? SignInLimit.DefaultPerAddress;
+
+        if (signInsPerAddress < 0)
+            throw Invalid("Security.SignInsPerAddress", $"must not be negative. Not set means {SignInLimit.DefaultPerAddress}, and zero turns the limit off.");
+
         var microsoftProblem = ValidateMicrosoft(settings.Microsoft);
         var googleProblem = ValidateGoogle(settings.Google);
         var trustedTenants = CreateTrustedTenants(settings.Microsoft, Invalid);
@@ -226,6 +234,7 @@ internal sealed class IdentityAuthorityRegistration
             GoogleProblem = googleProblem,
             Device = device,
             ProofLimit = proofLimit,
+            SignInsPerAddress = signInsPerAddress,
             TrustedTenants = trustedTenants,
         };
     }

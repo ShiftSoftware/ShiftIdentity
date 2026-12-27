@@ -135,6 +135,11 @@ public sealed partial class SqlIdentitySecurityStore
         {
             throw new IdentitySecurityUnavailableException("Delivery limit unavailable.", e.InnerException);
         }
+        catch (IOException e)
+        {
+            // The connection was lost while the count was saved.
+            throw new IdentitySecurityUnavailableException("Delivery limit unavailable.", e);
+        }
         finally
         {
             db.ChangeTracker.Clear();

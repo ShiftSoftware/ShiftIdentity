@@ -21,6 +21,9 @@ namespace ShiftIdentity.Tests.Infrastructure;
 /// <summary>Only an in-process HTTP fixture, using the real shared endpoints and SQL store.</summary>
 public sealed class IdentityHttpHost : IDisposable
 {
+    /// <summary>The header that names the caller's address, for a test that counts addresses. Without it there is none.</summary>
+    public const string AddressHeader = "X-Test-Address";
+
     private readonly TestServer server;
     public HttpClient Client { get; }
     internal IServiceProvider Services => server.Services;
@@ -47,6 +50,14 @@ public sealed class IdentityHttpHost : IDisposable
                 policy.AddAuthenticationSchemes("FixtureResource").RequireAuthenticatedUser().RequireClaim("shift_purpose", "access"));
         }).Configure(app =>
         {
+            // The test server has no address of its own to give the caller.
+            app.Use((context, next) =>
+            {
+                if (context.Request.Headers.TryGetValue(AddressHeader, out var address))
+                    context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(address.ToString());
+
+                return next(context);
+            });
             app.UseRouting();
             app.UseAuthentication();
             app.UseAuthorization();
@@ -87,6 +98,8 @@ public sealed class IdentityHttpHost : IDisposable
             return store;
         });
         if (fixture.EmailSink is { } sink) services.TryAddSingleton<ISecurityEmailSink>(sink);
+        if (fixture is { SignInsPerAddress: > 0 and var perAddress, SignInMemoryWindow: var memoryWindow })
+            services.AddSingleton(_ => new SignInLimit(perAddress, memoryWindow));
         services.AddScoped(sp => new IdentityAdmissionServices(
             sp.GetRequiredService<IIdentitySecurityStore>(), client, fixture.Options, fixture.Clock,
             new HashIdService(Options.Create(new ShiftEntityOptions())),
@@ -96,6 +109,7 @@ public sealed class IdentityHttpHost : IDisposable
             EmailSink = sp.GetService<ISecurityEmailSink>(), DeliveryLimits = fixture.DeliveryLimits, Microsoft = fixture.Microsoft, Google = fixture.Google,
             TrustedTenants = fixture.TrustedTenants,
             Device = fixture.Device,
+            SignInLimit = sp.GetService<SignInLimit>(),
             UserAgent = sp.GetService<Microsoft.AspNetCore.Http.IHttpContextAccessor>()?.HttpContext?.Request.Headers.UserAgent.ToString(),
             LegacyRefreshTokens = LegacyRefreshTokenCodec.TryCreate(
                 sp.GetService<ShiftSoftware.ShiftIdentity.Core.ShiftIdentityConfiguration>()?.RefreshToken, fixture.Clock)

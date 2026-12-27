@@ -103,6 +103,7 @@ internal sealed class IdentityEndpointHost(IdentityAdmissionServices services) :
             request.Username,
             request.Password,
             request.CodeChallenge,
+            AddressOf(context),
             canSignIn,
             context.CancellationToken);
 

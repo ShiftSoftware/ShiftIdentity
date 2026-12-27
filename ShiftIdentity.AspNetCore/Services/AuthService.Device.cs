@@ -99,7 +99,7 @@ public partial class AuthService
             return new DeviceApproved(approved, unit.User);
         });
 
-        return await flow.RunAsync(username, password, ct);
+        return await flow.RunAsync(username, password, address, ct);
     }
 
     /// <summary>A device that has its user now. It stays inside the host, which answers what the phone shows.</summary>

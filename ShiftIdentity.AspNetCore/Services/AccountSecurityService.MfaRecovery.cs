@@ -88,12 +88,15 @@ internal static partial class AccountSecurityService
     });
 
     internal static Task<AuthOutcome> RecoverMfaAsync(IdentityAdmissionServices services, RecoverMfaRequest request,
-        CancellationToken ct) => AtBoundary(async () =>
+        string address, CancellationToken ct) => AtBoundary(async () =>
     {
         if (!Valid(request) || !OperationCredential.IsChallenge(request.CodeChallenge))
             return Refuse(AuthenticationFailure.InvalidRequest);
 
-        // ShiftIdentity sets no attempt limits on sign-in, so the start is found or not.
+        if (services.SignInLimit is { } limit && !await limit.AllowsAsync(services, address, ct))
+            return Refuse(AuthenticationFailure.AttemptsExhausted);
+
+        // The address is counted already, so the start is found or not.
         var start = await services.PasswordSignIn.FindAsync(AuthIdentifierKind.Username, request.Username.Trim(), null, ct);
 
         var snapshot = start.AccountID is { } userID

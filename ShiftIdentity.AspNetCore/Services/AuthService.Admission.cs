@@ -25,6 +25,7 @@ public partial class AuthService
         string username,
         string password,
         string codeChallenge,
+        string address,
         Func<Data.Entities.User, Task<bool>> canSignIn,
         CancellationToken ct)
     {
@@ -37,7 +38,7 @@ public partial class AuthService
                 ? await ContinuePasswordLoginAsync(services, unit, codeChallenge, startedAt, provenAt, ct)
                 : Refuse(AuthenticationFailure.AccountUnavailable));
 
-        return flow.RunAsync(username, password, ct);
+        return flow.RunAsync(username, password, address, ct);
     }
 
     // All local restrictions use the locked staged policy/factor state.

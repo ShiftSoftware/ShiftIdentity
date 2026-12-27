@@ -61,7 +61,6 @@ public sealed class AuthThrottle
         if (db.Database.CurrentTransaction is not null)
             throw new InvalidOperationException("The throttle saves its count in a transaction of its own: call it outside a transaction.");
 
-        var now = Clock.GetUtcNow();
         var tracked = AuthDatabase.Tracked(db);
 
         try
@@ -70,6 +69,10 @@ public sealed class AuthThrottle
 
             // Serialise creation as well as increments, across instances.
             await AuthDatabase.LockAsync(db, LockPrefix + key, cancellationToken);
+
+            // Read after the lock. A request that waited for it would otherwise have a time before the window that another one
+            // started meanwhile, and be refused as if the clock had moved back.
+            var now = Clock.GetUtcNow();
 
             var buckets = db.Set<AuthThrottleBucket>();
             var bucket = await buckets.SingleOrDefaultAsync(x => x.Key == key, cancellationToken);

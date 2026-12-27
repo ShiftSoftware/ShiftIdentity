@@ -348,6 +348,9 @@ public sealed class LoginAnswerTests(SqliteIdentityFixture fixture) : ExactAnswe
     [InlineData(true, Stale)]
     public async Task A_database_that_fails_is_unavailable_and_a_change_at_the_same_time_is_stale(bool conflict, string expected)
     {
+        // Without the limit for each address, whose count is saved first: SignInLimitTests has that one.
+        fixture.SignInsPerAddress = 0;
+
         var fault = new CommitFault(conflict);
 
         using var host = new IdentityHttpHost(fixture, null, null, fault);
@@ -405,7 +408,7 @@ public sealed class LoginAnswerTests(SqliteIdentityFixture fixture) : ExactAnswe
         Assert.Equal([fixture.UserID, fixture.UserID], asked);
 
         Task<AuthOutcome> PasswordAsync(string password) =>
-            AuthService.BeginLoginAsync(services, fixture.Username, password, Proof.Challenge, RefuseAsync, Ct);
+            AuthService.BeginLoginAsync(services, fixture.Username, password, Proof.Challenge, "unknown", RefuseAsync, Ct);
 
         Task<AuthOutcome> CodeAsync(string code) =>
             AuthService.CompleteLoginMfaAsync(services, handle, code, Proof.Verifier, RefuseAsync, Ct);

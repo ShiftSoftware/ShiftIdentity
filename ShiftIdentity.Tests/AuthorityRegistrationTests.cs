@@ -153,6 +153,32 @@ public sealed class AuthorityRegistrationTests
         Assert.Equal(TimeSpan.FromMinutes(15), registration.ProofLimit.Window);
     }
 
+    [Theory]
+    [InlineData(null, 100)]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(int.MaxValue, int.MaxValue)]
+    public async Task The_sign_in_limit_applies_as_written_and_zero_turns_it_off(int? perAddress, int expected)
+    {
+        var configuration = Valid();
+        configuration.Security.SignInsPerAddress = perAddress;
+
+        Assert.Equal(expected, IdentityAuthorityRegistration.Create(configuration).SignInsPerAddress);
+
+        await using var provider = new ServiceCollection().AddShiftIdentityAuthority(configuration).BuildServiceProvider();
+
+        Assert.Equal(expected > 0, provider.GetService<SignInLimit>() is not null);
+    }
+
+    [Fact]
+    public void A_host_without_security_settings_gets_the_default_sign_in_limit()
+    {
+        var configuration = Valid();
+        configuration.Security = null!;
+
+        Assert.Equal(100, IdentityAuthorityRegistration.Create(configuration).SignInsPerAddress);
+    }
+
     [Fact]
     public void Text_keys_are_accepted_when_long_enough_and_read_as_utf8()
     {
@@ -182,6 +208,7 @@ public sealed class AuthorityRegistrationTests
         { "Authority.RefreshReuseGraceSeconds", c => c.Authority.RefreshReuseGraceSeconds = 301 },
         { "Security.LoginAttemptsForLockDown", c => c.Security.LoginAttemptsForLockDown = -1 },
         { "Security.LockDownInMinutes", c => c.Security.LockDownInMinutes = -1 },
+        { "Security.SignInsPerAddress", c => c.Security.SignInsPerAddress = -1 },
         { "Token.RSAPrivateKeyBase64", c => c.Token.RSAPrivateKeyBase64 = PublicKey },
         { "Token.Issuer", c => c.Token.Issuer = "" },
         { "FactorProtection", c => c.FactorProtection = new() },

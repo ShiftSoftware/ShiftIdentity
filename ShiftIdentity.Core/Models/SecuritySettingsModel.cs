@@ -30,6 +30,19 @@ public class SecuritySettingsModel
     /// </remarks>
     public int LockDownInMinutes { get; set; }
 
+    /// <summary>
+    /// How many passwords one network address may try in 15 minutes, right or wrong: at the login, at the approval of a
+    /// screen's sign-in and at the recovery of an authenticator, counted together. Every further try is refused until the 15
+    /// minutes are over, the correct passwords too. Not set means 100, zero turns the limit off, and a negative value stops
+    /// the host.
+    /// </summary>
+    /// <remarks>
+    /// People behind one address, such as an office, share its count, and so do the addresses of one IPv6 network (/64). A host behind a proxy must give the app the caller's
+    /// own address (ASP.NET Core's forwarded headers): without that, everybody shares one count. A host without the identity
+    /// authority (an Azure Functions login) has no such limit.
+    /// </remarks>
+    public int? SignInsPerAddress { get; set; }
+
     public bool RequirePasswordChange { get; set; }
 
     /// <summary>

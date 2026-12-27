@@ -113,8 +113,8 @@ internal static class AdmissionEndpoints
         group.MapPost(IdentityV2Routes.AdminConfirmationProviderComplete, async (AdministratorProviderConfirmationRequest request, HttpContext context,
             IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.CompleteAdministratorProviderAsync(services, context.Request.Headers.Authorization.ToString(), request, ct)));
-        group.MapPost(IdentityV2Routes.MfaRecover, async (RecoverMfaRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.RecoverMfaAsync(services, request, ct)));
+        group.MapPost(IdentityV2Routes.MfaRecover, async (RecoverMfaRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
+            Result(await AccountSecurityService.RecoverMfaAsync(services, request, context.Connection.RemoteIpAddress?.ToString() ?? "unknown", ct)));
         group.MapPost(IdentityV2Routes.MfaRecoveryCode, async (IssueMfaRecoveryRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.IssueMfaRecoveryAsync(services, context.Request.Headers.Authorization.ToString(),
                 request with { UserID = LinkTarget(services, request.UserID, request.UserKey), UserKey = null }, ct)));

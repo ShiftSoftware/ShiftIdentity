@@ -33,6 +33,11 @@ namespace Microsoft.Extensions.DependencyInjection
             services.TryAddSingleton(configuration);
             services.TryAddScoped<ISecurityEmailSink, HostSecurityEmailSink>();
             services.AddScoped<IIdentitySecurityStore, SqlIdentitySecurityStore>();
+
+            // One for the whole host: it remembers the addresses between requests.
+            if (registration.SignInsPerAddress > 0)
+                services.AddSingleton(_ => new SignInLimit(registration.SignInsPerAddress, SignInLimit.DefaultMemoryWindow));
+
             // A new session keeps the request's User-Agent, to name the device in the list.
             services.AddHttpContextAccessor();
 
@@ -73,6 +78,7 @@ namespace Microsoft.Extensions.DependencyInjection
                     Google = sp.GetService<GoogleSignIn>(),
                     Device = current.Device,
                     ProofLimit = current.ProofLimit,
+                    SignInLimit = sp.GetService<SignInLimit>(),
                     TrustedTenants = current.TrustedTenants,
                     UserAgent = sp.GetService<IHttpContextAccessor>()?.HttpContext?.Request.Headers.UserAgent.ToString(),
                     ActionTrees = sp.GetService<ITypeAuthService>()?.GetRegisteredActionTrees() is { Length: > 0 } trees ? trees : [typeof(ShiftIdentityActions)]

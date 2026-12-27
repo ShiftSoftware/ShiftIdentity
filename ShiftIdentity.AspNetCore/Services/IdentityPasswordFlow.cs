@@ -40,9 +40,12 @@ internal abstract class IdentityPasswordFlow(
 
     protected DateTimeOffset Now => now;
 
-    internal async Task<AuthOutcome> RunAsync(string username, string password, CancellationToken cancellationToken)
+    internal async Task<AuthOutcome> RunAsync(string username, string password, string address, CancellationToken cancellationToken)
     {
-        // ShiftIdentity sets no attempt limits on a username, so there is no address to count.
+        if (services.SignInLimit is { } limit && !await limit.AllowsAsync(services, address, cancellationToken))
+            return Refuse(AuthenticationFailure.AttemptsExhausted);
+
+        // The address is counted already, so the shared check gets none.
         var status = await ProveAsync(AuthIdentifierKind.Username, username, password, null, cancellationToken);
 
         return answer ?? Refuse(status switch

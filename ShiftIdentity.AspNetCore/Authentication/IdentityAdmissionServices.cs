@@ -31,7 +31,10 @@ internal sealed record IdentityAdmissionServices(
     /// <summary>The account's budget of wrong passwords and codes, under <see cref="ProofLimit"/> on the services' clock.</summary>
     internal AuthProofBudget ProofBudget => field ??= new(ProofLimit) { Clock = Clock };
 
-    /// <summary>Password sign-in: a username found as sign-in has always found it, no attempt limits (Q2).</summary>
+    /// <summary>How many passwords one network address may try; null when the host turned the limit off.</summary>
+    internal SignInLimit? SignInLimit { get; init; }
+
+    /// <summary>Password sign-in: a username found as sign-in has always found it. <see cref="SignInLimit"/> counts the tries.</summary>
     internal AuthPasswordSignIn PasswordSignIn => field ??= new(Store.Identifiers, ProofBudget);
 
     /// <summary>The authenticator on the configured keys and the services' clock.</summary>
