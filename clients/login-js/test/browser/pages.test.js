@@ -59,6 +59,12 @@ test('the rest of a flow works by hand from a state', async () => {
 
 const shown = (screen) => page.waitForFunction((name) => document.querySelector('[data-screen].current:not(.entering)')?.dataset.screen === name, screen);
 
+test('the QR code is drawn from the picture as the server sends it, after an XML declaration', async () => {
+  await choose('enroll');
+  assert.equal(await page.locator('[data-part=qr] svg:visible').count(), 1);
+  assert.doesNotMatch(await page.locator('[data-part=qr]').innerHTML(), /<\?xml|DOCTYPE/);
+});
+
 test('a result shows one icon, and the other screens take no place on the page', async () => {
   for (const id of ['more-steps', 'mfa-locked', 'mfa-expired', 'link-verified', 'device-denied']) {
     await choose(id);
