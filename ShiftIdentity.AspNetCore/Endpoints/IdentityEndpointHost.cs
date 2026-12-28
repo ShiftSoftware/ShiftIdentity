@@ -377,7 +377,7 @@ internal sealed class IdentityEndpointHost(IdentityAdmissionServices services) :
     // The route's policy let the request through, so the header is "Operation " and the handle.
     private static string HandleOf(AuthEndpointContext context) => context.HttpContext.Request.Headers.Authorization.ToString()[10..];
 
-    private static string AddressOf(AuthEndpointContext context) => context.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    private static string AddressOf(AuthEndpointContext context) => RequestAddress.Of(context.HttpContext);
 
     private static DeviceAuthorizationAnswer DeviceAnswerOf(AuthDeviceSignInLookup<DeviceAuthorization> found) =>
         found.Status == AuthDeviceSignInStatus.Done

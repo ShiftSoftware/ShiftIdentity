@@ -93,6 +93,9 @@ internal static class AuthoritySignInEndpoints
             options.Configure(AuthEndpoints.MfaPassword, x => x.RequireAuthorization("IdentityMfaEnrollment"));
             options.Configure(AuthEndpoints.MfaExisting, x => x.RequireAuthorization("IdentityMfaReplacement"));
             options.Configure(AuthEndpoints.MfaConfirm, x => x.RequireAuthorization("IdentityNewFactor"));
+
+            options.Configure(AuthEndpoints.ProviderCallback, x => x.WithMetadata(CountedLinkRequest.Mark));
+            options.Configure(AuthEndpoints.CompleteProviderSignIn, x => x.WithMetadata(CountedLinkRequest.Mark));
         });
     }
 }

@@ -58,6 +58,40 @@ From Blazor's JavaScript interop, `onUserChange(dotNetObjectReference, 'MethodNa
 
 Login JS never replaces the page's `fetch`. `auth.fetch` is a function of its own.
 
+### The sign-in page before a Blazor app downloads
+
+A Blazor app is large, and only the running app sees that nobody is signed in. An app can look before it downloads:
+without a saved session the browser goes to the sign-in page at once, and the app downloads after the sign-in. The app
+turns it on in its settings, `wwwroot/appsettings.json` or the file of an environment beside it:
+
+```json
+{
+  "CookieDomain": "example.com",
+  "ShiftIdentity": {
+    "SignInFirst": true,
+    "AppName": "orders",
+    "BaseUrl": "https://identity-api.example.com/api/",
+    "FrontEndBaseUrl": "https://identity.example.com"
+  }
+}
+```
+
+Nothing else is needed: Blazor finds the script in the ShiftIdentity.Blazor package and runs it
+(`ShiftSoftware.ShiftIdentity.Blazor.lib.module.js`). The values must be the ones the app passes to `AddShiftIdentity`,
+and `CookieDomain` belongs there only when the app keeps the refresh token in a cookie. Identity's own app needs only
+`SignInFirst`, beside the `FrontEndBaseUrl` it has already.
+
+Do not turn it on in an app
+
+- with a page that people open without signing in, or that works offline: the script knows the address, not what the page
+  allows;
+- that passes `noNeedAuthCode` to `AddShiftIdentity`: the script opens the page with the consent step;
+- that has the same address as Identity but signs in as an app beside it: the script takes it for Identity's own app.
+
+It is not a protection: the app and the API check the session as before. When a value is missing or something fails, the
+app starts and signs in by itself. A saved session, also one that has ended, starts the app at once. Without one, every
+app with this package reads its two settings files before it downloads, also when `SignInFirst` is not set.
+
 ## Renewal
 
 The access token is renewed when `getToken` finds it expired or about to, a minute before it expires

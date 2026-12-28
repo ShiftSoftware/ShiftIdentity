@@ -14,6 +14,7 @@ using ShiftSoftware.ShiftEntity.Core;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Core.Authentication;
+using ShiftSoftware.ShiftIdentity.Data;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 
 namespace ShiftIdentity.Tests.Infrastructure;
@@ -90,16 +91,17 @@ public sealed class IdentityHttpHost : IDisposable
         if (registerContext) services.AddScoped(_ => fixture.CreateContext(interceptors));
         services.AddScoped<IIdentitySecurityStore>(sp =>
         {
-            var store = ActivatorUtilities.CreateInstance<SqlIdentitySecurityStore>(sp);
-
             // The store's request limits read the same clock as the identity services.
-            store.Clock = fixture.Clock;
-
-            return store;
+            return new SqlIdentitySecurityStore(sp.GetRequiredService<ShiftIdentityDbContext>())
+            {
+                Clock = fixture.Clock,
+                Memory = sp.GetRequiredService<IngressMemory>(),
+            };
         });
+        services.AddSingleton<IngressMemory>();
         if (fixture.EmailSink is { } sink) services.TryAddSingleton<ISecurityEmailSink>(sink);
-        if (fixture is { SignInsPerAddress: > 0 and var perAddress, SignInMemoryWindow: var memoryWindow })
-            services.AddSingleton(_ => new SignInLimit(perAddress, memoryWindow));
+        if (fixture.SignInsPerAddress > 0)
+            services.AddSingleton(new SignInLimit(fixture.SignInsPerAddress));
         services.AddScoped(sp => new IdentityAdmissionServices(
             sp.GetRequiredService<IIdentitySecurityStore>(), client, fixture.Options, fixture.Clock,
             new HashIdService(Options.Create(new ShiftEntityOptions())),

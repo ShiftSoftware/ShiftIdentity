@@ -311,7 +311,8 @@ public sealed class AuthorityRegistrationTests
         var services = Dashboard(Valid());
         Assert.Single(services, x => x.ServiceType == typeof(IdentityAuthorityRegistration));
         Assert.Single(services, x => x.ServiceType == typeof(IdentityAdmissionServices) && x.Lifetime == ServiceLifetime.Scoped);
-        Assert.Single(services, x => x.ServiceType == typeof(IIdentitySecurityStore) && x.ImplementationType == typeof(SqlIdentitySecurityStore));
+        Assert.Single(services, x => x.ServiceType == typeof(IIdentitySecurityStore));
+        Assert.Single(services, x => x.ServiceType == typeof(IngressMemory) && x.Lifetime == ServiceLifetime.Singleton);
         Assert.Single(services, x => x.ServiceType == typeof(IUserAccountAuthority));
         Type[] authorityJobs = [typeof(IdentityAuthorityStartup), typeof(LegacyTotpMigration), typeof(AdmissionMaintenance)];
         var hosted = services.Where(x => x.ServiceType == typeof(IHostedService) && authorityJobs.Contains(x.ImplementationType))
