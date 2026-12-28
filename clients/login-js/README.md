@@ -20,11 +20,12 @@ auth.onUserChange((user) => render(user));
 await auth.signIn({ username, password });
 ```
 
-Without a bundler, import it from jsDelivr. `@latest` always serves the newest release, so pages need no bump:
+Without a bundler, import it from jsDelivr at a fixed version, so a new release reaches the page only when the page
+raises it:
 
 ```html
 <script type="module">
-  import LoginJS from 'https://cdn.jsdelivr.net/npm/@shift-software/login-js@latest/dist/index.js';
+  import LoginJS from 'https://cdn.jsdelivr.net/npm/@shift-software/login-js@0.7.0/dist/index.js';
 </script>
 ```
 
@@ -33,7 +34,7 @@ To try a local build in an app, run `npm run cdn` here. It serves this folder at
 
 ```html
 <script type="module">
-  import LoginJS from 'http://localhost:7777/npm/@shift-software/login-js@latest/dist/index.js';
+  import LoginJS from 'http://localhost:7777/npm/@shift-software/login-js@0.7.0/dist/index.js';
 </script>
 ```
 
@@ -136,7 +137,7 @@ its README says how to run it. With asynchronous storage, wait for `auth.ready` 
 with every function of the client:
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/@shift-software/login-js@latest/dist/global.js"
+<script type="module" src="https://cdn.jsdelivr.net/npm/@shift-software/login-js@0.7.0/dist/global.js"
         data-identity-url="https://identity.example.com" data-app-id="orders"></script>
 ```
 
@@ -164,7 +165,7 @@ restyle it with CSS or use its own markup. The script finds the page's parts by 
 
 ```html
 <script type="module">
-  import { mountAuthPages } from 'https://cdn.jsdelivr.net/npm/@shift-software/login-js@latest/dist/auth-pages/index.js';
+  import { mountAuthPages } from 'https://cdn.jsdelivr.net/npm/@shift-software/login-js@0.7.0/dist/auth-pages/index.js';
   mountAuthPages();
 </script>
 ```
@@ -321,7 +322,8 @@ to that Identity, so open it with `?identity=http://localhost:5300` (and `&app=`
 
 `azure-pipelines.yml` publishes to npm when a tag `login-js-release-<version>` is pushed, and never on pull requests.
 
-1. Raise `version` in `package.json`, `src/index.ts` and `site/docs/index.html` (a unit test checks they match), merge to `master`.
+1. Raise `version` in `package.json`, `src/index.ts` and `site/docs/index.html`, and in the jsDelivr addresses of
+   `README.md`, `site/index.html` and `site/docs/index.html` (a unit test checks they match), merge to `master`.
 2. Tag that commit `login-js-release-<version>` (for example `login-js-release-0.2.0`) and push the tag.
 3. The pipeline checks the tag matches the version, runs `npm run test:unit`, builds, and publishes with the `NPM` service
    connection.

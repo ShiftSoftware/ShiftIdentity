@@ -32,7 +32,7 @@ One core with no UI and no browser requirement, plus ready auth pages on top of 
 
 ## Operating Context
 
-Installed from npm or imported from jsDelivr (`@latest`). Shares the session with ShiftIdentity's Blazor apps (the
+Installed from npm or imported from jsDelivr (a fixed version). Shares the session with ShiftIdentity's Blazor apps (the
 `token` local storage entry and an optional shared cookie domain). Renewal runs only while the page is visible; tabs
 take turns with a Web Lock.
 
