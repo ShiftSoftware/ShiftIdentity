@@ -133,6 +133,10 @@ published files. A static host returns the file, and `app.MapShiftIdentityDashbo
 host, so a host configures nothing. Where the host returns the app instead, as for `Identity/ResetPassword/{id}`, the
 package's Blazor startup script opens the page before the app loads.
 
+That page loads Login JS from jsDelivr at `@latest`, so a Login JS release reaches every Identity host without a new
+ShiftIdentity version. When jsDelivr cannot be reached, it loads the copy inside the ShiftIdentity.Blazor package.
+A browser keeps the `@latest` files for up to seven days.
+
 Without any configuration the default pages carry Shift Software's logo, name and yellow, and offer only the username
 and password. A host brands them, in that file or in an app's `config`, with its own logo and colour:
 
