@@ -114,6 +114,7 @@ const strings: Record<string, string> = {
   "This link can't be used": "ناتوانرێت ئەم بەستەرە بەکاربهێنرێت",
   "This link is invalid, expired or has been replaced. Request a new link.": "ئەم لینکە نادروستە، بەسەرچووە یان گۆڕدراوە. داوای لینکێکی نوێ بکە.",
   "This password is too common or based on the username": "ئەم وشەی نهێنییە زۆر باوە یان لەسەر ناوی بەکارهێنەر دروستکراوە",
+  "This sign-in window is no longer needed. You can close it.": "ئەم پەنجەرەیەی چوونەژوورەوە چیتر پێویست نییە. دەتوانیت دایبخەیت.",
   "Too many attempts. Wait a few minutes and try again.": "هەوڵدانەکان زۆر بوون. چەند خولەکێک چاوەڕێ بکە و دووبارە هەوڵ بدەرەوە.",
   "Try again in a moment. If the problem continues, share this error reference with your administrator.": "دوای کەمێک دووبارە هەوڵ بدەرەوە. ئەگەر کێشەکە بەردەوام بوو، ئەم کۆدی هەڵەیە بدە بە بەڕێوەبەرەکەت.",
   "Try again, or get help accessing your account.": "دووبارە هەوڵ بدەرەوە، یان یارمەتی وەربگرە بۆ چوونە ناو هەژمارەکەت.",

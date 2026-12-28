@@ -28,6 +28,7 @@ export function tokenDtoStore(options: TokenDtoStoreOptions = {}): SessionStore 
   let written: Session | null = null;
 
   return {
+    ...(cookieDomain && { cookieDomain }),
     read(): Session | null {
       let dto: Partial<TokenDTO> | null = null;
       try {

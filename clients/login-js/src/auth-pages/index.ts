@@ -1,6 +1,7 @@
 import { create } from '../index.ts';
 import { tokenDtoStore } from '../token-dto-store.ts';
 import type { LoginClient, Provider } from '../types.ts';
+import { returnFromWindow, windowAttempt } from '../window.ts';
 import { AUTH_PAGES_MARKUP, SHIFT_LOGO } from './markup.ts';
 import { applyLanguage, chooseLanguage, findSite, isLightColor, languages, loadConfig } from './settings.ts';
 import type { Site } from './settings.ts';
@@ -42,6 +43,7 @@ const UNREACHABLE = "We couldn't reach the sign-in service.";
 const CHECK_CONNECTION = 'Check your connection and try again in a moment.';
 const SESSION_EXPIRED = 'Your session has expired. Please log in again.';
 const TOO_MANY = 'Too many attempts. Wait a few minutes and try again.';
+const WINDOW_NOT_NEEDED = 'This sign-in window is no longer needed. You can close it.';
 const NOT_COMPLETED = 'The request could not be completed. Please try again.';
 
 let site: Site = { api: '' };
@@ -306,7 +308,10 @@ function wire() {
   for (const button of $$('[data-provider]')) button.addEventListener('click', () => startProvider(button), listening());
   on('sendVerification', sendVerificationFromStep);
   on('allow', allowApp);
-  on('deny', () => location.assign('/'));
+  on('deny', () => {
+    if (windowAttempt(appRequest().returnUrl) !== null) close();
+    location.assign('/');
+  });
   on('switchAccount', switchAccount);
   on('verifyEmail', submitEmailVerification);
   on('deviceContinue', () => show('deviceAccount'));
@@ -396,6 +401,12 @@ function finishSignIn(replace = false) {
   const target = returnPath();
   if (state.onSignedIn) return state.onSignedIn(target);
   showWorking('Signing in…');
+  const attempt = windowAttempt(target);
+  if (attempt !== null) {
+    return void returnFromWindow(attempt).then((received) => {
+      if (!received) showResult({ tone: 'success', title: WINDOW_NOT_NEEDED, text: '', action: 'Close', onAction: () => close() });
+    });
+  }
   if (replace) location.replace(target);
   else location.assign(target);
 }

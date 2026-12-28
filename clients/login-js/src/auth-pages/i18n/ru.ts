@@ -114,6 +114,7 @@ const strings: Record<string, string> = {
   "This link can't be used": "Эту ссылку нельзя использовать",
   "This link is invalid, expired or has been replaced. Request a new link.": "Эта ссылка недействительна, устарела или заменена. Запросите новую ссылку.",
   "This password is too common or based on the username": "Этот пароль слишком распространён или основан на имени пользователя",
+  "This sign-in window is no longer needed. You can close it.": "Это окно входа больше не нужно. Его можно закрыть.",
   "Too many attempts. Wait a few minutes and try again.": "Слишком много попыток. Подождите несколько минут и попробуйте ещё раз.",
   "Try again in a moment. If the problem continues, share this error reference with your administrator.": "Попробуйте ещё раз чуть позже. Если проблема сохраняется, сообщите этот код ошибки администратору.",
   "Try again, or get help accessing your account.": "Попробуйте ещё раз или получите помощь с доступом к аккаунту.",

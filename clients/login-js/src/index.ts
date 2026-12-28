@@ -5,21 +5,23 @@ import { startAutoRefresh } from './auto-refresh.ts';
 import type { Context } from './context.ts';
 import { approveDevice, denyDevice, readDevice } from './device.ts';
 import { authFetch, TokenError } from './fetch.ts';
-import { openPage, pageVisibility, webCrypto } from './lib/browser.ts';
+import { openPage, openSignInWindow, pageVisibility, webCrypto } from './lib/browser.ts';
 import { cancelStep, changePassword, completeMfa, confirmAuthenticator, confirmPassword, recoverAuthenticator, signIn } from './login.ts';
 import { signOut } from './logout.ts';
 import { getProviders, handleProviderReturn, signInWithProvider } from './providers.ts';
 import { handleRedirect, signInWithPage } from './redirect.ts';
 import { getToken } from './refresh.ts';
+import { createSessionState } from './session-state.ts';
 import { createSessionStore } from './session-store.ts';
 import { tokenDtoStore } from './token-dto-store.ts';
-import type { AsyncKeyValueStorage, BlazorRef, KeyValueStorage, LoginClient, Options, SessionStore, User } from './types.ts';
+import type { AsyncKeyValueStorage, BlazorRef, KeyValueStorage, LoginClient, Options, SessionChange, SessionStore, User } from './types.ts';
 import { createUserState } from './user.ts';
+import { signInWithWindow } from './window.ts';
 
 export type * from './types.ts';
 export { TokenError, tokenDtoStore };
 
-export const version = '0.6.1';
+export const version = '0.7.0';
 
 function sharedStore(storage: KeyValueStorage, options: Options, earlierKey: string): SessionStore {
   const store = tokenDtoStore({ storage, cookieDomain: options.cookieDomain, now: options.now });
@@ -46,12 +48,17 @@ export function create(options: Options): LoginClient {
 
   const storage = options.storage ?? globalThis.localStorage;
   if (!storage) throw new TypeError('LoginJS: no localStorage here; pass a storage object.');
-  const saved = options.sessionStore ? null : storage.getItem(storageKey);
-  const asyncStore = saved && typeof saved !== 'string' ? createAsyncSessionStore(storage as AsyncKeyValueStorage, storageKey, saved) : null;
-  const store = options.sessionStore ?? asyncStore ?? (options.storageKey === undefined
+  const saved = storage.getItem(storageKey);
+  const asyncSaved = saved && typeof saved !== 'string' ? saved : null;
+  const asyncStore = asyncSaved && !options.sessionStore ? createAsyncSessionStore(storage as AsyncKeyValueStorage, storageKey, asyncSaved) : null;
+  if (!asyncStore) asyncSaved?.catch(() => {});
+  const store: SessionStore = options.sessionStore ?? asyncStore ?? (options.storageKey === undefined
     ? sharedStore(storage as KeyValueStorage, options, storageKey)
     : createSessionStore(storage as KeyValueStorage, storageKey));
+  const now = options.now ?? Date.now;
   const user = createUserState(store.read());
+  const sessionState = createSessionState({ now, key: storageKey + '.ended', cookieDomain: store.cookieDomain, storage: asyncSaved ? null : storage as KeyValueStorage });
+  sessionState.start(store.read());
   let autoRefresh: ReturnType<typeof startAutoRefresh> | null = null;
   let disposed = false;
 
@@ -67,9 +74,12 @@ export function create(options: Options): LoginClient {
     providerKey: storageKey + '.provider',
     store,
     user,
+    session: sessionState,
     fetch: options.fetch ?? globalThis.fetch.bind(globalThis),
-    now: options.now ?? Date.now,
+    now,
     navigate: options.navigate ?? openPage,
+    openWindow: options.openWindow ?? openSignInWindow,
+    windowAttempt: null,
     crypto: options.crypto ?? webCrypto,
     lockName: storageKey + '.refresh',
     timeoutMs: 30000,
@@ -84,20 +94,28 @@ export function create(options: Options): LoginClient {
     retryAt: 0,
     lastFailure: { kind: 'temporarilyUnavailable', cause: 'network' },
     generation: 0,
+    signOuts: 0,
     startSession(session) {
       if (!store.read()) context.adopt(null);
       store.write(session);
+      sessionState.forgetEnd();
       context.adopt(session);
     },
-    endSession() {
+    endSession(reason) {
       context.generation += 1;
       context.refreshing = null;
       context.failures = 0;
       context.retryAt = 0;
+      // Before the session goes, so that another tab that sees it gone also finds out why.
+      // A page that has no session, such as Identity's before the sign-in, has nothing to say about another page's.
+      if (reason !== undefined) sessionState.end(reason);
+      else if (store.read() || !sessionState.signedOut()) sessionState.forgetEnd();
       store.clear();
       context.adopt(null);
     },
     adopt(session) {
+      // Before the user: whoever hears that there is no user can then already know why.
+      sessionState.update(session);
       user.update(session);
       autoRefresh?.sessionChanged();
     }
@@ -105,6 +123,7 @@ export function create(options: Options): LoginClient {
 
   const start = () => {
     if (disposed) return;
+    if (asyncStore) sessionState.start(store.read());
     user.update(store.read());
     autoRefresh = startAutoRefresh(context, {
       beforeExpiry: options.refresh?.beforeExpiry !== false,
@@ -131,6 +150,10 @@ export function create(options: Options): LoginClient {
       user.subscribe(typeof listener === 'object' && method
         ? (value) => { listener.invokeMethodAsync(method, value).catch(() => {}); }
         : listener as (user: User | null) => void),
+    onSessionChange: (listener: ((change: SessionChange) => void) | BlazorRef, method?: string) =>
+      sessionState.subscribe(typeof listener === 'object' && method
+        ? (value) => { listener.invokeMethodAsync(method, value).catch(() => {}); }
+        : listener as (change: SessionChange) => void),
     signIn: (credentials) => run(() => signIn(context, credentials)),
     completeMfa: (code) => run(() => completeMfa(context, code)),
     confirmPassword: (password) => run(() => confirmPassword(context, password)),
@@ -151,12 +174,14 @@ export function create(options: Options): LoginClient {
     denyDevice: (userCode) => run(() => denyDevice(context, userCode)),
     createAppCode: (request) => run(() => createAppCode(context, request)),
     signInWithPage: (pageOptions) => run(() => signInWithPage(context, pageOptions)),
+    signInWithWindow: (windowOptions) => signInWithWindow(context, windowOptions),
     handleRedirect: (url) => run(() => handleRedirect(context, url)),
     getToken: (tokenOptions) => run(() => getToken(context, tokenOptions)),
     fetch: (input, init) => run(() => authFetch(context, input, init)),
     signOut: () => run(() => signOut(context)),
     dispose() {
       disposed = true;
+      context.windowAttempt?.cancel();
       stopListening?.();
       autoRefresh?.stop();
     }

@@ -54,7 +54,8 @@ replace each other's token and end the session. A session that 0.3.0 kept under 
 At start, call `getToken()` before you decide that nobody is signed in: `getUser()` is `null` until a session that came
 only from the cookie, or from before v2, has been renewed.
 
-From Blazor's JavaScript interop, `onUserChange(dotNetObjectReference, 'MethodName')` calls a `[JSInvokable]` method.
+From Blazor's JavaScript interop, `onUserChange(dotNetObjectReference, 'MethodName')` calls a `[JSInvokable]` method, and so
+does `onSessionChange`.
 
 Login JS never replaces the page's `fetch`. `auth.fetch` is a function of its own.
 
@@ -105,6 +106,17 @@ A session ends only when Identity refuses it at both `v2/refresh` and the older 
 2026.12.8.1 renew an app's session only at the older address, and so does every server for a session from before v2.
 
 `signOut` clears the session here and then ends it on the server, best effort, with a three second limit.
+
+`onSessionChange` tells an ended session from a sign-out, which `onUserChange` cannot: both leave no user. It runs first, in
+every tab, so an app can keep a page with typed data open and ask for a new sign-in. The tab or app whose renewal was
+refused leaves the time in `loginjs.session.ended`, or in the cookie `identity-session-ended` with a `cookieDomain`, and the
+others read it when they find the session gone. A page that starts with a session that is already over is signed out: nobody
+has typed anything in it yet.
+
+`signInWithWindow` signs in through Identity's page in a small window. The window comes back to the app's callback page, where
+`handleRedirect` passes the code on with a `BroadcastChannel` and closes the window. The page that opened it exchanges the
+code, because only it has the verifier, so two tabs can sign in at the same time. The window is not watched: after a page that
+cuts the link between two windows, an open one looks closed.
 
 Identity's page keeps a session of its own. After `signOut`, `signInWithPage` adds `SignOut=true` to the page's address until
 a sign-in through the page is done. The page then ends its own session and shows the sign-in form, so the next person cannot
@@ -241,6 +253,8 @@ One file per job:
 | `src/fetch.ts` | `auth.fetch`: a request with a fresh access token, renewed and sent again once when the API answers `401`. |
 | `src/token-dto-store.ts` | `tokenDtoStore`: keeps the session where ShiftIdentity's Blazor apps read it. |
 | `src/signed-out.ts` | The marker that a sign-out leaves for the next `signInWithPage`. |
+| `src/session-state.ts` | `onSessionChange`: signed in, ended or signed out, also between tabs and apps. |
+| `src/window.ts` | `signInWithWindow`, and the return of its window. |
 | `src/redirect.ts` | `signInWithPage` and `handleRedirect` (Identity's AuthCode page and the code exchange). |
 | `src/refresh.ts` | `getToken`: one refresh at a time, also between tabs, the second try for a lost answer, back-off, sign-out on refusal. |
 | `src/auto-refresh.ts` | The timers: before expiry and on an interval, only while visible. |

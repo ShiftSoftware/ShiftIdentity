@@ -25,11 +25,11 @@ export async function createAppCode(context: Context, request: { appId: string; 
   const answer = response.body as AuthOutcome | null;
   // The account owes a step, such as a password change. Only the sign-in can take it, so the session ends here.
   if (answer?.kind === 'challenge') {
-    context.endSession();
+    context.endSession('challenge');
     return { kind: 'signInRequired', reason: 'challenge', step: stepName(answer.challenge?.step) };
   }
   if (answer?.kind === 'refused' && SESSION_ENDED.has(failureName(answer.code))) {
-    context.endSession();
+    context.endSession(failureName(answer.code) === 'accountUnavailable' ? undefined : 'sessionEnded');
     return { kind: 'signInRequired', reason: 'sessionEnded' };
   }
   const issued = answer?.kind === 'appCode' && response.status === 200 ? answer : null;

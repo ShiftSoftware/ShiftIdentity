@@ -32,6 +32,11 @@ export async function signedOutHere(context: Context): Promise<boolean> {
   return !!(context.cookieDomain ? readCookie(COOKIE) : await context.storage.getItem(context.signedOutKey));
 }
 
+/** Whether one of the apps that share the refresh cookie has signed out, and nobody has signed in through the page since. */
+export function sharedSignOut(): boolean {
+  return !!readCookie(COOKIE);
+}
+
 export function clearSignedOut(context: Context): Promise<void> {
   return attempt(() => context.cookieDomain
     ? cookie(context.cookieDomain, '', 0)

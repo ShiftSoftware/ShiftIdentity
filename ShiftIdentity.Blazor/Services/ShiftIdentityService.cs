@@ -44,30 +44,57 @@ public class ShiftIdentityService
     }
 
     /// <summary>
+    /// Opens Identity's page in a small window, so that this page stays as it is. Returns the message to show when there is
+    /// no new session. Call it directly in the user's click, or the browser blocks the window.
+    /// </summary>
+    /// <param name="ownSignInPage">Identity's own app: its sign-in page is on the same address and shares the session.</param>
+    internal async Task<string?> LoginInWindowAsync(bool ownSignInPage)
+    {
+        object? page = ownSignInPage ? new { loginUrl = navManager.ToAbsoluteUri(Core.Constants.IdentityRoutePreifix + "/login") } : null;
+        Redirect result;
+        try { result = await session.ShiftAuthAsync<Redirect>("signInWithWindow", page); }
+        catch (JSException) { return NotCompleted; }
+        return result.Kind switch
+        {
+            "signedIn" or "cancelled" => null, // The user pressed the button again: the later window has the answer.
+            "blocked" => "Your browser blocked the sign-in window. Allow pop-ups for this site, then try again.",
+            "temporarilyUnavailable" => Unreachable,
+            _ => NotCompleted
+        };
+    }
+
+    /// <summary>Without a code there is no answer for a window to bring back, so such an app leaves the page to sign in.</summary>
+    internal bool CanLoginInWindow(bool ownSignInPage) => ownSignInPage || !options.NoNeedAuthCode;
+
+    private const string NotCompleted = "Sign-in could not be completed. Try again.";
+    private const string Unreachable = "We couldn't reach the sign-in service. Try again.";
+
+    /// <summary>
     /// Finishes the return from Identity's page. Returns the message to show when the code gave no session. The start
     /// page would only send the user to Identity's page again, and so round and round.
     /// </summary>
     internal async Task<string?> GetTokenAsync()
     {
-        const string notCompleted = "Sign-in could not be completed. Try again.";
         Redirect result;
-        try { result = await session.ShiftAuthAsync<Redirect>("handleRedirect"); }
-        catch (JSException) { return notCompleted; } // Login JS did not load, or the browser refused to save the session.
+        try { result = await session.SignInHereAsync<Redirect>("handleRedirect"); }
+        catch (JSException) { return NotCompleted; } // Login JS did not load, or the browser refused to save the session.
         if (result.Kind == "signedIn")
         {
             navManager.NavigateTo(result.ReturnUrl ?? "/", true);
             return null;
         }
+        // This page is in the small window, and closes by itself when the app that opened it has the answer.
+        if (result.Kind == "window") return result.Received ? null : WindowNotNeeded;
         // No code was sent to Identity. The address was opened by hand or again, or another tab's sign-in ended this one.
         if (result.Reason is "noCode" or "noPendingSignIn")
         {
             navManager.NavigateTo("/");
             return null;
         }
-        return result.Kind == "temporarilyUnavailable"
-            ? "We couldn't reach the sign-in service. Try again."
-            : notCompleted;
+        return result.Kind == "temporarilyUnavailable" ? Unreachable : NotCompleted;
     }
 
-    private sealed record Redirect(string Kind, string? ReturnUrl, string? Reason);
+    internal const string WindowNotNeeded = "This sign-in window is no longer needed. You can close it.";
+
+    private sealed record Redirect(string Kind, string? ReturnUrl, string? Reason, bool Received);
 }

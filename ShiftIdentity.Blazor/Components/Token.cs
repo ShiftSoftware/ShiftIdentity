@@ -32,6 +32,12 @@ public class Token : ComponentBase
         builder.OpenElement(0, "div");
         builder.AddAttribute(1, "role", "alert");
         builder.AddAttribute(2, "style", "text-align:center;padding:48px 16px");
+        if (failure == ShiftIdentityService.WindowNotNeeded)
+        {
+            builder.AddContent(3, Loc[failure]);
+            builder.CloseElement();
+            return;
+        }
         builder.OpenElement(3, "h1");
         builder.AddAttribute(4, "class", "mud-typography mud-typography-h5");
         builder.AddContent(5, Loc["We couldn't sign you in."]);
