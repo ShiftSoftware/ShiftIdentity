@@ -6,6 +6,8 @@ import { markSignedOut } from './signed-out.ts';
 
 export async function signOut(context: Context): Promise<void> {
   void cancelStep(context);
+  context.signOuts += 1;
+  context.windowAttempt?.cancel();
   const refreshToken = context.store.read()?.refreshToken;
   // Both before the session ends, because an app can open Identity's page as soon as it does. Without the verifier, a page
   // opened before this sign-out cannot bring the user back.

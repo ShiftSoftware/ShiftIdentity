@@ -22,16 +22,20 @@ export function getToken(context: Context, options?: { renew?: boolean }): Promi
   if (context.refreshing) return context.refreshing;
   const session = context.store.read();
   if (!session) {
-    if (context.user.get()) context.adopt(null);
+    context.adopt(null);
     return Promise.resolve(signInRequired('noSession'));
   }
 
   const now = context.now();
   const left = session.accessExpiresAt - now;
-  if (left >= context.skewMs && !options?.renew) return Promise.resolve(tokenAvailable(session));
+  if (left >= context.skewMs && !options?.renew) {
+    // An app can save a session without telling this page.
+    if (session.accessToken !== context.session.accessToken()) context.adopt(session);
+    return Promise.resolve(tokenAvailable(session));
+  }
   if (session.refreshExpiresAt !== null && now >= session.refreshExpiresAt) {
     if (left > 0) return Promise.resolve(tokenAvailable(session));
-    context.endSession();
+    context.endSession('refreshTokenExpired');
     return Promise.resolve(signInRequired('refreshTokenExpired'));
   }
   if (now < context.retryAt) {
@@ -105,11 +109,16 @@ function settle(context: Context, session: Session, response: Response): TokenRe
     }
   }
   if (answer.kind === 'refused') {
-    context.endSession();
+    // Another sign-in cannot help an account that is disabled or deleted, and its data does not stay on the screen.
+    context.endSession(answer.reason === 'accountUnavailable' ? undefined : answer.reason);
     return signInRequired(answer.reason);
   }
   if (answer.kind === 'stepOwed') {
-    return session.accessExpiresAt - now > 0 ? tokenAvailable(session) : signInRequired('challenge', answer.step);
+    if (session.accessExpiresAt > now) return tokenAvailable(session);
+    // The session stays saved: it works again when the account owes no step.
+    context.session.end('challenge');
+    context.session.update(null);
+    return signInRequired('challenge', answer.step);
   }
 
   context.lastFailure = unavailable(response);

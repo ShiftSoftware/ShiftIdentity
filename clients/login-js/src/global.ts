@@ -5,11 +5,11 @@ import type { LoginClient, Options } from './types.ts';
 const REFRESH_SECONDS = 50;
 
 const FUNCTIONS = [
-  'getUser', 'onUserChange', 'signIn', 'completeMfa', 'confirmPassword', 'changePassword', 'confirmAuthenticator',
+  'getUser', 'onUserChange', 'onSessionChange', 'signIn', 'completeMfa', 'confirmPassword', 'changePassword', 'confirmAuthenticator',
   'recoverAuthenticator', 'cancelStep', 'getProviders', 'signInWithProvider', 'handleProviderReturn',
   'requestPasswordReset', 'requestEmailVerification', 'openSecurityLink', 'completePasswordReset',
   'completeEmailVerification', 'readDevice', 'approveDevice', 'denyDevice', 'createAppCode', 'signInWithPage',
-  'handleRedirect', 'getToken', 'fetch', 'signOut'
+  'signInWithWindow', 'handleRedirect', 'getToken', 'fetch', 'signOut'
 ] as const;
 
 export type ShiftAuth = Pick<LoginClient, typeof FUNCTIONS[number]> & {

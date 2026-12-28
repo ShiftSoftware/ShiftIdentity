@@ -55,8 +55,34 @@ export type SignInResult =
 
 export type RedirectResult =
   | { kind: 'signedIn'; user: User; returnUrl: string }
+  /** The page is in the window of signInWithWindow. It closes, unless no page received the answer. */
+  | { kind: 'window'; received: boolean }
   | Refused
   | Unavailable;
+
+export type WindowResult =
+  | { kind: 'signedIn'; user: User }
+  /** The browser did not open the window. Ask the user to allow it, and call again on their next click. */
+  | { kind: 'blocked' }
+  /** A later call took the place of this one, or the user signed out here. */
+  | { kind: 'cancelled' }
+  | Refused
+  | Unavailable;
+
+/**
+ * ended: Identity no longer accepts the session that this page was using, and the user has not signed out. A page can keep
+ * what the user has typed and ask for a new sign-in. signedOut: the user signed out, here or in another tab or app that
+ * shares the session, or the page started with a session that had already ended.
+ */
+export type SessionChange =
+  | { state: 'signedIn'; userId: string }
+  | { state: 'ended'; userId: string; reason: string }
+  | { state: 'signedOut' };
+
+/** The part of a browser window that signInWithWindow uses. */
+export interface SignInWindow {
+  location: { href: string };
+}
 
 export type TokenResult =
   | { kind: 'tokenAvailable'; token: string; expiresAt: number }
@@ -113,6 +139,8 @@ export interface SessionStore {
   write(session: Session): void;
   clear(): void;
   onOtherTabChange?(listener: () => void): () => void;
+  /** Set when apps on other addresses of this domain share the session through a cookie. */
+  cookieDomain?: string;
 }
 
 export interface RefreshOptions {
@@ -143,6 +171,7 @@ export interface Options {
   fetch?: typeof fetch;
   now?: () => number;
   navigate?: (url: string) => void | Promise<void>;
+  openWindow?: () => SignInWindow | null;
   refresh?: RefreshOptions;
   visibility?: Visibility;
   crypto?: CryptoFunctions;
@@ -157,6 +186,9 @@ export interface LoginClient {
   getUser(): User | null;
   onUserChange(listener: (user: User | null) => void): () => void;
   onUserChange(blazor: BlazorRef, method: string): () => void;
+  /** Runs before onUserChange, in every tab, and also when the same user is back. */
+  onSessionChange(listener: (change: SessionChange) => void): () => void;
+  onSessionChange(blazor: BlazorRef, method: string): () => void;
   signIn(credentials: { username: string; password: string }): Promise<SignInResult>;
   completeMfa(code: string): Promise<SignInResult>;
   confirmPassword(password: string): Promise<SignInResult>;
@@ -177,6 +209,11 @@ export interface LoginClient {
   denyDevice(userCode: string): Promise<DeviceResult>;
   createAppCode(request: { appId: string; codeChallenge: string; returnUrl?: string }): Promise<AppCodeResult>;
   signInWithPage(options?: { returnUrl?: string }): Promise<void>;
+  /**
+   * Opens Identity's page in a small window, so that this page stays as it is. Call it directly in the user's click.
+   * loginUrl is only for an app on Identity's own address, which shares the session of Identity's sign-in page.
+   */
+  signInWithWindow(options?: { loginUrl?: string }): Promise<WindowResult>;
   handleRedirect(url?: string): Promise<RedirectResult>;
   getToken(options?: { renew?: boolean }): Promise<TokenResult>;
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;

@@ -187,9 +187,11 @@
         <a class="fnl" href="#create">create</a>
         <a class="fnl" href="#getUser">getUser</a>
         <a class="fnl" href="#onUserChange">onUserChange</a>
+        <a class="fnl" href="#onSessionChange">onSessionChange</a>
         <a class="fnl" href="#signIn">signIn</a>
         <a class="fnl" href="#completeMfa">completeMfa</a>
         <a class="fnl" href="#signInWithPage">signInWithPage</a>
+        <a class="fnl" href="#signInWithWindow">signInWithWindow</a>
         <a class="fnl" href="#handleRedirect">handleRedirect</a>
         <a class="fnl" href="#steps">Other sign-in steps</a>
         <a class="fnl" href="#accounts">Password and email</a>
@@ -244,10 +246,12 @@
         <tr class="grp"><td colspan="3">User</td></tr>
         <tr><td><a class="mono" href="#getUser">getUser()</a></td><td>The signed-in user, or <code>null</code>.</td><td class="kind">sync</td></tr>
         <tr><td><a class="mono" href="#onUserChange">onUserChange(listener)</a></td><td>Runs your listener whenever the user changes.</td><td class="kind">returns unsubscribe</td></tr>
+        <tr><td><a class="mono" href="#onSessionChange">onSessionChange(listener)</a></td><td>Tells an ended session from a sign-out.</td><td class="kind">returns unsubscribe</td></tr>
         <tr class="grp"><td colspan="3">Sign in</td></tr>
         <tr><td><a class="mono" href="#signIn">signIn(credentials)</a></td><td>Signs in with your own form.</td><td class="kind">async</td></tr>
         <tr><td><a class="mono" href="#completeMfa">completeMfa(code)</a></td><td>Finishes a sign-in that needs an MFA code.</td><td class="kind">async</td></tr>
         <tr><td><a class="mono" href="#signInWithPage">signInWithPage(options)</a></td><td>Sends the user to Identity's login page.</td><td class="kind">navigates</td></tr>
+        <tr><td><a class="mono" href="#signInWithWindow">signInWithWindow()</a></td><td>Opens Identity's login page in a small window.</td><td class="kind">async</td></tr>
         <tr><td><a class="mono" href="#handleRedirect">handleRedirect()</a></td><td>Finishes the sign-in on your callback page.</td><td class="kind">async</td></tr>
         <tr class="grp"><td colspan="3">Session</td></tr>
         <tr><td><a class="mono" href="#getToken">getToken()</a></td><td>A fresh access token for your API calls.</td><td class="kind">async</td></tr>
@@ -590,6 +594,23 @@ if (user) greet(user.fullName);</code></pre>
 unsubscribe();</code></pre>
       </article>
 
+      <article class="fn" id="onSessionChange">
+        <div class="fn-head"><h3><b>onSessionChange</b>(listener)</h3><span class="kind">returns unsubscribe</span></div>
+        <p>Calls <code>listener(change)</code> when the session starts, ends or is signed out, here or in another tab. It runs
+          before <a href="#onUserChange">onUserChange</a>. Use it to keep a page with typed data open when a session ends,
+          and to ask for a new sign-in with <a href="#signInWithWindow">signInWithWindow</a>.</p>
+        <h4>change.state</h4>
+        <div class="outs">
+          <span class="o ok">signedIn</span><span>With <code>userId</code>. It can be another user than before: do not send what the first one typed.</span>
+          <span class="o step">ended</span><span>Identity no longer accepts the session, and the user has not signed out. With <code>userId</code> and <code>reason</code>.</span>
+          <span class="o stop">signedOut</span><span>The user signed out, the account was disabled, or the page started with a session that was already over.</span>
+        </div>
+<pre><code>auth.onSessionChange(({ state }) =&gt; {
+  signInMessage.hidden = state !== 'ended';
+  if (state === 'signedOut') location.assign('/');
+});</code></pre>
+      </article>
+
       <article class="fn" id="signIn">
         <div class="fn-head"><h3><b>signIn</b>({ username, password })</h3><span class="kind">async</span></div>
         <p>Signs in with your own form. See <a href="#flow-headless">Headless sign-in</a>.</p>
@@ -660,6 +681,27 @@ if (result.kind === 'mfaRequired') showCodeField();</code></pre>
         </table>
       </article>
 
+      <article class="fn" id="signInWithWindow">
+        <div class="fn-head"><h3><b>signInWithWindow</b>()</h3><span class="kind">async</span></div>
+        <p>Opens Identity's login page in a small window, so your page stays as it is. The window comes back to your callback
+          page, and <a href="#handleRedirect">handleRedirect</a> closes it there. Call it directly in the user's click, or
+          the browser blocks the window.</p>
+        <h4>Resolves with</h4>
+        <div class="outs">
+          <span class="o ok">signedIn</span><span>With <code>user</code>.</span>
+          <span class="o stop">blocked</span><span>The browser did not open the window. Ask the user to allow pop-ups and to press again.</span>
+          <span class="o stop">cancelled</span><span>A later call took the place of this one, or the user signed out here.</span>
+          <span class="o stop">refused</span><span>As for <a href="#handleRedirect">handleRedirect</a>.</span>
+          <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached.</span>
+        </div>
+        <p>There is no answer when the user closes the window, so keep your button usable. For an app on Identity's own address,
+          pass <code>loginUrl</code>, the address of Identity's login page.</p>
+<pre><code>button.onclick = async () =&gt; {
+  const result = await auth.signInWithWindow();
+  if (result.kind === 'blocked') showHint('Allow pop-ups for this site, then try again.');
+};</code></pre>
+      </article>
+
       <article class="fn" id="handleRedirect">
         <div class="fn-head"><h3><b>handleRedirect</b>(url?)</h3><span class="kind">async</span></div>
         <p>Call it on your callback page, which Identity opens at <code>&lt;your app's RedirectUri&gt;/Auth/Token</code>. It reads the one-time code from the address (or from <code>url</code>, which an app without a page passes), exchanges it for a session,
@@ -667,6 +709,7 @@ if (result.kind === 'mfaRequired') showCodeField();</code></pre>
         <h4>Resolves with</h4>
         <div class="outs">
           <span class="o ok">signedIn</span><span>With <code>user</code> and <code>returnUrl</code>.</span>
+          <span class="o ok">window</span><span>The page is in the window of <a href="#signInWithWindow">signInWithWindow</a>, which now closes. With <code>received: false</code>, no page was waiting: tell the user to close the window.</span>
           <span class="o stop">refused</span><span><code>noCode</code>, <code>noPendingSignIn</code>, or <code>invalidCode</code> when the code is used, expired or from another device, or when the account now owes a step, such as a password change: start the sign-in again, and Identity's page asks for the step.</span>
         </div>
 <pre><code>const result = await auth.handleRedirect();

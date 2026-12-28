@@ -54,8 +54,6 @@ public static class IServiceCollectionExtensions
 
         services.TryAddScoped(sp => new IdentitySession(sp.GetRequiredService<IIdentityTokenStorage>(), sp.GetRequiredService<Microsoft.JSInterop.IJSRuntime>(), options));
 
-        services.AddScoped<MessageService>();
-
         services.TryAddScoped<AuthenticationStateProvider, ShiftIdentityAuthStateProvider>();
         services.AddTransient<TokenMessageHandler>();
         services.AddAuthorizationCore();
