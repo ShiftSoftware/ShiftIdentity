@@ -575,7 +575,8 @@ function stepRequired(result: any) {
     formOf('password')?.reset();
     show('password');
   } else if (result.step === 'mfaEnrollment' && result.canContinue && result.authenticator) {
-    part('qr').innerHTML = result.authenticator.svg.trim().startsWith('<svg') ? result.authenticator.svg : '';
+    const svg = result.authenticator.svg;
+    part('qr').innerHTML = svg.includes('<svg') ? svg.slice(svg.indexOf('<svg')) : '';
     const key = result.authenticator.secret.replace(/\s/g, '');
     const setupKey = part('setupKey');
     setupKey.dataset.key = key;
