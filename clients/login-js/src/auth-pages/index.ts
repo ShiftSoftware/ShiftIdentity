@@ -2,7 +2,7 @@ import { create } from '../index.ts';
 import { tokenDtoStore } from '../token-dto-store.ts';
 import type { LoginClient, Provider } from '../types.ts';
 import { returnFromWindow, windowAttempt } from '../window.ts';
-import { AUTH_PAGES_MARKUP } from './markup.ts';
+import { AUTH_PAGES_MARKUP, SHIFT_LOGO } from './markup.ts';
 import { applyLanguage, chooseLanguage, findSite, isLightColor, languages, loadConfig } from './settings.ts';
 import type { Site } from './settings.ts';
 import { resetState, state } from './state.ts';
@@ -96,12 +96,13 @@ async function boot(options: AuthPagesOptions) {
   state.route = state.app ? APP_ROUTES.find((route) => route === options.screen) ?? 'login' : readRoute();
   const config = options.config ?? (state.app ? {} : '/identity-auth.json');
   state.config = typeof config === 'string' ? await loadConfig(config) : config;
+  applyBranding();
   const [found] = await Promise.all([
     state.app ? { api: '', helpGuideUrl: state.config.helpGuideUrl } : findSite(state.config),
     applyLanguage(chooseLanguage(), false)
   ]);
   site = found;
-  applyBranding();
+  showLanguages();
   wire();
   translate();
 
@@ -149,17 +150,20 @@ function applyBranding() {
     state.host.style.setProperty('--primary', primaryColor);
   }
   state.host.classList.toggle('light-primary', isLightColor(getComputedStyle(state.host).getPropertyValue('--primary')));
+  // The markup has no logo of its own: the browser would show it until the host's logo has loaded.
   const image = part<HTMLImageElement>('logo');
-  if (image && typeof logo === 'string' && logo) {
-    image.src = logo;
-    image.classList.remove('shift');
-    image.alt = organization;
-    image.hidden = false;
+  if (image) {
+    const own = typeof logo === 'string' && logo;
+    image.src = own || SHIFT_LOGO;
+    image.alt = own ? organization : '';
+    image.classList.toggle('shift', !own);
   }
   if (organization || logo) setText('brandName', organization);
   if (typeof icon === 'string' && icon) restoreIcon = setIcon(icon);
   if (typeof footnote === 'string') setText('footnote', footnote);
+}
 
+function showLanguages() {
   const list = languages();
   const menu = part('languageMenu');
   if (list.length < 2 || !menu) return;
@@ -586,7 +590,8 @@ function stepRequired(result: any) {
     formOf('password')?.reset();
     show('password');
   } else if (result.step === 'mfaEnrollment' && result.canContinue && result.authenticator) {
-    part('qr').innerHTML = result.authenticator.svg.trim().startsWith('<svg') ? result.authenticator.svg : '';
+    const svg = result.authenticator.svg;
+    part('qr').innerHTML = svg.includes('<svg') ? svg.slice(svg.indexOf('<svg')) : '';
     const key = result.authenticator.secret.replace(/\s/g, '');
     const setupKey = part('setupKey');
     setupKey.dataset.key = key;

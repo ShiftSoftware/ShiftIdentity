@@ -53,6 +53,8 @@
 		<InternalsVisibleTo Include="ShiftIdentity.Tests.LongRunning" />
 		<!-- The store's Clock is internal: the system clock, unless the test host sets the fixture's. -->
 		<InternalsVisibleTo Include="ShiftIdentity.Tests" />
+		<!-- The registration of the authority gives the store the host's count in memory. -->
+		<InternalsVisibleTo Include="ShiftSoftware.ShiftIdentity.AspNetCore" />
 	</ItemGroup>
 
 	<ItemGroup>

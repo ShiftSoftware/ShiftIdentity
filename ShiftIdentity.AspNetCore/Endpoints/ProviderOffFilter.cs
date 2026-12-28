@@ -23,9 +23,9 @@ internal sealed class ProviderOffFilter : IEndpointFilter
         if (endpoint is not (AuthEndpoints.StartProviderSignIn or AuthEndpoints.ProviderCallback) || context.Arguments[0] is null)
             return next(context);
 
-        var provider = ProviderSignIn.FromRouteName(http.GetRouteValue("provider") as string)!.Value;
-
-        if (http.RequestServices.GetRequiredService<IdentityAdmissionServices>().Provider(provider) is not null)
+        // The route also takes the name in capitals, and no provider has that name.
+        if (ProviderSignIn.FromRouteName(http.GetRouteValue("provider") as string) is { } provider &&
+            http.RequestServices.GetRequiredService<IdentityAdmissionServices>().Provider(provider) is not null)
             return next(context);
 
         return ValueTask.FromResult<object?>(endpoint == AuthEndpoints.ProviderCallback

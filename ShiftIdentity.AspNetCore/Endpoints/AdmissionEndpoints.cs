@@ -64,13 +64,10 @@ internal static class AdmissionEndpoints
         {
             context.HttpContext.Response.Headers.CacheControl = "no-store";
             context.HttpContext.Response.Headers["Referrer-Policy"] = "no-referrer";
-            if (context.HttpContext.Request.Path.Value is "/api/identity/v2/security-link/open" or "/api/identity/v2/password-reset/complete" or "/api/identity/v2/email-verification/complete"
-                or "/api/identity/v2/providers/microsoft/callback" or "/api/identity/v2/providers/microsoft/complete"
-                or "/api/identity/v2/providers/google/callback" or "/api/identity/v2/providers/google/complete")
+            if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<CountedLinkRequest>() is not null)
             {
                 var admission = context.HttpContext.RequestServices.GetRequiredService<IdentityAdmissionServices>();
-                var ip = context.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-                var key = AuthThrottleKeys.For(admission.Options.OperationKey, "link", ip);
+                var key = AuthThrottleKeys.For(admission.Options.OperationKey, "link", RequestAddress.Of(context.HttpContext));
                 try
                 {
                     if (!await admission.Store.ConsumeIngressAsync(key, admission.DeliveryLimits.LinkRequestsPerIpPer15Minutes,
@@ -114,14 +111,14 @@ internal static class AdmissionEndpoints
             IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.CompleteAdministratorProviderAsync(services, context.Request.Headers.Authorization.ToString(), request, ct)));
         group.MapPost(IdentityV2Routes.MfaRecover, async (RecoverMfaRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.RecoverMfaAsync(services, request, context.Connection.RemoteIpAddress?.ToString() ?? "unknown", ct)));
+            Result(await AccountSecurityService.RecoverMfaAsync(services, request, RequestAddress.Of(context), ct)));
         group.MapPost(IdentityV2Routes.MfaRecoveryCode, async (IssueMfaRecoveryRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.IssueMfaRecoveryAsync(services, context.Request.Headers.Authorization.ToString(),
                 request with { UserID = LinkTarget(services, request.UserID, request.UserKey), UserKey = null }, ct)));
         group.MapPost(IdentityV2Routes.PasswordResetRequest, async (RequestSecurityEmail request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.RequestSecurityEmailAsync(services, request, false, context.Connection.RemoteIpAddress?.ToString() ?? "unknown", ct)));
+            Result(await AccountSecurityService.RequestSecurityEmailAsync(services, request, false, RequestAddress.Of(context), ct)));
         group.MapPost(IdentityV2Routes.EmailVerificationRequest, async (RequestSecurityEmail request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.RequestSecurityEmailAsync(services, request, true, context.Connection.RemoteIpAddress?.ToString() ?? "unknown", ct)));
+            Result(await AccountSecurityService.RequestSecurityEmailAsync(services, request, true, RequestAddress.Of(context), ct)));
         group.MapPost(IdentityV2Routes.EmailVerificationRequestCurrent, async (RequestCurrentEmailVerification? request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
             Result(await AccountSecurityService.RequestCurrentEmailVerificationAsync(services, context.Request.Headers.Authorization.ToString(), ct, request?.Language)));
         group.MapPost(IdentityV2Routes.PasswordResetAdmin, async (AdminPasswordResetRequest request, HttpContext context, IdentityAdmissionServices services, CancellationToken ct) =>
@@ -141,11 +138,11 @@ internal static class AdmissionEndpoints
             Result(await AccountSecurityService.TurnOffAccountMfaAsync(services, context.Request.Headers.Authorization.ToString(),
                 request with { UserID = LinkTarget(services, request.UserID, request.UserKey), UserKey = null }, ct)));
         group.MapPost(IdentityV2Routes.SecurityLinkOpen, async (OpenSecurityLinkRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.OpenSecurityLinkAsync(services, request, ct)));
+            Result(await AccountSecurityService.OpenSecurityLinkAsync(services, request, ct))).WithMetadata(CountedLinkRequest.Mark);
         group.MapPost(IdentityV2Routes.PasswordResetComplete, async (CompletePasswordResetRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.CompletePasswordResetAsync(services, request, ct)));
+            Result(await AccountSecurityService.CompletePasswordResetAsync(services, request, ct))).WithMetadata(CountedLinkRequest.Mark);
         group.MapPost(IdentityV2Routes.EmailVerificationComplete, async (CompleteEmailVerificationRequest request, IdentityAdmissionServices services, CancellationToken ct) =>
-            Result(await AccountSecurityService.CompleteEmailVerificationAsync(services, request, ct)));
+            Result(await AccountSecurityService.CompleteEmailVerificationAsync(services, request, ct))).WithMetadata(CountedLinkRequest.Mark);
         group.MapGet(IdentityV2Routes.Providers, (IdentityAdmissionServices services) =>
             Results.Ok(new SignInProviders(services.Microsoft is not null, services.Google is not null,
                 services.TrustedTenants.Any ? services.TrustedTenants.Domains : null)));

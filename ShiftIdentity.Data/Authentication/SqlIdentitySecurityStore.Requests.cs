@@ -112,6 +112,9 @@ public sealed partial class SqlIdentitySecurityStore
     public async Task<bool> ConsumeIngressAsync(string key, int limit, TimeSpan window, CancellationToken ct,
         string? refusalAudit = null)
     {
+        if (Memory is not null && !Memory.Allows(key, limit, Clock))
+            return false;
+
         db.ChangeTracker.Clear();
 
         // On the first refusal of a window, one audit row, which names no user, identifier or address.

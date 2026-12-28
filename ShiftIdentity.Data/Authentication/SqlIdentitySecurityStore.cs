@@ -20,6 +20,9 @@ public sealed partial class SqlIdentitySecurityStore(ShiftIdentityDbContext db) 
     /// <summary>Where the request limits read the time: the system clock, unless a test sets its own.</summary>
     internal TimeProvider Clock { get; set; } = TimeProvider.System;
 
+    /// <summary>The host's count in memory, in front of the request limits; null when only the database counts.</summary>
+    internal IngressMemory? Memory { get; init; }
+
     private AuthThrottle Throttle => new(db)
     {
         Clock = Clock,

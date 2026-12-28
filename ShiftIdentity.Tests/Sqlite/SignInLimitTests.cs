@@ -92,63 +92,50 @@ public sealed class SignInLimitTests(SqliteIdentityFixture fixture) : ExactAnswe
         Assert.Equal(AttemptsExhausted, await LoginAsync(host, Address));
     }
 
-    // The count in memory has the computer's own clock, so it lasts a second here and the fifteen minutes only in the database.
     [Fact]
     public async Task The_address_signs_in_again_after_fifteen_minutes()
     {
         fixture.SignInsPerAddress = 2;
-        fixture.SignInMemoryWindow = TimeSpan.FromSeconds(1);
 
         using var host = new IdentityHttpHost(fixture);
 
         Assert.StartsWith("200 ", await LoginAsync(host, Address));
         Assert.StartsWith("200 ", await LoginAsync(host, Address));
 
-        Clock.Advance(TimeSpan.FromMinutes(15) - TimeSpan.FromSeconds(1));
-
         // More tries than the count in memory lets through, and longer than it lasts: the database still refuses.
-        for (var i = 0; i < 15; i++)
+        for (var minute = 0; minute < 14; minute++)
         {
-            Assert.Equal(AttemptsExhausted, await LoginAsync(host, Address));
+            for (var i = 0; i < 4; i++)
+                Assert.Equal(AttemptsExhausted, await LoginAsync(host, Address));
 
-            await Task.Delay(100, Ct);
+            Clock.Advance(TimeSpan.FromMinutes(1));
         }
 
-        Clock.Advance(TimeSpan.FromSeconds(1));
+        Clock.Advance(TimeSpan.FromSeconds(59));
+        Assert.Equal(AttemptsExhausted, await LoginAsync(host, Address));
 
-        await SignsInAgainAsync(host);
+        Clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.StartsWith("200 ", await LoginAsync(host, Address));
     }
 
     [Fact]
-    public async Task Tries_the_database_could_not_count_do_not_refuse_the_address_for_long()
+    public async Task Tries_the_database_could_not_count_refuse_the_address_for_a_minute_and_no_longer()
     {
         fixture.SignInsPerAddress = 1;
-        fixture.SignInMemoryWindow = TimeSpan.FromSeconds(1);
 
         var fault = new CommitFault(conflict: false) { On = true };
 
         using var host = new IdentityHttpHost(fixture, null, null, fault);
 
-        for (var i = 0; i < 5; i++)
-            Assert.False((await LoginAsync(host, Address)).StartsWith("200 "));
+        Assert.Equal(Unavailable, await LoginAsync(host, Address));
+        Assert.Equal(Unavailable, await LoginAsync(host, Address));
 
         fault.On = false;
 
-        await SignsInAgainAsync(host);
-    }
+        Assert.Equal(AttemptsExhausted, await LoginAsync(host, Address));
 
-    private async Task SignsInAgainAsync(IdentityHttpHost host)
-    {
-        // A slow computer may take longer than the second that the count in memory lasts.
-        for (var i = 0; i < 100; i++)
-        {
-            if ((await LoginAsync(host, Address)).StartsWith("200 "))
-                return;
-
-            await Task.Delay(100, Ct);
-        }
-
-        Assert.Fail("The address was still refused.");
+        Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.StartsWith("200 ", await LoginAsync(host, Address));
     }
 
     [Fact]

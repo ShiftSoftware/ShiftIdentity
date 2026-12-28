@@ -7,6 +7,7 @@ using ShiftSoftware.ShiftEntity.Core;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Authentication;
 using ShiftSoftware.ShiftIdentity.AspNetCore.Endpoints;
 using ShiftSoftware.ShiftIdentity.Core;
+using ShiftSoftware.ShiftIdentity.Data;
 using ShiftSoftware.ShiftIdentity.Data.Authentication;
 using ShiftSoftware.TypeAuth.Core;
 
@@ -32,11 +33,17 @@ namespace Microsoft.Extensions.DependencyInjection
             services.AddSingleton(registration);
             services.TryAddSingleton(configuration);
             services.TryAddScoped<ISecurityEmailSink, HostSecurityEmailSink>();
-            services.AddScoped<IIdentitySecurityStore, SqlIdentitySecurityStore>();
 
             // One for the whole host: it remembers the addresses between requests.
+            services.AddSingleton<IngressMemory>();
+
+            services.AddScoped<IIdentitySecurityStore>(sp => new SqlIdentitySecurityStore(sp.GetRequiredService<ShiftIdentityDbContext>())
+            {
+                Memory = sp.GetRequiredService<IngressMemory>(),
+            });
+
             if (registration.SignInsPerAddress > 0)
-                services.AddSingleton(_ => new SignInLimit(registration.SignInsPerAddress, SignInLimit.DefaultMemoryWindow));
+                services.AddSingleton(new SignInLimit(registration.SignInsPerAddress));
 
             // A new session keeps the request's User-Agent, to name the device in the list.
             services.AddHttpContextAccessor();

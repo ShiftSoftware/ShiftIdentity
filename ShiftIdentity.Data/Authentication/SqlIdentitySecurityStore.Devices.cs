@@ -10,6 +10,9 @@ public sealed partial class SqlIdentitySecurityStore
 {
     public async Task<bool> IngressExhaustedAsync(string key, int limit, TimeSpan window, CancellationToken ct)
     {
+        if (Memory is not null && Memory.Refuses(key, limit, Clock))
+            return true;
+
         try
         {
             return await Throttle.ExhaustedAsync(key, limit, window, ct);

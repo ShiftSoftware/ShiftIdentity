@@ -1,4 +1,4 @@
-const SHIFT_LOGO = new URL('../../images/shift.png', import.meta.url).href;
+export const SHIFT_LOGO = new URL('../../images/shift.png', import.meta.url).href;
 
 export const AUTH_PAGES_MARKUP = `
   <main class="stage">
@@ -16,7 +16,7 @@ export const AUTH_PAGES_MARKUP = `
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
         </button>
         <div class="brand">
-          <img class="brand-logo shift" data-part="logo" src="${SHIFT_LOGO}" alt="">
+          <img class="brand-logo" data-part="logo" alt="">
           <span class="brand-name" data-part="brandName">Shift Software</span>
         </div>
       </header>

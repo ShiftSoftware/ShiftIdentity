@@ -79,11 +79,6 @@ public class SqlIdentityFixture : IAsyncLifetime
     public void UseRuntimeDeliveryLimits() => DeliveryLimits = new();
     /// <summary>The passwords one address may try, for hosts built while it is set; zero is no limit. <see cref="ResetAsync"/> sets the default.</summary>
     internal int SignInsPerAddress { get; set; } = SignInLimit.DefaultPerAddress;
-    /// <summary>
-    /// How long the count in memory lasts, on the computer's own clock, for hosts built while it is set; <see cref="ResetAsync"/>
-    /// sets the default. The window in the database is always the real one, on <see cref="Clock"/>.
-    /// </summary>
-    internal TimeSpan SignInMemoryWindow { get; set; } = SignInLimit.DefaultMemoryWindow;
     internal void UseFastPublicResponses() => DeliveryLimits = FastPublicResponses;
     public Func<DbContextOptions, ShiftIdentityDbContext>? ContextFactory { get; set; }
     internal IdentityAdmissionOptions Options { get; private set; } = null!;
@@ -281,7 +276,7 @@ public class SqlIdentityFixture : IAsyncLifetime
         await using var db = CreateContext();
         EmailSink = new LocalSecurityInbox(Clock);
         DeliveryLimits = TestDeliveryLimits;
-        SignInsPerAddress = SignInLimit.DefaultPerAddress; SignInMemoryWindow = SignInLimit.DefaultMemoryWindow;
+        SignInsPerAddress = SignInLimit.DefaultPerAddress;
         Microsoft = null; Google = null; Device = null; TrustedTenants = TrustedMicrosoftTenants.None;
         await db.Set<AuthProviderLink>().ExecuteDeleteAsync();
         await db.Set<AuthThrottleBucket>().ExecuteDeleteAsync();

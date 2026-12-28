@@ -59,6 +59,12 @@ test('the rest of a flow works by hand from a state', async () => {
 
 const shown = (screen) => page.waitForFunction((name) => document.querySelector('[data-screen].current:not(.entering)')?.dataset.screen === name, screen);
 
+test('the QR code is drawn from the picture as the server sends it, after an XML declaration', async () => {
+  await choose('enroll');
+  assert.equal(await page.locator('[data-part=qr] svg:visible').count(), 1);
+  assert.doesNotMatch(await page.locator('[data-part=qr]').innerHTML(), /<\?xml|DOCTYPE/);
+});
+
 test('a result shows one icon, and the other screens take no place on the page', async () => {
   for (const id of ['more-steps', 'mfa-locked', 'mfa-expired', 'link-verified', 'device-denied']) {
     await choose(id);
@@ -198,6 +204,59 @@ test('by default the pages carry Shift\'s brand and offer no providers', async (
   const own = await look();
   assert.notEqual(own.logo, 'shift.png');
   assert.deepEqual([own.name, own.button], ['', ['rgb(198, 40, 40)', 'rgb(255, 255, 255)']]);
+});
+
+test('a host\'s own logo never shows Shift\'s first', async () => {
+  const requests = [];
+  const listen = (request) => requests.push(new URL(request.url()).pathname);
+  let send;
+  const held = new Promise((resolve) => { send = resolve; });
+  await page.route('**/slow-logo.svg', async (route) => {
+    await held;
+    await route.fulfill({ contentType: 'image/svg+xml', body: "<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90'/>" });
+  });
+  page.on('request', listen);
+  const logo = () => page.evaluate(() => {
+    const image = document.querySelector('[data-part=logo]');
+    return { loaded: image.naturalWidth, height: image.getBoundingClientRect().height };
+  });
+  await page.goto(ORIGIN + '/pages?' + new URLSearchParams({ brand: 'own', logo: '/slow-logo.svg' }), { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-screen=signIn].current');
+  assert.deepEqual(await logo(), { loaded: 0, height: 48 });
+  send();
+  await page.waitForFunction(() => document.querySelector('[data-part=logo]').naturalWidth === 90);
+  assert.deepEqual(await logo(), { loaded: 90, height: 48 });
+  assert.deepEqual(requests.filter((path) => path === '/images/shift.png'), []);
+  page.off('request', listen);
+  await page.unroute('**/slow-logo.svg');
+  await ready();
+});
+
+test('the language button comes with its label, not before it', async () => {
+  const own = await browser.newPage();
+  let send;
+  const held = new Promise((resolve) => { send = resolve; });
+  // Identity's own page, as its README describes it.
+  await own.route('**/Identity/login', (route) => route.fulfill({
+    contentType: 'text/html',
+    body: "<script type='module'>import { mountAuthPages } from '/dist/auth-pages/index.js'; mountAuthPages();</script>"
+  }));
+  await own.route('**/identity-auth.json', (route) => route.fulfill({ json: { languages: ['en-US', 'ar-IQ'] } }));
+  await own.route('**/appsettings*.json', async (route) => {
+    await held;
+    await route.fulfill({ json: {} });
+  });
+  const button = () => own.evaluate(() => {
+    const part = document.querySelector('[data-part=language]');
+    return { hidden: part.hidden, label: part.querySelector('[data-part=languageLabel]').textContent.trim() };
+  });
+  await own.goto(ORIGIN + '/Identity/login', { waitUntil: 'domcontentloaded' });
+  await own.waitForFunction(() => document.querySelector('[data-part=logo]')?.getAttribute('src'));
+  assert.deepEqual(await button(), { hidden: true, label: '' });
+  send();
+  await own.waitForFunction(() => !document.querySelector('[data-part=language]').hidden);
+  assert.deepEqual(await button(), { hidden: false, label: 'English' });
+  await own.close();
 });
 
 test('in an app the tab icon changes while the pages show, and the app gets its own back', async () => {
