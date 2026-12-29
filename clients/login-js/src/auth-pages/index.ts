@@ -690,7 +690,8 @@ function newPasswordFailure(result: any, otherwise: () => void) {
   if (result.kind === 'refused' && result.reason === 'invalidNewPassword') {
     notice('newPassword', {
       title: PASSWORD_FAILURES[result.passwordFailure] ?? 'Choose a password that meets the password requirements and try again.',
-      text: PASSWORD_RULES
+      // The rules stand above the fields already. A markup of its own can be without them.
+      text: formOf('newPassword')?.closest('[data-screen]')?.querySelector('.hint') ? '' : PASSWORD_RULES
     });
     const input = formOf('newPassword')?.password;
     if (input) invalid(input, '');

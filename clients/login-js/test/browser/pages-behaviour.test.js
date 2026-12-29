@@ -540,7 +540,7 @@ test('the page has no white edge around it', async () => {
 // A phone with the browser's bars, a tablet in both directions, a small laptop and a desktop.
 const WINDOWS = [[390, 664], [412, 780], [768, 1024], [1024, 768], [1366, 650], [1920, 1080]];
 
-for (const lang of ['en-US', 'ar-IQ']) {
+for (const lang of ['en-US', 'ar-IQ', 'ku-IQ', 'ru-RU']) {
   test(`no screen scrolls or breaks a line without need (${lang})`, async () => {
     const queue = [...states];
     const found = [];
