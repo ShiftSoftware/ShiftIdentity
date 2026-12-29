@@ -24,6 +24,8 @@ export const AUTH_PAGES_CSS = `
   --slide: 500ms;
   --slide-ease: cubic-bezier(.2, 0, 0, 1);
   --pad-x: 2.5rem;
+  --space: 1;
+  --field: 3rem;
   --dir: 1;
   color-scheme: light;
 }
@@ -73,16 +75,17 @@ export const AUTH_PAGES_CSS = `
   position: relative;
   min-height: 100dvh;
   display: grid;
+  grid-template-columns: 100%;
   place-content: center;
   justify-items: center;
-  gap: 1.25rem;
-  padding: 1.5rem 1rem;
+  gap: calc(1.25rem * var(--space));
+  padding: calc(1.5rem * var(--space)) 1rem;
 }
 
 .login-js-auth .card {
   position: relative;
-  width: min(27rem, calc(100vw - 2rem));
-  padding: 2rem var(--pad-x) 2.25rem;
+  width: min(34rem, 100%);
+  padding: calc(2rem * var(--space)) var(--pad-x) calc(2.25rem * var(--space));
   border-radius: 1.25rem;
   background: color-mix(in srgb, var(--surface) 86%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
@@ -103,17 +106,17 @@ export const AUTH_PAGES_CSS = `
   grid-template-columns: 2.5rem 1fr 2.5rem;
   align-items: center;
   min-height: 2.5rem;
-  margin-bottom: 1.25rem;
+  margin-bottom: calc(1.25rem * var(--space));
 }
 
 .login-js-auth .brand {
   grid-column: 2;
   display: grid;
   justify-items: center;
-  gap: .375rem;
+  gap: calc(.375rem * var(--space));
 }
 
-.login-js-auth .brand-logo { height: 3rem; max-width: 12rem; object-fit: contain; }
+.login-js-auth .brand-logo { height: calc(3rem * var(--logo, 1)); max-width: 12rem; object-fit: contain; }
 .login-js-auth .brand-logo.shift { border-radius: .625rem; }
 .login-js-auth .brand-name { font-size: .8125rem; font-weight: 500; letter-spacing: .01em; color: var(--text-2); }
 
@@ -220,7 +223,7 @@ export const AUTH_PAGES_CSS = `
 }
 
 .login-js-auth .view {
-  --gap: 1rem;
+  --gap: calc(1rem * var(--space));
   display: none;
   flex-direction: column;
   gap: var(--gap);
@@ -245,7 +248,7 @@ export const AUTH_PAGES_CSS = `
 @keyframes login-js-slide-out { from { translate: 0 0; } to { translate: calc(var(--dir) * -1 * (100% + var(--pad-x))) 0; } }
 
 .login-js-auth .view > * { margin: 0; }
-.login-js-auth .view > :is(button.primary, button.secondary, .actions) { margin-top: .5rem; }
+.login-js-auth .view > :is(button.primary, button.secondary, .actions) { margin-top: calc(.5rem * var(--space)); }
 
 .login-js-auth a { transition: color var(--tap) var(--ease), background-color var(--tap) var(--ease), opacity var(--tap) var(--ease); }
 
@@ -262,16 +265,20 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .lead, .login-js-auth .hint, .login-js-auth .caution { text-align: center; color: var(--text-2); font-size: .9375rem; line-height: 1.6; }
 .login-js-auth .hint { font-size: .8125rem; }
 .login-js-auth .caution { font-size: .8125rem; padding: .75rem 1rem; border-radius: .75rem; background: var(--tint); text-align: start; }
+
+/* A text breaks only where the card is too narrow for it, and then into lines of about the same length. */
+.login-js-auth :is(h1, .lead, .hint, .caption) { text-wrap: balance; }
+.login-js-auth :is(.choice-text small, .notice-title, .notice-text) { text-wrap: pretty; }
 .login-js-auth .lead strong { color: var(--text); font-weight: 500; }
 
-.login-js-auth form { --gap: 1.75rem; display: flex; flex-direction: column; gap: var(--gap); }
+.login-js-auth form { --gap: calc(1.75rem * max(var(--space), .72)); display: flex; flex-direction: column; gap: var(--gap); }
 
 .login-js-auth .field { position: relative; display: grid; gap: .375rem; }
 .login-js-auth .field > span { font-size: .8125rem; font-weight: 500; color: var(--text-2); padding-inline: .25rem; }
 
 .login-js-auth .field input {
   width: 100%;
-  height: 3rem;
+  height: var(--field);
   padding: 0 1rem;
   border: 1px solid var(--line);
   border-radius: .625rem;
@@ -311,7 +318,7 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .field.password input::-ms-reveal, .login-js-auth .field.password input::-ms-clear { display: none; }
 
 .login-js-auth .field.code input {
-  height: 3.5rem;
+  height: calc(var(--field) + .5rem);
   text-align: center;
   font: 500 1.5rem/1 ui-monospace, "SF Mono", Consolas, monospace;
   letter-spacing: .4em;
@@ -320,7 +327,7 @@ export const AUTH_PAGES_CSS = `
 
 .login-js-auth .field.device-code input { letter-spacing: .2em; text-transform: uppercase; }
 
-.login-js-auth .field.otp input, .login-js-auth .field.otp .cells { grid-area: 2 / 1; height: 3.5rem; }
+.login-js-auth .field.otp input, .login-js-auth .field.otp .cells { grid-area: 2 / 1; height: calc(var(--field) + .5rem); }
 .login-js-auth .field.otp input, .login-js-auth .field.otp input:is(:hover, :focus) { border-color: transparent; background: transparent; box-shadow: none; color: transparent; caret-color: transparent; }
 .login-js-auth .field.otp input::selection { background: transparent; color: transparent; }
 .login-js-auth .cells { display: flex; gap: .5rem; direction: ltr; font-style: normal; pointer-events: none; transition: opacity var(--tap) var(--ease); }
@@ -373,7 +380,7 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .reveal {
   position: absolute;
   inset-inline-end: .375rem;
-  bottom: .375rem;
+  bottom: calc((var(--field) - 2.25rem) / 2);
   width: 2.25rem;
   height: 2.25rem;
   border: 0;
@@ -397,7 +404,7 @@ export const AUTH_PAGES_CSS = `
   align-items: center;
   justify-content: center;
   gap: .625rem;
-  min-height: 3rem;
+  min-height: var(--field);
   padding: 0 1.375rem;
   border-radius: 999px;
   font: 500 .9375rem/1.2 var(--font);
@@ -419,6 +426,7 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth button:disabled { cursor: default; }
 .login-js-auth :is(button.primary, button.secondary, .provider):disabled { background: color-mix(in srgb, var(--text) 8%, var(--surface)); color: var(--text-2); box-shadow: none; }
 .login-js-auth button:disabled:not(.busy) { opacity: .5; }
+.login-js-auth .provider .short { display: none; }
 .login-js-auth .provider svg { width: 1.125rem; height: 1.125rem; }
 
 .login-js-auth :is(button.primary, button.secondary, .provider)::before {
@@ -475,11 +483,12 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .notice-slot { margin-top: calc(var(--gap) * -1); }
 
 .login-js-auth .notice {
+  position: relative;
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: .75rem;
+  grid-template-columns: auto 1fr;
+  gap: .625rem;
   margin-top: var(--gap);
-  padding: .875rem 1rem;
+  padding: calc(.875rem * max(var(--space), .5)) .875rem;
   border-radius: .75rem;
   background: var(--danger-surface);
   color: var(--danger);
@@ -492,18 +501,22 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .notice-icon { width: 1.25rem; height: 1.25rem; fill: currentColor; margin-top: .0625rem; }
 .login-js-auth .notice-body { display: grid; gap: .25rem; }
 .login-js-auth .notice-title { font-weight: 500; }
+.login-js-auth .notice-body > :nth-child(1 of :not(:empty, [hidden])) { padding-inline-end: 1rem; }
 .login-js-auth .notice-text { color: color-mix(in srgb, currentColor 82%, var(--text)); }
 .login-js-auth .notice-reference { font: 500 .75rem/1.4 ui-monospace, Consolas, monospace; opacity: .8; }
 .login-js-auth .notice-title:empty, .login-js-auth .notice-text:empty, .login-js-auth .notice-reference:empty, .login-js-auth .notice-link:empty { display: none; }
 .login-js-auth .notice-link { color: inherit; font-weight: 500; }
+.login-js-auth .notice-help { justify-self: start; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; text-align: start; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
+.login-js-auth .help > div { display: grid; justify-items: center; }
 
 .login-js-auth .notice-close {
+  position: absolute;
+  top: calc(.875rem * max(var(--space), .5) - .1875rem);
+  inset-inline-end: .5rem;
   display: grid;
   place-items: center;
   width: 1.75rem;
   height: 1.75rem;
-  margin: -.25rem;
-  margin-inline-end: -.5rem;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -523,7 +536,7 @@ export const AUTH_PAGES_CSS = `
   grid-template-columns: auto 1fr;
   align-items: center;
   gap: .875rem;
-  padding: .875rem 1rem;
+  padding: calc(.875rem * var(--space)) 1rem;
   border: 1px solid var(--line);
   border-radius: .75rem;
   background: var(--surface);
@@ -547,8 +560,8 @@ export const AUTH_PAGES_CSS = `
   align-self: center;
   display: grid;
   place-items: center;
-  width: 3.5rem;
-  height: 3.5rem;
+  width: calc(3.5rem * var(--logo, 1));
+  height: calc(3.5rem * var(--logo, 1));
   border-radius: .75rem;
   background: color-mix(in srgb, var(--primary) 10%, transparent);
   color: var(--primary-ink);
@@ -562,6 +575,7 @@ export const AUTH_PAGES_CSS = `
 
 .login-js-auth .qr {
   align-self: center;
+  flex: none;
   width: 11rem;
   height: 11rem;
   padding: .625rem;
@@ -571,10 +585,12 @@ export const AUTH_PAGES_CSS = `
 }
 
 .login-js-auth .qr svg { width: 100%; height: 100%; display: block; }
+.login-js-auth .setup { display: flex; flex-direction: column; align-items: center; gap: var(--gap); }
+.login-js-auth .setup .lead { margin: 0; }
 .login-js-auth .setup-key { display: grid; gap: .375rem; justify-items: center; }
 .login-js-auth .caption { font-size: .8125rem; color: var(--text-2); }
 .login-js-auth .key-row { display: flex; align-items: center; gap: .25rem; padding: .25rem .25rem .25rem .875rem; border-radius: 999px; background: var(--tint); }
-.login-js-auth .key-row code { font: 500 .875rem/1.4 ui-monospace, Consolas, monospace; letter-spacing: .06em; word-break: break-all; }
+.login-js-auth .key-row code { font: 500 .875rem/1.4 ui-monospace, Consolas, monospace; letter-spacing: .02em; text-align: center; text-wrap: balance; }
 .login-js-auth .key-row .icon-button { width: 2.125rem; height: 2.125rem; }
 .login-js-auth .key-row .icon-button svg { width: 1.125rem; height: 1.125rem; }
 .login-js-auth .key-row .icon-button.copied { color: var(--success); }
@@ -635,9 +651,54 @@ export const AUTH_PAGES_CSS = `
 }
 
 @media (max-width: 30rem) {
-  .login-js-auth .stage { place-content: start center; padding-top: 1rem; }
-  .login-js-auth .card { --pad-x: 1.25rem; padding: 1.5rem var(--pad-x) 1.75rem; border-radius: 1.125rem; width: calc(100vw - 1.5rem); }
+  .login-js-auth { --pad-x: 1.25rem; }
+  .login-js-auth .stage { place-content: start center; padding: calc(1rem * var(--space)) .75rem; }
+  .login-js-auth .card { padding-block: calc(1.5rem * var(--space)) calc(1.75rem * var(--space)); border-radius: 1.125rem; }
   .login-js-auth h1 { font-size: 1.375rem; }
+}
+
+/* A laptop's browser shows about 600 to 750 pixels, and a small phone less. The space between the parts shrinks first. */
+@media (max-height: 56rem) {
+  .login-js-auth { --space: .8; }
+  .login-js-auth .setup { flex-direction: row; justify-content: space-between; gap: 1rem; }
+  .login-js-auth .setup .lead { text-align: start; text-wrap: pretty; }
+}
+@media (max-height: 50rem) {
+  .login-js-auth { --space: .6; --logo: .84; --field: 2.75rem; }
+  .login-js-auth .lead { font-size: .875rem; line-height: 1.5; }
+  .login-js-auth .hero-icon svg { width: 1.5rem; height: 1.5rem; }
+  .login-js-auth .qr { width: 10.5rem; height: 10.5rem; padding: .25rem; }
+}
+@media (max-height: 41.5rem) {
+  .login-js-auth { --space: .42; --logo: .72; --field: 2.625rem; }
+  .login-js-auth h1 { font-size: 1.25rem; }
+  .login-js-auth .field > span { line-height: 1.3; }
+  .login-js-auth .qr { width: 9.75rem; height: 9.75rem; }
+  .login-js-auth .brand { grid-auto-flow: column; justify-content: center; align-items: center; gap: .5rem; }
+}
+
+@media (max-height: 40rem) {
+  .login-js-auth { --space: .25; --field: 2.5rem; }
+  .login-js-auth .qr { width: 8.5rem; height: 8.5rem; }
+}
+
+@media (max-height: 50rem) {
+  .login-js-auth .providers { grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .login-js-auth .provider { padding-inline: .5rem; font-size: .875rem; }
+  /* The Arabic and Kurdish texts are longer than half a card. */
+  .login-js-auth[dir="rtl"] .provider .full { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .login-js-auth[dir="rtl"] .provider .short { display: inline; }
+}
+
+/* A phone with the browser's bars. The language moves into the empty corner of the card, and the logo stands beside the name. */
+@media (max-height: 50rem) and (max-width: 30rem) {
+  .login-js-auth .language { position: absolute; top: calc(2.5rem * var(--space)); inset-inline-end: calc(.25rem + var(--pad-x)); }
+  .login-js-auth .language-button { width: 2.5rem; padding: 0; justify-content: center; background: none; box-shadow: none; }
+  .login-js-auth .language-button svg { width: 1.375rem; height: 1.375rem; }
+  .login-js-auth .language-button .chevron { display: none; }
+  .login-js-auth .language-button span, .login-js-auth .provider .full { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .login-js-auth .provider .short { display: inline; }
+  .login-js-auth .brand { grid-auto-flow: column; justify-content: center; align-items: center; gap: .5rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

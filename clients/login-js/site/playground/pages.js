@@ -126,6 +126,8 @@ if (!query.get('state')) history.replaceState(null, '', addressOf(current, look)
 
 const identity = fakeIdentity(current.answers);
 globalThis.fetch = identity.fetch;
+globalThis.identityCalls = identity.calls;
+globalThis.identityAnswers = identity.answers;
 localStorage.removeItem('ShiftSettings');
 if (current.session) localStorage.setItem('token', storedSession);
 else localStorage.removeItem('token');

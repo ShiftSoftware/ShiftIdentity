@@ -1,14 +1,16 @@
 import { create } from '../index.ts';
 import { tokenDtoStore } from '../token-dto-store.ts';
-import type { LoginClient, Provider } from '../types.ts';
+import type { LinkPurpose, LoginClient, Provider } from '../types.ts';
 import { returnFromWindow, windowAttempt } from '../window.ts';
 import { AUTH_PAGES_MARKUP, SHIFT_LOGO } from './markup.ts';
 import { applyLanguage, chooseLanguage, findSite, isLightColor, languages, loadConfig } from './settings.ts';
 import type { Site } from './settings.ts';
+import { forgetSecrets, goBack, listenToHistory, open, reopen, returnToFirst, showFirst, startAt } from './places.ts';
 import { resetState, state } from './state.ts';
 import type { PageConfig, ResultScreen } from './state.ts';
 import { AUTH_PAGES_CSS } from './styles.ts';
-import { $, $$, bold, clearInvalid, clearNotices, closeLanguageMenu, closeNotice, drawCode, easeHeight, formOf, invalid, notice, part, setText, show, t, translateStatic, working } from './ui.ts';
+import { fillResult, refreshText } from './texts.ts';
+import { $, $$, clearInvalid, clearNotices, closeErrors, closeLanguageMenu, closeNotice, drawCode, easeHeight, formOf, invalid, notice, part, setText, show, t, translateStatic, working } from './ui.ts';
 
 export type { PageConfig };
 
@@ -45,9 +47,14 @@ const SESSION_EXPIRED = 'Your session has expired. Please log in again.';
 const TOO_MANY = 'Too many attempts. Wait a few minutes and try again.';
 const WINDOW_NOT_NEEDED = 'This sign-in window is no longer needed. You can close it.';
 const NOT_COMPLETED = 'The request could not be completed. Please try again.';
+const NOT_ACCEPTED = 'That password or code was not accepted. Try again.';
+const CODE_NOT_COMPLETE = 'That code is not complete. Enter the 8 letters shown on the device.';
 
 let site: Site = { api: '' };
+// A full code is sent by itself. A press on the button that comes just after its refusal belongs to that code.
+let codeRefused = -Infinity;
 let restoreIcon: (() => void) | null = null;
+let restoreMargin: (() => void) | null = null;
 
 const APP_ROUTES = ['login', 'device', 'requestReset', 'requestVerification'];
 
@@ -64,10 +71,14 @@ export async function mountAuthPages(options: AuthPagesOptions = {}): Promise<()
   state.host = drawn ?? (state.app && state.root instanceof HTMLElement ? state.root : document.documentElement);
 
   const unmount = () => {
+    // A host's own markup stays in the page.
+    forgetSecrets();
     controller.abort();
     drawn?.remove();
     restoreIcon?.();
     restoreIcon = null;
+    restoreMargin?.();
+    restoreMargin = null;
     if (!options.client) state.client?.dispose();
     resetState();
   };
@@ -88,6 +99,13 @@ function draw(root: ParentNode): HTMLElement {
   host.innerHTML = AUTH_PAGES_MARKUP;
   host.prepend(style);
   (root === document ? document.body : root).append(host);
+  // The browser's own margin would put a white edge around the page, and a scroll bar beside it.
+  if (root === document) {
+    const { style: page } = document.body;
+    const before = page.margin;
+    page.margin = '0';
+    restoreMargin = () => { page.margin = before; };
+  }
   state.root = host;
   return host;
 }
@@ -99,7 +117,8 @@ async function boot(options: AuthPagesOptions) {
   applyBranding();
   const [found] = await Promise.all([
     state.app ? { api: '', helpGuideUrl: state.config.helpGuideUrl } : findSite(state.config),
-    applyLanguage(chooseLanguage(), false)
+    // The language of a link from an email stays for the pages that come after it.
+    applyLanguage(chooseLanguage(), !state.app && state.query.has('lang'))
   ]);
   site = found;
   showLanguages();
@@ -117,12 +136,12 @@ async function boot(options: AuthPagesOptions) {
 
   const start: Record<string, () => unknown> = {
     login: startLogin,
-    authCode: startAuthCode,
+    authCode: () => startAuthCode(),
     device: startDevice,
     resetLink: () => startLink('reset'),
     verifyLink: () => startLink('verify'),
-    requestReset: () => startEmailRequest('reset', false),
-    requestVerification: () => startEmailRequest('verify', false)
+    requestReset: () => startAt('reset'),
+    requestVerification: () => startAt('verification')
   };
   await start[state.route]();
 }
@@ -166,7 +185,7 @@ function applyBranding() {
 function showLanguages() {
   const list = languages();
   const menu = part('languageMenu');
-  if (list.length < 2 || !menu) return;
+  if (list.length < 2 || !menu || !part('language')) return;
   part('language').hidden = false;
   menu.replaceChildren(...list.map((language) => {
     const item = document.createElement('li');
@@ -209,7 +228,10 @@ function on(action: string, listener: (event: Event) => unknown) {
 function submit(form: string, listener: (form: HTMLFormElement, event: SubmitEvent) => unknown) {
   formOf(form)?.addEventListener('submit', (event) => {
     event.preventDefault();
-    listener(event.currentTarget as HTMLFormElement, event);
+    const target = event.currentTarget as HTMLFormElement;
+    if (target.classList.contains('working') || (target.code?.value === '' && performance.now() - codeRefused < 1000)) return;
+    closeErrors(target.closest<HTMLElement>('[data-screen]')!);
+    listener(target, event);
   }, listening());
 }
 
@@ -218,7 +240,7 @@ const primaryOf = (form: HTMLFormElement) => $('button[type="submit"], button.pr
 function wire() {
   part('languageButton')?.addEventListener('click', (event) => {
     event.stopPropagation();
-    const open = part('language').classList.toggle('open');
+    const open = part('language')?.classList.toggle('open') ?? false;
     part('languageButton').setAttribute('aria-expanded', String(open));
     if (open) $('[data-part="languageMenu"] [aria-selected="true"]')?.focus();
   }, listening());
@@ -239,9 +261,16 @@ function wire() {
   }, listening());
 
   state.root.addEventListener('click', (event) => {
-    const close = (event.target as Element).closest('[data-part="noticeClose"]');
-    if (close) closeNotice(close.closest<HTMLElement>('[data-part="noticeRegion"]')!, true);
+    const pressed = (event.target as Element).closest<HTMLElement>('[data-part="noticeClose"], [data-part="noticeHelp"]');
+    if (pressed?.dataset.part === 'noticeClose') closeNotice(pressed.closest<HTMLElement>('[data-part="noticeRegion"]')!, true);
+    if (pressed?.dataset.part === 'noticeHelp') open('access');
   }, listening());
+
+  // The name of a field is its label alone. Without this, the button inside the label is read as a part of it.
+  for (const label of $$('.field > span:first-child')) {
+    label.id ||= 'label-' + Math.random().toString(36).slice(2);
+    $('input', label.parentElement!)?.setAttribute('aria-labelledby', label.id);
+  }
 
   for (const button of $$('[data-reveal]')) {
     button.setAttribute('aria-pressed', 'false');
@@ -253,9 +282,21 @@ function wire() {
     }, listening());
   }
 
-  for (const button of $$('[data-go]')) button.addEventListener('click', () => go(button.dataset.go!), listening());
-  part('back')?.addEventListener('click', () => !state.app && history.state?.authScreen ? history.back() : goBack(), listening());
-  if (!state.app) addEventListener('popstate', () => goBack(true), listening());
+  for (const button of $$('[data-go]')) button.addEventListener('click', () => button.dataset.go === 'signIn' ? toLogin() : open(button.dataset.go!), listening());
+  part('back')?.addEventListener('click', () => state.trail.length ? goBack() : toLogin(), listening());
+  on('toLogin', toLogin);
+  if (!state.app) {
+    listenToHistory({ device: placeOfDevice });
+    // A newer link from an email that opens in this tab changes only the part after the #, so the page does not load again.
+    const kind = ({ resetLink: 'reset', verifyLink: 'verify' } as const)[state.route];
+    if (kind) addEventListener('hashchange', () => {
+      if (/(^#|&)grant=/.test(location.hash)) startLink(kind);
+    }, listening());
+    // The browser can bring this page back as it was left: "Signing in…", for ever.
+    addEventListener('pageshow', (event) => {
+      if (event.persisted && state.view === 'working') location.reload();
+    }, listening());
+  }
 
   for (const input of $$<HTMLInputElement>('input[data-code="digits"]')) {
     drawCode(input);
@@ -264,7 +305,10 @@ function wire() {
     };
     for (const event of ['focus', 'click', 'keyup']) input.addEventListener(event, caretToEnd, listening());
     input.addEventListener('input', () => {
-      input.value = input.value.replace(/\D/g, '').slice(0, 8);
+      const digits = latinDigits(input.value).replace(/\D/g, '');
+      const sent = input.dataset.sent ?? '';
+      delete input.dataset.sent;
+      input.value = (digits.length > sent.length && digits.startsWith(sent) ? digits.slice(sent.length) : digits).slice(0, 8);
       drawCode(input);
       if (input.value.length === 6 && input.form && !input.form.classList.contains('working')) input.form.requestSubmit();
     }, listening());
@@ -275,8 +319,7 @@ function wire() {
   }
   for (const input of $$<HTMLInputElement>('input[data-code="device"]')) {
     input.addEventListener('input', () => {
-      const letters = input.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 8);
-      input.value = letters.length > 4 ? letters.slice(0, 4) + '-' + letters.slice(4) : letters;
+      input.value = groupLetters(deviceLetters(input.value).slice(0, 8));
     }, listening());
   }
   formOf('newPassword')?.password.addEventListener('input', (event: Event) => {
@@ -289,7 +332,7 @@ function wire() {
   on('copyKey', async (event) => {
     const button = event.currentTarget as HTMLElement;
     try {
-      await navigator.clipboard.writeText(part('setupKey').dataset.key ?? '');
+      await navigator.clipboard.writeText(part('setupKey')?.dataset.key ?? '');
       button.classList.add('copied');
       setTimeout(() => button.classList.remove('copied'), 1600);
     } catch {}
@@ -314,7 +357,8 @@ function wire() {
   });
   on('switchAccount', switchAccount);
   on('verifyEmail', submitEmailVerification);
-  on('deviceContinue', () => show('deviceAccount'));
+  on('deviceContinue', () => open('deviceAccount'));
+  on('cancelSetup', toLogin);
   on('deviceDeny', denyDevice);
   on('result', () => {
     const result = state.result;
@@ -325,7 +369,7 @@ function wire() {
 
 async function pasteCode(input: HTMLInputElement) {
   const text = await navigator.clipboard.readText().catch(() => '');
-  const code = /(?<!\d)\d{3,4}[\s-]?\d{3,4}(?!\d)/.exec(text)?.[0].replace(/\D/g, '');
+  const code = /(?<!\d)\d{3,4}[\s-]?\d{3,4}(?!\d)/.exec(latinDigits(text))?.[0].replace(/\D/g, '');
   if (!code) return invalid(input, "We couldn't paste a 6-digit code. Enter it by hand.");
   input.value = code;
   input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -334,68 +378,35 @@ async function pasteCode(input: HTMLInputElement) {
 
 function resetCode(name: string) {
   const form = formOf(name);
-  form?.reset();
-  if (form) drawCode(form.code);
+  if (!form) return;
+  form.reset();
+  delete form.code.dataset.sent;
+  drawCode(form.code);
 }
 
-function go(name: string) {
-  if (name === 'signIn') {
-    state.trail = [];
-    clearNotices();
-    return show('signIn', { back: true });
-  }
-  if (name === 'reset') {
-    state.emailMode = 'reset';
-    refreshText();
-  }
-  show(name);
+// The sign-in form. The pages of an email link and of an email request are not the sign-in page, so they go to it.
+function toLogin(): unknown {
+  if (state.home === 'signIn') return showFirst();
+  if (!state.app) return location.assign(pagePath('Identity/login', 'securityLink=cancelled'));
+  startAt('signIn', { back: true });
+  return loadProviders();
 }
 
-function goBack(fromHistory = false) {
-  const previous = state.trail.pop();
-  if (!previous) return;
-  if (!fromHistory && !state.app && history.state?.authScreen) history.back();
-  void state.client?.cancelStep();
-  show(previous, { back: true, keepTrail: true });
-}
-
-const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
-
-function refreshText() {
-  const verification = state.emailMode === 'verify';
-  setText('emailTitle', t(verification ? 'Verify your email' : 'Reset your password'));
-  setText('sentText', t(verification
-    ? 'Look for a verification email in your inbox. It may take a few minutes to arrive. Check your spam folder too.'
-    : 'Look for a password reset email in your inbox. It may take a few minutes to arrive. Check your spam folder too.'));
-  setText('passwordLead', t(state.passwordMode === 'enroll'
-    ? 'Enter your password to start setting up an authenticator app.'
-    : 'Enter the password you use now. Then you can choose a new one.'));
-  setText('newPasswordTitle', t(state.link ? 'Choose a new password' : 'You must change your password'));
-  for (const element of $$('[data-part="linkTarget"]')) {
-    element.textContent = state.link?.maskedTarget ?? '';
-    element.hidden = !state.link?.maskedTarget;
+// Only the host's own answer names this address. Anything but a plain web address is not followed.
+function webAddress(value: string | null): string | null {
+  try {
+    const address = new URL(value ?? '');
+    return ['http:', 'https:'].includes(address.protocol) && !address.username && !address.password ? address.href : null;
+  } catch {
+    return null;
   }
-  if (state.device) {
-    bold('deviceQuestion', '{0} is asking to sign in.', state.device.clientName);
-    setText('deviceAccountTitle', t('Which account should {0} use?', state.device.clientName));
-    setText('deviceCode', state.device.userCode);
-  }
-  if (state.appCode) {
-    const user = state.client?.getUser();
-    const name = user?.fullName || user?.username || '';
-    setText('consentTitle', t('The app is trying to access your account', state.appCode.appName));
-    setText('consentApp', initial(state.appCode.appName));
-    setText('consentUser', initial(name || '?'));
-    bold('consentAccount', 'Signed in as {0}', name);
-  }
-  if (state.result) fillResult(state.result);
 }
 
 function unavailableNotice(screen: string, result: any, reference = 'LOGIN-SERVICE') {
   notice(screen, { title: UNREACHABLE, text: CHECK_CONNECTION, reference: result?.status ? reference + '-' + result.status : reference });
 }
 
-const returnPath = () => localReturnPath(state.providerReturnUrl || (state.app ? state.returnUrl : state.query.get('ReturnUrl')));
+const returnPath = () => localReturnPath(state.providerReturnUrl || (state.app ? state.returnUrl : queryValue('ReturnUrl', 'returnUrl')));
 
 function finishSignIn(replace = false) {
   const target = returnPath();
@@ -407,7 +418,8 @@ function finishSignIn(replace = false) {
       if (!received) showResult({ tone: 'success', title: WINDOW_NOT_NEEDED, text: '', action: 'Close', onAction: () => close() });
     });
   }
-  if (replace) location.replace(target);
+  // A step is an entry of its own in the browser's history. Back from the app would stop at it, so the app replaces it.
+  if (replace || state.trail.length) location.replace(target);
   else location.assign(target);
 }
 
@@ -426,6 +438,8 @@ function pagePath(route: string, query = '') {
   return location.pathname + '?' + params;
 }
 
+// An Arabic keyboard types ٠ to ٩, and a Persian one ۰ to ۹.
+const latinDigits = (text: string) => text.replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15));
 const queryValue = (...names: string[]) => names.map((name) => state.query.get(name)).find((value) => value !== null) ?? null;
 
 function showWorking(title: string) {
@@ -434,44 +448,30 @@ function showWorking(title: string) {
 }
 
 function showResult(result: ResultScreen) {
+  forgetSecrets();
   state.result = result;
   fillResult(result);
   show('result');
 }
 
-function fillResult(result: ResultScreen) {
-  const icon = part('resultIcon');
-  if (icon) {
-    icon.className = icon.className.replace(/\b(success|danger)\b/g, '').trim() + ' ' + result.tone;
-    const shown = result.icon ?? result.tone;
-    for (const svg of $$('[data-icon]', icon)) svg.toggleAttribute('hidden', svg.dataset.icon !== shown);
-  }
-  setText('resultTitle', t(result.title));
-  if (result.bold) bold('resultText', result.text, ...result.bold);
-  else setText('resultText', result.raw ? result.text : t(result.text));
-  setText('resultAction', t(result.action));
-}
-
 async function startLogin() {
   const providerReturn = /(^#|&)(microsoft|google)(-error)?=/.test(location.hash);
-  const view = state.query.get('view');
   const link = state.query.get('securityLink');
 
   if (state.app && state.query.get('AuthCode')) return catchPageReturn();
 
-  if (!providerReturn && state.client.getUser()) {
+  // Sent here by the page of an email link. The open session can be another user's, so the form and its message come first.
+  if (!providerReturn && !link && state.client.getUser()) {
     const token = await state.client.getToken();
     if (token.kind === 'tokenAvailable') return finishSignIn(true);
   }
 
   if (providerReturn) return catchProviderReturn();
 
+  if (reopen()) return loadProviders();
   await showSignIn();
   if (link === 'reset') notice('signIn', { text: 'Password reset. Sign in with your new password.', tone: 'success', slot: 'info' });
   if (link === 'verification') notice('signIn', { text: 'Your email is verified. You can now sign in.', tone: 'success', slot: 'info' });
-  if (view === 'access' || view === 'recovery') show(view);
-  if (view === 'reset') go('reset');
-  if (view === 'verification') startEmailRequest('verify', true);
 }
 
 async function catchProviderReturn() {
@@ -479,7 +479,7 @@ async function catchProviderReturn() {
   if (!refused) showWorking('Signing in…');
   const [result] = await Promise.all([state.client.handleProviderReturn(), refused ? showSignIn() : loadProviders()]);
   history.replaceState(history.state, '', location.pathname + location.search);
-  if (!result) return show('signIn', { back: true });
+  if (!result) return startAt('signIn', { back: true });
   state.providerReturnUrl = result.returnUrl;
   await afterSignInAttempt(result, result.provider);
 }
@@ -494,7 +494,8 @@ async function loadProviders() {
 
 async function showSignIn() {
   const providers = loadProviders();
-  show('signIn');
+  if (state.home === 'signIn') showFirst();
+  else startAt('signIn');
   await providers;
 }
 
@@ -507,10 +508,10 @@ async function submitSignIn(form: HTMLFormElement) {
   clearNotices('signIn');
 
   const domain = username.includes('@') ? username.slice(username.lastIndexOf('@') + 1).toLowerCase() : '';
-  if (domain && state.providers.microsoftDomains.some((item) => item.toLowerCase() === domain)) {
-    return signInFailure({ kind: 'refused', reason: 'passwordSignInDisabled' });
-  }
-  const result: any = await working(primaryOf(form), () => state.client.signIn({ username, password }));
+  const microsoftOnly = !!domain && state.providers.microsoftDomains.some((item) => item.toLowerCase() === domain);
+  const result: any = await working(primaryOf(form), async () => microsoftOnly
+    ? { kind: 'refused', reason: 'passwordSignInDisabled' }
+    : state.client.signIn({ username, password }));
   await afterSignInAttempt(result);
 }
 
@@ -521,7 +522,7 @@ async function afterSignInAttempt(result: any, provider: string | null = null): 
       return signedIn();
     case 'mfaRequired':
       resetCode('mfa');
-      return show('mfa');
+      return open('mfa');
     case 'stepRequired':
       return stepRequired(result);
     case 'returnToLogin':
@@ -536,7 +537,6 @@ async function afterSignInAttempt(result: any, provider: string | null = null): 
 function signInFailure(result: any) {
   const provider = state.provider;
   const reason: string = result.kind === 'temporarilyUnavailable' ? 'unavailable' : result.reason;
-  const providerName = provider === 'google' ? 'Google' : 'Microsoft';
   const passwords = ['invalidProof', 'accountUnavailable'];
   const message = ({
     unavailable: UNREACHABLE,
@@ -545,7 +545,7 @@ function signInFailure(result: any) {
     providerAccountNotFound: provider === 'google' ? "No account uses this Google account's email." : "No account uses this Microsoft account's email.",
     providerEmailUnverified: provider === 'google' ? "Google can't confirm this account's email." : "Microsoft didn't confirm this account's email."
   } as Record<string, string>)[reason] ?? (reason === 'accountUnavailable' && provider ? "This account can't sign in."
-    : provider ? providerName + " sign-in didn't complete."
+    : provider ? (provider === 'google' ? "Google sign-in didn't complete." : "Microsoft sign-in didn't complete.")
       : passwords.includes(reason) ? 'Username or password is incorrect.'
         : reason === 'attemptsExhausted' ? TOO_MANY
           : "We couldn't sign you in.");
@@ -557,11 +557,13 @@ function signInFailure(result: any) {
     providerEmailUnverified: 'Sign in with your username and password instead.'
   } as Record<string, string>)[reason] ?? (reason === 'accountUnavailable' && provider ? 'Contact your administrator.'
     : provider ? 'Try again. If the problem continues, share this error reference with your administrator.'
-      : [...passwords, 'attemptsExhausted'].includes(reason) ? 'Try again, or get help accessing your account.'
+      : reason === 'attemptsExhausted' ? ''
+        : passwords.includes(reason) ? 'Try again, or get help accessing your account.'
         : 'Try again in a moment. If the problem continues, share this error reference with your administrator.');
   const reference = reason === 'unavailable' ? 'LOGIN-SERVICE' : provider ? provider.toUpperCase() + '-' + reason.toUpperCase() : 'LOGIN-REFUSED';
   const guide = site.helpGuideUrl ? { text: 'Read the sign-in guide', href: site.helpGuideUrl } : null;
-  notice('signIn', { title: message, text: hint, reference, link: guide });
+  notice('signIn', { title: message, text: hint, reference, link: guide, help: true });
+  if (!provider && passwords.includes(reason) && matchMedia('(pointer: fine)').matches) formOf('signIn')?.password.focus();
 }
 
 function resetNewPassword() {
@@ -583,44 +585,39 @@ function stepRequired(result: any) {
     refreshText();
     const form = resetNewPassword();
     if (form?.username) form.username.value = state.username;
-    show('newPassword');
+    open('newPassword');
   } else if (result.step === 'password' && result.canContinue) {
     state.passwordMode = result.purpose === 'mfaEnrollment' ? 'enroll' : 'change';
     refreshText();
     formOf('password')?.reset();
-    show('password');
+    open('password');
   } else if (result.step === 'mfaEnrollment' && result.canContinue && result.authenticator) {
     const svg = result.authenticator.svg;
-    part('qr').innerHTML = svg.includes('<svg') ? svg.slice(svg.indexOf('<svg')) : '';
+    const picture = part('qr');
+    if (picture) picture.innerHTML = svg.includes('<svg') ? svg.slice(svg.indexOf('<svg')) : '';
     const key = result.authenticator.secret.replace(/\s/g, '');
     const setupKey = part('setupKey');
-    setupKey.dataset.key = key;
-    setupKey.textContent = key.replace(/(.{4})/g, '$1 ').trim();
+    if (setupKey) {
+      setupKey.dataset.key = key;
+      setupKey.textContent = key.replace(/(.{4})/g, '$1 ').trim();
+    }
     resetCode('enroll');
-    show('enroll');
+    open('enroll');
     if (result.purpose === 'mfaRecovery' || result.purpose === 'login') {
       notice('enroll', { text: 'You must set up two-factor authentication to continue', tone: 'info' });
     }
   } else if (result.step === 'emailVerification') {
-    show('verifyStep');
+    open('verifyStep');
   } else if (result.step === 'mfaRecovery') {
-    showResult({
-      tone: 'danger',
-      title: 'Authenticator recovery is required',
-      text: 'An administrator reset your authenticator app. Ask them for a recovery code. The next time you sign in, you enter it with your password and then set up a new authenticator app.',
-      action: 'Recover your authenticator app',
-      onAction: () => {
-        state.trail = ['signIn'];
-        show('recovery', { keepTrail: true });
-      }
-    });
+    open('recovery');
+    notice('recovery', { text: 'Authenticator recovery is required', tone: 'info' });
   } else {
     showResult({
       tone: 'danger',
       title: 'Additional authentication required',
       text: purposeText[result.purpose] ?? 'Additional account verification is required before signing in.',
       action: 'Back to login',
-      onAction: () => go('signIn')
+      onAction: toLogin
     });
   }
   if (state.view === 'result' || !state.view) return;
@@ -632,20 +629,29 @@ function stepRequired(result: any) {
 }
 
 async function signedIn() {
-  if (state.route === 'authCode') return issueAppCode();
+  forgetSecrets();
+  if (state.route === 'authCode') {
+    state.finished = true;
+    returnToFirst();
+    return issueAppCode();
+  }
   finishSignIn();
 }
 
 async function submitCode(form: HTMLFormElement, screen: string, send: (code: string) => Promise<unknown>) {
   drawCode(form.code);
-  const code = form.code.value.trim();
+  const code = latinDigits(form.code.value.trim());
   if (!/^\d{6,8}$/.test(code)) return invalid(form.code, 'Enter the code the app shows, using digits only.');
   clearNotices(screen);
   const result = await working(primaryOf(form), () => send(code));
   stepFailureOr(screen, result, () => {
-    notice(screen, { title: 'That password or code was not accepted. Try again.' });
+    notice(screen, { title: NOT_ACCEPTED });
+    resetCode(screen);
+    codeRefused = performance.now();
     form.code.focus();
   });
+  // The person can send the same code again. The first digit of a new one takes its place.
+  if ((result as any).kind === 'temporarilyUnavailable') form.code.dataset.sent = code;
 }
 
 async function submitPassword(form: HTMLFormElement) {
@@ -653,7 +659,7 @@ async function submitPassword(form: HTMLFormElement) {
   clearNotices('password');
   const result = await working(primaryOf(form), () => state.client.confirmPassword(form.password.value));
   stepFailureOr('password', result, () => {
-    notice('password', { title: 'That password or code was not accepted. Try again.' });
+    notice('password', { title: NOT_ACCEPTED });
     form.password.focus();
   });
 }
@@ -674,7 +680,7 @@ async function submitNewPassword(form: HTMLFormElement) {
       await showSignIn();
       return notice('signIn', { text: 'Password reset. Sign in with your new password.', tone: 'success', slot: 'info' });
     }
-    return newPasswordFailure(result, () => linkFailure(result));
+    return newPasswordFailure(result, () => linkFailure(result, 'The change could not be confirmed. The link may have expired or been replaced. Request a new link; if you just reset your password, try signing in with the new password first.'));
   }
   const result = await working(primaryOf(form), () => state.client.changePassword(password));
   stepFailureOr('newPassword', result, () => {});
@@ -687,7 +693,7 @@ function newPasswordFailure(result: any, otherwise: () => void) {
       text: PASSWORD_RULES
     });
     const input = formOf('newPassword')?.password;
-    if (input) invalid(input);
+    if (input) invalid(input, '');
     return;
   }
   if (result.kind === 'temporarilyUnavailable') return unavailableNotice('newPassword', result);
@@ -702,7 +708,7 @@ function stepFailureOr(screen: string, result: any, onWrongCode: () => void) {
   const text = result.reason === 'attemptsExhausted' ? TOO_MANY
     : result.reason === 'expired' || result.reason === 'noPendingSignIn' ? SESSION_EXPIRED
       : 'Sign-in could not be completed. Try again.';
-  showResult({ tone: 'danger', title: "We couldn't sign you in.", text, action: 'Back to login', onAction: () => go('signIn') });
+  showResult({ tone: 'danger', title: "We couldn't sign you in.", text, action: 'Back to login', onAction: toLogin });
 }
 
 async function submitRecovery(form: HTMLFormElement) {
@@ -710,6 +716,7 @@ async function submitRecovery(form: HTMLFormElement) {
     if (!form[name].value.trim()) return invalid(form[name]);
   }
   clearNotices('recovery');
+  state.username = form.username.value.trim();
   const result: any = await working(primaryOf(form), () => state.client.recoverAuthenticator({
     username: form.username.value, password: form.password.value, recoveryCode: form.code.value
   }));
@@ -722,35 +729,29 @@ async function submitRecovery(form: HTMLFormElement) {
   await afterSignInAttempt(result);
 }
 
-function startEmailRequest(mode: 'reset' | 'verify', fromSignIn: boolean) {
-  state.emailMode = mode;
-  refreshText();
-  if (fromSignIn) return show('reset');
-  state.trail = [];
-  show('reset', { keepTrail: true });
-}
+// The language on the page now: the person can have changed it after the client was made.
+const emailLanguage = () => ({ language: state.language?.culture });
 
 async function submitEmailRequest(form: HTMLFormElement) {
   const identifier = form.identifier.value.trim();
   if (!identifier) return invalid(form.identifier, 'Enter your username or saved email address.');
   clearNotices('reset');
   const send = state.emailMode === 'verify' ? state.client.requestEmailVerification : state.client.requestPasswordReset;
-  emailResult('reset', await working(primaryOf(form), () => send(identifier)));
+  emailResult('reset', await working(primaryOf(form), () => send(identifier, emailLanguage())));
 }
 
 async function sendVerificationFromStep(event: Event) {
+  // After Microsoft or Google the page does not know the name of the account, so the person types it.
+  if (!state.username) return open('verification');
   state.emailMode = 'verify';
   refreshText();
   clearNotices('verifyStep');
-  const result = await working(event.currentTarget as HTMLElement, () => state.client.requestEmailVerification(state.username));
+  const result = await working(event.currentTarget as HTMLElement, () => state.client.requestEmailVerification(state.username, emailLanguage()));
   emailResult('verifyStep', result);
 }
 
 function emailResult(screen: string, result: any) {
-  if (result.kind === 'emailRequested') {
-    state.trail = [];
-    return show('sent');
-  }
+  if (result.kind === 'emailRequested') return show('sent');
   if (result.kind === 'temporarilyUnavailable') return notice(screen, { title: 'Email requests are unavailable right now. Please wait and try again.' });
   notice(screen, { title: result.reason === 'attemptsExhausted' ? TOO_MANY : NOT_COMPLETED });
 }
@@ -769,7 +770,7 @@ async function catchPageReturn() {
 async function startProvider(button: HTMLElement) {
   clearNotices('signIn');
   const provider = button.dataset.provider as Provider;
-  const returnUrl = state.route === 'authCode' ? location.pathname.replace(/^\/+/, '') + location.search : state.query.get('ReturnUrl') ?? '';
+  const returnUrl = state.route === 'authCode' ? location.pathname.replace(/^\/+/, '') + location.search : queryValue('ReturnUrl', 'returnUrl') ?? '';
   await working(button, async () => {
     const result = state.app
       ? await state.client.signInWithPage({ returnUrl: localReturnPath(state.returnUrl) })
@@ -791,13 +792,13 @@ function appRequest() {
   };
 }
 
-async function startAuthCode() {
+async function startAuthCode({ again = false } = {}) {
   endSessionOnRequest();
   const request = appRequest();
   if (!request.appId || !request.codeChallenge) {
     return showResult({ tone: 'danger', title: "We couldn't sign you in.", text: NOT_COMPLETED, action: 'Go to login', onAction: () => location.assign(pagePath('Identity/login')) });
   }
-  if (!state.client.getUser()) return showSignIn();
+  if (!state.client.getUser()) return !again && reopen() ? loadProviders() : showSignIn();
   showWorking('Signing in…');
   const renewed = await state.client.getToken({ renew: true });
   if (renewed.kind === 'signInRequired') return sessionExpired();
@@ -823,6 +824,7 @@ async function sessionExpired() {
 }
 
 async function issueAppCode() {
+  state.finished = true;
   showWorking('Signing in…');
   state.appCodeUser = state.client.getUser()?.id;
   const result = await state.client.createAppCode(appRequest());
@@ -847,7 +849,7 @@ async function allowApp(event: Event) {
   await working(event.currentTarget as HTMLElement, async () => {
     // The code belongs to the user who was signed in when the page opened. Another tab may have signed out since.
     const token = await state.client.getToken();
-    if (token.kind === 'signInRequired' || state.client.getUser()?.id !== state.appCodeUser) return startAuthCode();
+    if (token.kind === 'signInRequired' || state.client.getUser()?.id !== state.appCodeUser) return startAuthCode({ again: true });
     location.assign(state.appCode!.callbackUrl);
     await cameBack();
   });
@@ -861,18 +863,33 @@ async function switchAccount() {
 }
 
 async function startLink(kind: 'reset' | 'verify') {
+  startAt('link', { hidden: true });
   const fragment = new URLSearchParams(location.hash.slice(1));
   const grant = fragment.get('grant');
   const purpose = fragment.get('purpose') ?? '';
   history.replaceState(history.state, '', location.pathname + location.search);
-  const purposes: Record<string, 'emailVerify' | 'passwordResetEmail' | 'passwordResetManual'> = kind === 'verify'
+  const purposes: Record<string, LinkPurpose> = kind === 'verify'
     ? { EmailVerify: 'emailVerify' }
     : { PasswordResetEmail: 'passwordResetEmail', PasswordResetManual: 'passwordResetManual' };
-  if (!grant || !purposes[purpose]) return linkFailure({ kind: 'refused', reason: 'invalidGrant' }, kind);
+  if (!grant || !purposes[purpose]) return linkFailure({ kind: 'refused', reason: 'invalidGrant' }, LINK_ENDED, kind);
+  return openLink({ grant, purpose: purposes[purpose] }, kind);
+}
 
+/** The answer, unless the person has left the screen that waits for it. */
+async function unlessLeft<T>(answer: Promise<T>): Promise<T> {
+  const { left, signal } = state;
+  const result = await answer;
+  return left === state.left && !signal.aborted ? result : new Promise<T>(() => {});
+}
+
+async function openLink(link: { grant: string; purpose: LinkPurpose }, kind: 'reset' | 'verify'): Promise<unknown> {
   showWorking('Checking your link…');
-  const result = await state.client.openSecurityLink({ grant, purpose: purposes[purpose] });
-  if (result.kind !== 'linkOpened') return linkFailure(result, kind);
+  const result = await unlessLeft(state.client.openSecurityLink(link));
+  if (result.kind === 'temporarilyUnavailable') {
+    // The secret of the link is no longer in the address, so a reload could not open it.
+    return showResult({ tone: 'danger', title: UNREACHABLE, text: CHECK_CONNECTION, action: 'Retry', onAction: () => openLink(link, kind) });
+  }
+  if (result.kind !== 'linkOpened') return linkFailure(result, LINK_ENDED, kind);
   state.link = result;
   refreshText();
   if (kind === 'verify') return show('linkVerify');
@@ -880,17 +897,16 @@ async function startLink(kind: 'reset' | 'verify') {
   show('newPassword');
 }
 
-function linkFailure(result: any, kind: 'reset' | 'verify' = state.link?.purpose === 'emailVerify' ? 'verify' : 'reset') {
+const LINK_ENDED = 'This link is invalid, expired or has been replaced. Request a new link.';
+
+function linkFailure(result: any, text = LINK_ENDED, kind: 'reset' | 'verify' = 'reset') {
   state.link = null;
-  if (result.kind === 'temporarilyUnavailable') {
-    return showResult({ tone: 'danger', title: UNREACHABLE, text: 'The link could not be opened. Please reopen it and try again.', action: 'Retry', onAction: () => location.reload() });
-  }
   showResult({
     tone: 'danger',
     title: "This link can't be used",
-    text: 'This link is invalid, expired or has been replaced. Request a new link.',
+    text,
     action: 'Request a new link',
-    onAction: () => startEmailRequest(kind, false)
+    onAction: () => startAt(kind === 'verify' ? 'verification' : 'reset')
   });
 }
 
@@ -899,38 +915,75 @@ async function submitEmailVerification(event: Event) {
   const handle = state.link?.handle ?? '';
   const result: any = await working(event.currentTarget as HTMLElement, () => state.client.completeEmailVerification(handle));
   if (result.kind === 'emailVerified') {
-    const target = result.redirectUrl;
+    const target = webAddress(result.redirectUrl);
     state.link = null;
-    return showResult({
+    showResult({
       tone: 'success',
       title: 'Email verified',
       text: 'Your email is verified. You can now sign in.',
-      action: 'Go to login',
-      onAction: () => location.assign(target || pagePath('Identity/login', 'securityLink=verification'))
+      action: target ? 'Continue' : 'Go to login',
+      onAction: () => location.assign(target ?? pagePath('Identity/login', 'securityLink=verification'))
     });
+    // The host names the page that comes after a verification, so nobody has to press for it.
+    if (target) location.replace(target);
+    return;
   }
   if (result.kind === 'temporarilyUnavailable') return unavailableNotice('linkVerify', result);
-  linkFailure(result, 'verify');
+  linkFailure(result, 'Verification could not be confirmed. The link may have expired or been replaced. Request a new link.', 'verify');
+}
+
+const deviceLetters = (text: string) => text.toUpperCase().replace(/[^A-Z]/g, '');
+const groupLetters = (letters: string) => letters.length > 4 ? letters.slice(0, 4) + '-' + letters.slice(4) : letters;
+
+// The device's own code is in the address. A code that somebody decided on, or that is not on this page yet, is read again.
+function placeOfDevice(place: string | undefined): string | null {
+  state.query = new URLSearchParams(location.search);
+  const code = deviceLetters(state.query.get('code') ?? '');
+  if (!code) return 'deviceEntry';
+  if (state.device?.state === 'pending' && deviceLetters(state.device.userCode) === code) return place === 'deviceAccount' ? place : 'deviceCheck';
+  void startDevice();
+  return null;
 }
 
 async function startDevice() {
-  const code = (state.query.get('code') ?? '').toUpperCase().replace(/[^A-Z]/g, '');
-  if (!DEVICE_LETTERS.test(code)) return show('deviceEntry');
+  const code = deviceLetters(state.query.get('code') ?? '');
+  startAt('deviceEntry', { hidden: true });
+  if (!state.app) state.trail = history.state?.authTrail ?? [];
   const form = formOf('device');
-  if (form) form.code.value = code.slice(0, 4) + '-' + code.slice(4);
+  if (form) form.code.value = groupLetters(code.slice(0, 8));
+  if (!code) return show('deviceEntry');
+  if (!DEVICE_LETTERS.test(code)) {
+    show('deviceEntry');
+    return notice('deviceEntry', { title: CODE_NOT_COMPLETE });
+  }
   showWorking('Checking the code…');
-  deviceAnswer(await state.client.readDevice(code), 'deviceEntry');
+  deviceAnswer(await unlessLeft(state.client.readDevice(code)), 'deviceEntry');
 }
 
 async function submitDeviceCode(form: HTMLFormElement) {
-  const code = form.code.value.toUpperCase().replace(/[^A-Z]/g, '');
+  const code = deviceLetters(form.code.value);
+  if (!code) return invalid(form.code, 'Enter the code shown on the device.');
+  if (!DEVICE_LETTERS.test(code)) {
+    notice('deviceEntry', { title: CODE_NOT_COMPLETE });
+    return form.code.focus();
+  }
   clearNotices('deviceEntry');
-  if (!DEVICE_LETTERS.test(code)) return invalid(form.code, 'Enter the code shown on the device.');
-  deviceAnswer(await working(primaryOf(form), () => state.client.readDevice(code)), 'deviceEntry');
+  deviceAnswer(await working(primaryOf(form), () => state.client.readDevice(code)), 'deviceEntry', code);
 }
 
-function deviceAnswer(result: any, screen: string) {
-  const unusable = (text: string) => showResult({ tone: 'danger', icon: 'device', title: "This code can't be used", text, action: 'Enter another code', onAction: resetDevice });
+function deviceAddress(code: string | null) {
+  const address = new URL(location.href);
+  if (code) address.searchParams.set('code', groupLetters(code));
+  else address.searchParams.delete('code');
+  return address.href;
+}
+
+function deviceAnswer(result: any, screen: string, typed?: string) {
+  const unusable = (text: string) => {
+    // Back reads the code again.
+    state.device = null;
+    showResult({ tone: 'danger', icon: 'device', title: "This code can't be used", text, action: 'Enter another code', onAction: resetDevice });
+  };
   const say = (title: string) => {
     if (state.view !== screen) show(screen);
     notice(screen, { title });
@@ -940,7 +993,11 @@ function deviceAnswer(result: any, screen: string) {
     refreshText();
     if (result.state === 'pending') {
       formOf('deviceAccount')?.reset();
-      return show('deviceCheck');
+      // A typed code goes into the address, so that a reload and Back work as they do for a scanned one.
+      if (typed) return open('deviceCheck', { address: deviceAddress(typed) });
+      // The person had already pressed Continue for this code.
+      state.place = (state.app ? state.place : history.state?.authPlace) === 'deviceAccount' ? 'deviceAccount' : 'deviceCheck';
+      return show(state.place);
     }
     if (result.state === 'approved' && screen === 'deviceAccount') {
       return showResult({ tone: 'success', title: 'Done', text: '{0} is signed in as {1}.', bold: [result.clientName, result.accountName ?? ''], action: 'Enter another code', onAction: resetDevice });
@@ -971,14 +1028,24 @@ function deviceAnswer(result: any, screen: string) {
     return say("We couldn't find that code. Check the code on the device and try again.");
   }
   if (['expired', 'expiredToken', 'accessDenied'].includes(result.reason)) return unusable(messages[result.reason]);
+  // Somebody else decided first, or the device is gone: say what the code is now.
+  if (screen !== 'deviceEntry' && !messages[result.reason] && state.device) {
+    return void readDeviceAgain(state.device.userCode).then(() => {
+      if (state.view === 'deviceCheck' || state.view === 'deviceAccount') notice(state.view, { title: NOT_COMPLETED });
+    });
+  }
   say(messages[result.reason] ?? NOT_COMPLETED);
+}
+
+async function readDeviceAgain(userCode: string) {
+  showWorking('Checking the code…');
+  deviceAnswer(await unlessLeft(state.client.readDevice(userCode)), 'deviceEntry');
 }
 
 function resetDevice() {
   state.device = null;
   formOf('device')?.reset();
-  if (!state.app) history.replaceState(null, '', pagePath('Identity/device'));
-  show('deviceEntry', { back: true });
+  open('deviceEntry', { address: deviceAddress(null) });
 }
 
 async function denyDevice(event: Event) {

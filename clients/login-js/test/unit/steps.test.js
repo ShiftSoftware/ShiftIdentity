@@ -51,6 +51,29 @@ test('MFA during a password change goes to the password-change route', async () 
   assert.equal(identity.calls[1].path, V2 + 'password-change/mfa');
 });
 
+test('a late answer to an older sign-in changes nothing in the newer one', async () => {
+  for (const [late, cancelled] of [[refused(4), ['h-first']], [session(), ['h-first']], [step(1, 4), ['h-first', 'h-1']]]) {
+    let answerFirst;
+    const { auth, identity, storage } = client({
+      [V2 + 'login']: [step(0, 1, { Handle: 'h-first' }), step(0, 1, { Handle: 'h-second' })],
+      [V2 + 'login/mfa']: [() => new Promise((resolve) => { answerFirst = () => resolve(late); }), session()],
+      [V2 + 'operations/cancel']: [{ status: 200, body: { kind: 'cancelled' } }]
+    });
+    await auth.signIn({ username: 'jane', password: 'pw' });
+    const first = auth.completeMfa('111111');
+    await auth.cancelStep();
+    await auth.signIn({ username: 'bob', password: 'pw' });
+    answerFirst();
+    assert.deepEqual(await first, { kind: 'refused', reason: 'noPendingSignIn' });
+    assert.equal(auth.getUser(), null);
+    assert.equal(storage.getItem('token'), null);
+    assert.equal((await auth.completeMfa('222222')).kind, 'signedIn');
+    const sent = (path) => identity.calls.filter((call) => call.path === V2 + path).map((call) => call.headers.Authorization.replace('Operation ', ''));
+    assert.deepEqual(sent('operations/cancel'), cancelled);
+    assert.deepEqual(sent('login/mfa'), ['h-first', 'h-second']);
+  }
+});
+
 test('a step for another screen, or an expired one, is refused without a request', async () => {
   const { auth, identity, time } = client({ [V2 + 'login']: [step(1, 4, { ExpiresAt: new Date(1_000_000 + 60_000).toISOString() })] });
   await auth.signIn({ username: 'jane', password: 'pw' });
@@ -78,6 +101,18 @@ test('cancelStep cancels the operation on the server', async () => {
   await auth.cancelStep();
   assert.equal(identity.calls[1].headers.Authorization, 'Operation h-1');
   assert.deepEqual(await auth.changePassword('x'), { kind: 'refused', reason: 'noPendingSignIn' });
+});
+
+test('cancelStep says whether the step is really over', async () => {
+  const cancel = async (answer) => {
+    const { auth } = client({ [V2 + 'login']: [step(1, 4)], [V2 + 'operations/cancel']: [answer] });
+    await auth.signIn({ username: 'jane', password: 'pw' });
+    return auth.cancelStep();
+  };
+  assert.equal(await cancel({ status: 200, body: { kind: 'cancelled' } }), true);
+  assert.equal(await cancel(refused(4)), false);
+  assert.equal(await cancel(() => { throw new TypeError('Failed to fetch'); }), false);
+  assert.equal(await client({}).auth.cancelStep(), true);
 });
 
 test('wrong codes keep the step; other refusals end it', async () => {

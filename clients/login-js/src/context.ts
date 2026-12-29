@@ -38,6 +38,8 @@ export interface Context {
   backoffInitialMs: number;
   backoffMaxMs: number;
   pending: Pending | null;
+  /** Counts the sign-ins that began, so that a late answer to an older one changes nothing. */
+  attempt: number;
   refreshing: Promise<TokenResult> | null;
   failures: number;
   retryAt: number;

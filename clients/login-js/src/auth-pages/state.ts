@@ -52,11 +52,20 @@ const initial = () => ({
   provider: null as string | null,
   providerReturnUrl: '',
   view: null as string | null,
+  /** Where the person is, the places behind it, and the first one. See places.ts. */
+  place: 'signIn',
   trail: [] as string[],
+  home: 'signIn',
+  /** Counts the times the person left a place, so that an answer that comes after it is not shown. */
+  left: 0,
+  /** The sign-in is done, and the page only waits for the app. The browser's history then changes nothing. */
+  finished: false,
+  /** The browser is on its way back. A second press must not take the person off the page. */
+  goingBack: false,
   emailMode: 'reset' as 'reset' | 'verify',
   passwordMode: 'change' as 'change' | 'enroll',
   link: null as { handle: string; purpose: string; maskedTarget?: string } | null,
-  device: null as { userCode: string; clientName: string } | null,
+  device: null as { userCode: string; clientName: string; state: string } | null,
   appCode: null as { appName: string; callbackUrl: string } | null,
   appCodeUser: undefined as string | undefined,
   result: null as ResultScreen | null,

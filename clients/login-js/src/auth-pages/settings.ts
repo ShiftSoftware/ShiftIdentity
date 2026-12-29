@@ -88,7 +88,10 @@ export function languages(): PageLanguage[] {
 
 export function chooseLanguage(): PageLanguage {
   const list = languages();
-  const find = (culture: unknown) => typeof culture === 'string' ? list.find((item) => item.culture.toLowerCase() === culture.toLowerCase()) : undefined;
+  // A link from an email can name a language in another form than the host does, such as "ar" for "ar-IQ".
+  const same = (one: string, other: string) => one.split('-')[0].toLowerCase() === other.split('-')[0].toLowerCase();
+  const find = (culture: unknown) => typeof culture !== 'string' ? undefined
+    : list.find((item) => item.culture.toLowerCase() === culture.toLowerCase()) ?? list.find((item) => same(item.culture, culture));
   const requested = find(state.query.get('lang'));
   if (requested) return requested;
   try {

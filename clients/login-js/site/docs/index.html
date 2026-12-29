@@ -468,7 +468,8 @@ await shiftAuth.signOut();</code></pre>
           <tr><td><code>returnToLogin</code></td><td>The sign-in form again</td><td class="mono">signIn(credentials)</td></tr>
         </table>
         <p>When <code>canContinue</code> is false the step cannot go on from here: start the sign-in again, or use
-          Identity's page. <code>cancelStep()</code> drops a step the user leaves.</p>
+          Identity's page. <code>cancelStep()</code> drops a step the user leaves. It answers <code>false</code> when
+          Identity could not confirm that: the change may have been made, and the next sign-in shows it.</p>
       </section>
 
       <section id="flow-native">
@@ -619,7 +620,7 @@ unsubscribe();</code></pre>
           <span class="o ok">signedIn</span><span>Done. <code>user</code> holds the signed-in user.</span>
           <span class="o step">mfaRequired</span><span>Ask for the code and call <a href="#completeMfa">completeMfa</a>.</span>
           <span class="o step">stepRequired</span><span>The account needs another step first. <code>step</code> is <code>password</code>, <code>passwordChange</code>, <code>mfaEnrollment</code>, <code>mfaRecovery</code> or <code>emailVerification</code>; see <a href="#flow-own-ui">Every step in your own UI</a>, or use <a href="#signInWithPage">signInWithPage</a>.</span>
-          <span class="o stop">refused</span><span><code>reason</code> is the server's: <code>invalidProof</code> (wrong password or user, or a wrong MFA code, which can be retried), <code>attemptsExhausted</code> (too many wrong attempts; the server sets the limit, 10 in 15 minutes by default), <code>accountUnavailable</code>, <code>passwordSignInDisabled</code>, <code>noPendingSignIn</code>. When the server says more, <code>serverMessage</code> and <code>passwordFailure</code> carry it.</span>
+          <span class="o stop">refused</span><span><code>reason</code> is the server's: <code>invalidProof</code> (wrong password or user, or a wrong MFA code, which can be retried), <code>attemptsExhausted</code> (too many wrong attempts; the server sets the limit, 10 in 15 minutes by default), <code>accountUnavailable</code>, <code>passwordSignInDisabled</code>. <code>noPendingSignIn</code> means that a newer sign-in began before this answer came. When the server says more, <code>serverMessage</code> and <code>passwordFailure</code> carry it.</span>
           <span class="o wait">temporarilyUnavailable</span><span>Identity could not be reached. Try again later. <code>cause</code> says why: <code>network</code> (no answer; browsers hide whether it was the network or CORS), <code>timeout</code> (no answer in 30 seconds) or <code>server</code> (an error answer, with its HTTP <code>status</code>).</span>
         </div>
 <pre><code>const result = await auth.signIn({ username, password });
@@ -642,7 +643,7 @@ if (result.kind === 'mfaRequired') showCodeField();</code></pre>
           <tr><td><code>changePassword(newPassword)</code></td><td>Sets the new password. A refusal carries <code>passwordFailure</code>: <code>tooShort</code>, <code>tooLong</code>, <code>invalidText</code>, <code>blocked</code> or <code>sameAsCurrent</code>.</td></tr>
           <tr><td><code>confirmAuthenticator(code)</code></td><td>Finishes the setup of an authenticator app.</td></tr>
           <tr><td><code>recoverAuthenticator({ username, password, recoveryCode })</code></td><td>Starts over with an administrator's recovery code and sets up a new app.</td></tr>
-          <tr><td><code>cancelStep()</code></td><td>Drops the step that is waiting.</td></tr>
+          <tr><td><code>cancelStep()</code></td><td>Drops the step that is waiting. Answers <code>true</code> when no step is left, and <code>false</code> when Identity could not confirm it.</td></tr>
           <tr><td><code>getProviders()</code></td><td>Whether Identity offers <code>microsoft</code> and <code>google</code>. Apps reach both through <a href="#signInWithPage">signInWithPage</a>.</td></tr>
         </table>
       </article>
@@ -651,8 +652,8 @@ if (result.kind === 'mfaRequired') showCodeField();</code></pre>
         <div class="fn-head"><h3>Password and email</h3><span class="kind">async</span></div>
         <table>
           <tr><th>Function</th><th>Does</th></tr>
-          <tr><td><code>requestPasswordReset(identifier)</code></td><td>Emails a link to choose a new password. Answers <code>emailRequested</code> whether or not the account exists.</td></tr>
-          <tr><td><code>requestEmailVerification(identifier)</code></td><td>Emails a link that verifies the address.</td></tr>
+          <tr><td><code>requestPasswordReset(identifier, { language })</code></td><td>Emails a link to choose a new password. Answers <code>emailRequested</code> whether or not the account exists. <code>language</code> is optional and is the language of this email.</td></tr>
+          <tr><td><code>requestEmailVerification(identifier, { language })</code></td><td>Emails a link that verifies the address, in <code>language</code> when it is given.</td></tr>
           <tr><td><code>openSecurityLink({ grant, purpose })</code></td><td>Opens such a link, with the <code>grant</code> and <code>purpose</code> from its address. <code>linkOpened</code> has a <code>handle</code> and the <code>maskedTarget</code> to show.</td></tr>
           <tr><td><code>completePasswordReset(handle, newPassword)</code></td><td>Sets the password. Answers <code>passwordReset</code>.</td></tr>
           <tr><td><code>completeEmailVerification(handle)</code></td><td>Verifies the address. Answers <code>emailVerified</code>.</td></tr>

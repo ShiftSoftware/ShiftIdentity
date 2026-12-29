@@ -11,12 +11,12 @@ import type { EmailResult, LinkPurpose, LinkResult, Refused, Unavailable } from 
 
 const LINK_PURPOSES: LinkPurpose[] = ['passwordResetEmail', 'passwordResetManual', 'emailVerify'];
 
-export function requestPasswordReset(context: Context, identifier: string): Promise<EmailResult> {
-  return requestEmail(context, IdentityV2Routes.passwordResetRequest, identifier);
+export function requestPasswordReset(context: Context, identifier: string, options?: { language?: string }): Promise<EmailResult> {
+  return requestEmail(context, IdentityV2Routes.passwordResetRequest, identifier, options?.language);
 }
 
-export function requestEmailVerification(context: Context, identifier: string): Promise<EmailResult> {
-  return requestEmail(context, IdentityV2Routes.emailVerificationRequest, identifier);
+export function requestEmailVerification(context: Context, identifier: string, options?: { language?: string }): Promise<EmailResult> {
+  return requestEmail(context, IdentityV2Routes.emailVerificationRequest, identifier, options?.language);
 }
 
 export async function openSecurityLink(context: Context, link: { grant: string; purpose: LinkPurpose }): Promise<LinkResult> {
@@ -54,10 +54,11 @@ export async function completeEmailVerification(context: Context, handle: string
   return { kind: 'emailVerified', redirectUrl: typeof body.redirectUrl === 'string' && body.redirectUrl ? body.redirectUrl : null };
 }
 
-async function requestEmail(context: Context, route: string, identifier: string): Promise<EmailResult> {
+async function requestEmail(context: Context, route: string, identifier: string, language = context.language): Promise<EmailResult> {
   if (typeof identifier !== 'string') throw new TypeError('LoginJS: the username or email must be a string.');
+  if (language !== undefined && typeof language !== 'string') throw new TypeError('LoginJS: language must be a string.');
   const request: Partial<RequestSecurityEmail> = { identifier: identifier.trim() };
-  if (context.language) request.language = context.language;
+  if (language) request.language = language;
   const response = await postJson(context, v2(route), request);
   const failure = failed(response);
   if (failure) return failure;

@@ -12,6 +12,14 @@ test('password reset and email verification requests send the identifier and lan
   assert.deepEqual(identity.calls[0].body, { identifier: 'jane', language: 'ar-IQ' });
 });
 
+test('one email request can have its own language', async () => {
+  const { auth, identity } = client({ [V2 + 'password-reset/request']: [delivered, delivered] }, { language: 'ar-IQ' });
+  await auth.requestPasswordReset('jane', { language: 'ru-RU' });
+  await auth.requestPasswordReset('jane', {});
+  assert.deepEqual(identity.calls.map((call) => call.body.language), ['ru-RU', 'ar-IQ']);
+  await assert.rejects(auth.requestPasswordReset('jane', { language: 7 }), TypeError);
+});
+
 test('a 503 email request is temporarily unavailable', async () => {
   const { auth } = client({ [V2 + 'password-reset/request']: [refused(8, 503)] });
   assert.deepEqual(await auth.requestPasswordReset('jane'), { kind: 'temporarilyUnavailable', cause: 'server', status: 503 });

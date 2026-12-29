@@ -220,6 +220,20 @@ back if `icon` replaced it; `screen` opens `login` (the default),
 go through Identity's login page, which returns to the app's `RedirectUri/Auth/Token` with a code; mount the pages there
 too and they finish the sign-in, or call `handleRedirect` there yourself.
 
+**Every screen has a way back.** On Identity's own page each screen is an entry of the browser's history. The browser's
+Back does the same as the arrow in the card, Forward and a reload open a help screen again, and a step of a sign-in, which
+cannot open again, gives the login form. In an app only the arrow goes back. Going back from a step cancels it on the
+server and empties the passwords and codes. `places.ts` holds these rules.
+
+**Every screen fits its window.** `test/browser/pages-behaviour.test.js` opens every state of the playground at six sizes,
+in a left-to-right and a right-to-left language, and fails when a screen scrolls or a text breaks onto a second line
+without need. Give every new screen or message a state in `site/playground/states.js`, so that this test sees it.
+
+A markup of your own needs the parts `card` and `viewport`, and every screen that your people can reach. It can leave out
+any other part. The parts for the ways out are `back`, `exit` (from the pages of an email link
+to the login page), `help` (the link under the form, hidden while an error shows) and `noticeHelp` (the same link inside
+the error).
+
 Arabic, Kurdish and Russian texts are in
 `src/auth-pages/i18n/`, kept in step with the Identity resources in ShiftFrameworkLocalization.
 
@@ -267,7 +281,7 @@ One file per job:
 | `src/lib/` | General helpers: key casing by System.Text.Json's rule (`casing.ts`), PKCE verifiers and challenges (`pkce.ts`), a JWT's payload (`jwt.ts`), base64url (`base64url.ts`), reading a cookie (`cookie.ts`), the lock between tabs (`lock.ts`) and everything else that touches the browser (`browser.ts`). |
 | `src/generated/` | The server's types, enums and routes (see above). |
 | `src/types.ts`, `src/context.ts` | The public types, and the state a client's parts share. |
-| `src/auth-pages/` | `mountAuthPages`: the flows (`index.ts`), screens, notices and fields (`ui.ts`), config, languages and fonts (`settings.ts`), the default markup and styles (`markup.ts`, `styles.ts`), and the translations. |
+| `src/auth-pages/` | `mountAuthPages`: the flows (`index.ts`), the way between screens (`places.ts`), the texts that depend on the state (`texts.ts`), screens, notices and fields (`ui.ts`), config, languages and fonts (`settings.ts`), the default markup and styles (`markup.ts`, `styles.ts`), and the translations. |
 
 ## Tests
 

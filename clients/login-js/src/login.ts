@@ -53,24 +53,42 @@ export function confirmAuthenticator(context: Context, code: string): Promise<Si
   return proceed(context, 'mfaEnrollment', IdentityV2Routes.mfaConfirm, (codeVerifier): CompleteMfaRequest => ({ code: code.trim(), codeVerifier }));
 }
 
-export async function cancelStep(context: Context): Promise<void> {
+export async function cancelStep(context: Context): Promise<boolean> {
   const pending = context.pending;
   context.pending = null;
-  if (pending) {
-    const body: CancelOperationRequest = { codeVerifier: pending.verifier };
-    await postJson(context, v2(IdentityV2Routes.operationsCancel), body, { Authorization: 'Operation ' + pending.handle });
-  }
+  if (!pending) return true;
+  return cancelOperation(context, pending.handle, pending.verifier);
+}
+
+async function cancelOperation(context: Context, handle: string, codeVerifier: string): Promise<boolean> {
+  const body: CancelOperationRequest = { codeVerifier };
+  const response = await postJson(context, v2(IdentityV2Routes.operationsCancel), body, { Authorization: 'Operation ' + handle });
+  return (response.body as AuthOutcome | null)?.kind === 'cancelled';
 }
 
 export async function continueWith(context: Context, path: string, body: unknown, verifier: string): Promise<SignInResult> {
+  const attempt = begin(context);
+  return answered(context, attempt, await postJson(context, path, body), verifier);
+}
+
+function begin(context: Context): number {
   void cancelStep(context);
-  return interpret(context, await postJson(context, path, body), verifier);
+  return context.attempt += 1;
+}
+
+/** An answer counts only for the newest sign-in. A step that an older one opened is ended on the server. */
+function answered(context: Context, attempt: number, response: Response, verifier: string): SignInResult {
+  if (attempt === context.attempt) return interpret(context, response, verifier);
+  const body = response.body as AuthOutcome | null;
+  const outcome = body?.kind === 'passwordChanged' || body?.kind === 'mfaChanged' ? body.continuation : body;
+  if (outcome?.kind === 'challenge' && outcome.challenge?.handle) void cancelOperation(context, outcome.challenge.handle, verifier);
+  return { kind: 'refused', reason: 'noPendingSignIn' };
 }
 
 async function start(context: Context, route: string, body: (codeChallenge: string) => unknown): Promise<SignInResult> {
-  void cancelStep(context);
+  const attempt = begin(context);
   const verifier = createVerifier(context.crypto);
-  return interpret(context, await postJson(context, v2(route), body(await sha256Challenge(context.crypto, verifier))), verifier);
+  return answered(context, attempt, await postJson(context, v2(route), body(await sha256Challenge(context.crypto, verifier))), verifier);
 }
 
 async function proceed(context: Context, step: string, route: string, body: (codeVerifier: string) => unknown): Promise<SignInResult> {
@@ -80,11 +98,12 @@ async function proceed(context: Context, step: string, route: string, body: (cod
     context.pending = null;
     return { kind: 'refused', reason: 'expired' };
   }
+  const { attempt } = context;
   const response = await postJson(context, v2(route), body(pending.verifier), { Authorization: 'Operation ' + pending.handle });
-  return interpret(context, response, pending.verifier);
+  return answered(context, attempt, response, pending.verifier);
 }
 
-export function interpret(context: Context, response: Response, verifier: string): SignInResult {
+function interpret(context: Context, response: Response, verifier: string): SignInResult {
   if (isUnavailable(response.status)) return unavailable(response);
   const changes: Changes = {};
   let body = response.body as AuthOutcome | null;

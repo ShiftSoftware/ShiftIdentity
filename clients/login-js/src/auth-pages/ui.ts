@@ -1,6 +1,7 @@
 import { state } from './state.ts';
 
-const STEPPED = ['access', 'reset', 'recovery'];
+// The shortest time an error stays away before the next try, so that the same error is seen to come back.
+const ERROR_ABSENCE = 250;
 
 export const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = state.root) => root.querySelector(selector) as T;
 export const $$ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = state.root) => [...root.querySelectorAll<T>(selector)];
@@ -36,7 +37,10 @@ export function translateStatic(root: ParentNode = state.root) {
   for (const element of $$('[data-t]', root)) element.textContent = t(element.dataset.t!);
   for (const element of $$('[data-label]', root)) element.setAttribute('aria-label', t(element.dataset.label!));
   for (const error of $$('.field-error', root)) error.title = error.textContent!;
-  for (const button of $$('[data-reveal]', root)) button.setAttribute('aria-label', t(button.getAttribute('aria-pressed') === 'true' ? 'Hide' : 'Show'));
+  for (const button of $$('[data-reveal]', root)) {
+    const field = button.closest('.field, label')?.querySelector('span')?.textContent ?? '';
+    button.setAttribute('aria-label', (t(button.getAttribute('aria-pressed') === 'true' ? 'Hide' : 'Show') + ' ' + field).trim());
+  }
 }
 
 function duration(name: string) {
@@ -56,6 +60,7 @@ let slideTimer = 0;
 let heightTimer = 0;
 
 export function easeHeight(change: () => void) {
+  if (!state.view) return change();
   const viewport = part('viewport');
   viewport.style.height = viewport.offsetHeight + 'px';
   change();
@@ -73,19 +78,23 @@ export function easeHeight(change: () => void) {
   heightTimer = window.setTimeout(settle, duration('--slide') + 40);
 }
 
-export function show(name: string, { back = false, keepTrail = false } = {}) {
+const NO_WAY_BACK = ['signIn', 'working', 'result', 'consent', 'deviceEntry'];
+
+function drawWaysOut(name: string) {
+  const opened = name === 'reset' && state.home !== 'signIn';
+  part('back')?.classList.toggle('shown', !NO_WAY_BACK.includes(name) && (state.trail.length > 0 || opened));
+  const exit = part('exit');
+  if (exit) exit.hidden = !(state.home === 'link' && ['newPassword', 'linkVerify', 'result'].includes(name) && state.result?.tone !== 'success');
+}
+
+export function show(name: string, { back = false } = {}) {
   closeLanguageMenu();
   const from = state.view;
-  if (!keepTrail && !back && from !== name && STEPPED.includes(name) && from && ['signIn', 'access'].includes(from)) {
-    state.trail.push(from);
-    if (!state.app) history.pushState({ authScreen: name }, '');
-  }
-  if (!STEPPED.includes(name)) state.trail = [];
   state.view = name;
 
   const card = part('card');
   const incoming = screenOf(name);
-  part('back')?.classList.toggle('shown', state.trail.length > 0);
+  drawWaysOut(name);
   card.setAttribute('aria-busy', String(name === 'working'));
 
   const outgoing = from ? screenOf(from) : null;
@@ -131,11 +140,13 @@ export interface Notice {
   text?: string;
   reference?: string;
   link?: { text: string; href: string } | null;
+  /** Offers "Can't access your account?" in the panel, in place of the link at the bottom of the screen. */
+  help?: boolean;
   tone?: 'error' | 'info' | 'success';
   slot?: 'error' | 'info';
 }
 
-export function notice(screen: string, { title = '', text = '', reference = '', link = null, tone = 'error', slot = 'error' }: Notice) {
+export function notice(screen: string, { title = '', text = '', reference = '', link = null, help = false, tone = 'error', slot = 'error' }: Notice) {
   const target = $(`[data-notice="${slot}"]`, screenOf(screen));
   const template = $<HTMLTemplateElement>('template[data-template="notice"]');
   if (!target || !template) return;
@@ -144,20 +155,33 @@ export function notice(screen: string, { title = '', text = '', reference = '', 
     region = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
     target.append(region);
   }
-  const box = $('.notice', region);
-  box.className = 'notice ' + (tone === 'error' ? '' : tone);
+  const box = boxOf(region);
+  if (box !== region) box.className = 'notice ' + (tone === 'error' ? '' : tone);
   box.setAttribute('role', tone === 'error' ? 'alert' : 'status');
-  $('[data-part="noticeTitle"]', region).dataset.t = title;
-  $('[data-part="noticeText"]', region).dataset.t = text;
+  for (const [name, value] of [['noticeTitle', title], ['noticeText', text]]) {
+    const element = $(`[data-part="${name}"]`, region) as HTMLElement | null;
+    if (element) element.dataset.t = value;
+  }
   const label = document.createElement('span');
   label.dataset.t = 'Error reference';
-  $('[data-part="noticeReference"]', region).replaceChildren(...(reference ? [label, ': ' + reference] : []));
-  const anchor = $<HTMLAnchorElement>('[data-part="noticeLink"]', region);
-  anchor.dataset.t = link?.text ?? '';
-  if (link) anchor.href = link.href;
-  else anchor.removeAttribute('href');
+  $('[data-part="noticeReference"]', region)?.replaceChildren(...(reference ? [label, ': ' + reference] : []));
+  const anchor = $('[data-part="noticeLink"]', region) as HTMLAnchorElement | null;
+  if (anchor) {
+    anchor.dataset.t = link?.text ?? '';
+    if (link) anchor.href = link.href;
+    else anchor.removeAttribute('href');
+  }
+  const helpLink = $('[data-part="noticeHelp"]', region) as HTMLElement | null;
+  if (helpLink) {
+    helpLink.hidden = !help;
+    if (help) part('help')?.classList.remove('open');
+  }
   translateStatic(region);
-  requestAnimationFrame(() => region.classList.add('open'));
+  requestAnimationFrame(() => {
+    region.classList.add('open');
+    // The fields were switched off during the request, so the focus is gone. A touch screen keeps its keyboard closed.
+    if (tone === 'error' && state.view === screen && (!document.activeElement || document.activeElement === document.body)) box.focus();
+  });
   if (tone === 'error' && state.view === screen) {
     const card = part('card');
     card.classList.remove('failed');
@@ -170,8 +194,23 @@ export function clearNotices(screen?: string) {
   for (const region of $$('[data-part="noticeRegion"]', screen ? screenOf(screen) : state.root)) closeNotice(region);
 }
 
+const errorClosed = new WeakMap<Element, number>();
+
+/** What a screen reader reads: the panel of the page's own markup, or the whole region of a host's markup. */
+const boxOf = (region: HTMLElement): HTMLElement => $('.notice', region) ?? region;
+
+/** Before the next try: the error of the last one goes away. */
+export function closeErrors(screen: HTMLElement) {
+  for (const region of $$('[data-part="noticeRegion"]', screen)) {
+    if (boxOf(region).getAttribute('role') === 'alert') closeNotice(region);
+  }
+}
+
 export function closeNotice(region: HTMLElement, refocus = false) {
+  const screen = region.closest('[data-screen]')!;
+  if (region.classList.contains('open') && boxOf(region).getAttribute('role') === 'alert') errorClosed.set(screen, performance.now());
   region.classList.remove('open');
+  if (($('[data-part="noticeHelp"]', region) as HTMLElement | null)?.hidden === false) part('help')?.classList.add('open');
   if (refocus) {
     $('[data-part="noticeClose"]', region)?.blur();
     focusScreen(region.closest<HTMLElement>('[data-screen]')!);
@@ -181,21 +220,62 @@ export function closeNotice(region: HTMLElement, refocus = false) {
   }, duration('--settle'));
 }
 
+const running = new Set<() => void>();
+
+/** The next screen is usable at once, also while the last one still waits for an answer. */
+export function endWorking() {
+  for (const end of [...running]) end();
+}
+
 export async function working<T>(button: HTMLElement, task: () => Promise<T>): Promise<T> {
   const screen = button.closest<HTMLElement>('[data-screen]')!;
   const area = button.closest('form') ?? screen;
-  const controls = $$<HTMLInputElement | HTMLButtonElement>('input, button', screen);
+  const back = part<HTMLButtonElement>('back');
+  const controls = [...$$<HTMLInputElement | HTMLButtonElement>('input, button', screen), ...(back ? [back] : [])];
   const disabled = controls.map((control) => control.disabled);
+  const focused = document.activeElement as HTMLElement | null;
+  const { signal, left } = state;
+  closeErrors(screen);
   area.classList.add('working');
+  area.setAttribute('aria-busy', 'true');
   button.classList.add('busy');
-  controls.forEach((control) => { control.disabled = true; });
-  try {
-    return await task();
-  } finally {
-    area.classList.remove('working');
-    button.classList.remove('busy');
-    controls.forEach((control, index) => { control.disabled = disabled[index]; });
+  const label = $('[data-busy]', button);
+  const text = label?.dataset.t;
+  if (label) {
+    label.dataset.t = label.dataset.busy;
+    translateStatic(button);
   }
+  controls.forEach((control) => { control.disabled = true; });
+  const end = () => {
+    if (!running.delete(end)) return false;
+    area.classList.remove('working');
+    area.removeAttribute('aria-busy');
+    button.classList.remove('busy');
+    if (label) {
+      label.dataset.t = text;
+      translateStatic(button);
+    }
+    controls.forEach((control, index) => { control.disabled = disabled[index]; });
+    return true;
+  };
+  running.add(end);
+  let result!: T;
+  let unwanted = false;
+  try {
+    const absent = performance.now() - (errorClosed.get(screen) ?? -Infinity);
+    if (absent < ERROR_ABSENCE) await new Promise((resolve) => setTimeout(resolve, ERROR_ABSENCE - absent));
+    unwanted = signal.aborted || left !== state.left;
+    if (!unwanted) {
+      result = await task();
+      const kind = (result as { kind?: string } | undefined)?.kind ?? '';
+      // The person went back, or the pages are gone. After a sign-in there is a session all the same, so the page goes on.
+      unwanted = signal.aborted || (left !== state.left && kind !== 'signedIn');
+      if (unwanted && !signal.aborted && ['mfaRequired', 'stepRequired'].includes(kind)) void state.client.cancelStep();
+    }
+  } finally {
+    if (end() && focused && screen.contains(focused) && document.activeElement === document.body && matchMedia('(pointer: fine)').matches) focused.focus({ preventScroll: true });
+  }
+  return unwanted ? new Promise<T>(() => {}) : result;
 }
 
 export function drawCode(input: HTMLInputElement) {
@@ -219,6 +299,9 @@ export function drawCode(input: HTMLInputElement) {
 }
 
 export function invalid(input: HTMLInputElement, message = 'This field is required.') {
+  input.setAttribute('aria-invalid', 'true');
+  input.focus();
+  if (!message) return;
   const field = input.closest('.field') ?? input.parentElement!;
   let error = $('.field-error', field);
   if (!error) {
@@ -231,12 +314,17 @@ export function invalid(input: HTMLInputElement, message = 'This field is requir
   }
   error.dataset.t = message;
   translateStatic(field);
-  input.setAttribute('aria-invalid', 'true');
   requestAnimationFrame(() => error.classList.add('shown'));
-  input.focus();
 }
 
 export function clearInvalid(input: HTMLInputElement) {
   input.removeAttribute('aria-invalid');
-  $('.field-error', input.closest('.field') ?? input.parentElement!)?.classList.remove('shown');
+  const error = $('.field-error', input.closest('.field') ?? input.parentElement!);
+  if (!error) return;
+  error.classList.remove('shown');
+  setTimeout(() => {
+    if (error.classList.contains('shown')) return;
+    error.remove();
+    input.removeAttribute('aria-describedby');
+  }, duration('--settle'));
 }

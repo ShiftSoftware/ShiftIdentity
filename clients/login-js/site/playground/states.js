@@ -37,6 +37,8 @@ const step = (number, purpose) => answer('challengeMfa', (body) => Object.assign
 const device = (state, more) => answer('deviceAuthorization', (body) => Object.assign(body, { state: DeviceAuthorizationState[state] }, more));
 const newAuthenticator = (purpose) => answer('challengeNewMfa', (body) => {
   body.challenge.newAuthenticator.svg = SAMPLE_QR;
+  // As long as the server's own key: 32 letters.
+  body.challenge.newAuthenticator.secret = 'JBSWY3DPEHPK3PXP'.repeat(2);
   body.challenge.purpose = purpose;
 });
 const opened = (purpose) => answer('securityLinkOpened', (body) => { body.purpose = purpose; });
@@ -47,6 +49,9 @@ const session = answer('session');
 const mfa = answer('challengeMfa');
 const passwordChange = answer('challengePasswordChange');
 const confirmPassword = step(5, 4);
+
+// The tests put these in the queue of an address.
+export { answer, device, mfa, newAuthenticator, passwordChange, refuse, session };
 
 const defaults = {
   providers: [answer('providers')],
@@ -74,6 +79,7 @@ const defaults = {
 
 export function fakeIdentity(answers, real = globalThis.fetch.bind(globalThis)) {
   const queues = Object.fromEntries(Object.entries({ ...defaults, ...answers }).map(([route, list]) => [route, [...list]]));
+  const calls = [];
   let delay = 0;
   const fetch = async (input, init) => {
     const { pathname } = new URL(typeof input === 'string' ? input : input.url, location.href);
@@ -81,14 +87,16 @@ export function fakeIdentity(answers, real = globalThis.fetch.bind(globalThis)) 
     if (pathname === '/api/Auth/Refresh') return new Response('{}', { status: 400 });
     if (!pathname.startsWith('/api/identity/v2/')) return real(input, init);
     const path = pathname.slice('/api/identity/v2/'.length);
+    calls.push({ path, body: init?.body ? JSON.parse(init.body) : null });
     const queue = queues[path] ?? queues[path.split('/')[0]];
     const found = queue.length > 1 ? queue.shift() : queue[0];
     if (found === HANG) return new Promise(() => {});
-    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    const wait = found.delay ?? delay;
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
     if (found === OFFLINE) throw new TypeError('Failed to fetch');
     return new Response(JSON.stringify(found.body), { status: found.status, headers: { 'Content-Type': 'application/json' } });
   };
-  return { fetch, slowDown: (ms) => { delay = ms; } };
+  return { fetch, calls, answers: queues, slowDown: (ms) => { delay = ms; } };
 }
 
 const form = (name) => document.querySelector(`form[data-form="${name}"]`);
@@ -162,6 +170,7 @@ export const GROUPS = [
     state('provider-no-account', 'No account for this email', 'signIn', { ...LOGIN, hash: '#google-error=providerAccountNotFound' }, {}, [], { offers: true }),
     state('provider-unverified', 'Email not confirmed', 'signIn', { ...LOGIN, hash: '#microsoft-error=providerEmailUnverified' }, {}, [], { offers: true }),
     state('provider-not-allowed', 'Wrong kind of account', 'signIn', { ...LOGIN, hash: '#microsoft-error=providerNotAllowedForAccount' }, {}, [], { offers: true }),
+    state('provider-verify', 'Coming back, and the email is not verified', 'verifyStep', { ...LOGIN, hash: '#microsoft=demo' }, { 'providers/microsoft/complete': [step(4, 1)] }, [], { provider: 'microsoft', offers: true }),
     state('provider-failed', 'Cancelled or failed', 'signIn', { ...LOGIN, hash: '#microsoft-error=invalidGrant' }, {}, [], { offers: true })
   ]],
   ['Authenticator code (MFA)', [
@@ -195,7 +204,7 @@ export const GROUPS = [
     state('forgot-sent', 'Check your inbox', 'sent', { ...LOGIN, view: 'reset' }, {}, email),
     state('verification', 'Ask for a verification email', 'reset', { ...LOGIN, view: 'verification' }),
     state('verification-sent', 'Verification email sent', 'sent', { ...LOGIN, view: 'verification' }, {}, email),
-    state('recovery-required', 'Authenticator was reset', 'result', LOGIN, { login: [step(2, 1)] }, signIn),
+    state('recovery-required', 'Authenticator was reset', 'recovery', LOGIN, { login: [step(2, 1)] }, signIn),
     state('recovery', 'Recover the authenticator app', 'recovery', { ...LOGIN, view: 'recovery' }),
     state('recovery-wrong', 'Wrong recovery code', 'recovery', { ...LOGIN, view: 'recovery' }, { 'mfa/recover': [refuse('invalidProof'), newAuthenticator(6)] }, [...recovery, settled('recovery')]),
     state('recovery-enroll', 'Set up the new app', 'enroll', { ...LOGIN, view: 'recovery' }, {}, recovery),
@@ -206,9 +215,12 @@ export const GROUPS = [
     state('link-reset', 'Choose a new password', 'newPassword', RESET_LINK, { 'security-link/open': [opened(7)] }),
     state('link-reset-done', 'Password was reset', 'signIn', RESET_LINK, { 'security-link/open': [opened(7)] }, newPassword()),
     state('link-verify', 'Verify your email', 'linkVerify', VERIFY_LINK, { 'security-link/open': [opened(9)] }),
-    state('link-verified', 'Email verified', 'result', VERIFY_LINK, { 'security-link/open': [opened(9)] }, [at('linkVerify'), press('verifyEmail')]),
+    state('link-verified', 'Email verified', 'result', VERIFY_LINK, { 'security-link/open': [opened(9)], 'email-verification/complete': [answer('emailVerificationCompleted', (body) => { body.redirectUrl = null; })] }, [at('linkVerify'), press('verifyEmail')]),
+    state('link-verified-address', 'Email verified, and the host names a page', 'result', VERIFY_LINK,
+      { 'security-link/open': [opened(9)] }, [at('linkVerify'), press('verifyEmail')]),
     state('link-expired', 'Expired, used or replaced', 'result', RESET_LINK, { 'security-link/open': [refuse('expired')] }),
-    state('link-unavailable', 'Identity unavailable', 'result', RESET_LINK, { 'security-link/open': [OFFLINE] })
+    state('link-reset-refused', 'New password not confirmed', 'result', RESET_LINK, { 'security-link/open': [opened(7)], 'password-reset/complete': [refuse('expired')] }, newPassword()),
+    state('link-unavailable', 'Identity unavailable', 'result', RESET_LINK, { 'security-link/open': [OFFLINE, opened(7)] })
   ]],
   ['App access', [
     state('consent-loading', 'Getting the code (loading)', 'working', CONSENT, { 'app-code': [HANG] }, [], { session: true }),
@@ -220,6 +232,7 @@ export const GROUPS = [
   ]],
   ['Device sign-in', [
     state('device', 'Enter the code', 'deviceEntry', DEVICE_ENTRY),
+    state('device-incomplete', 'Link with a code that is not complete', 'deviceEntry', { ...DEVICE_ENTRY, code: 'BCDF-G' }),
     state('device-checking', 'Checking the code (loading)', 'working', DEVICE, { device: [HANG] }),
     state('device-unknown', 'Code not found', 'deviceEntry', DEVICE_ENTRY, { device: [refuse('invalidGrant'), device('pending')] }, [at('deviceEntry'), send('device', { code: 'BCDF-GHJK' }), settled('device')]),
     state('device-link-unknown', 'Link with a code that is not found', 'deviceEntry', DEVICE, { device: [refuse('invalidGrant'), device('pending')] }),
@@ -233,6 +246,7 @@ export const GROUPS = [
     state('device-done', 'Device signed in', 'result', DEVICE, {}, approve),
     state('device-denied', 'Device refused', 'result', DEVICE, {}, [at('deviceCheck'), press('deviceDeny')]),
     state('device-expired', 'Code expired', 'result', DEVICE, { device: [device('expired')] }),
+    state('device-decided', 'Somebody else decided first', 'result', DEVICE, { device: [device('pending'), device('denied')], 'device/approve': [refuse('staleOperation')] }, approve),
     state('device-used', 'Code already used', 'result', DEVICE, { device: [device('consumed')] })
   ]]
 ];

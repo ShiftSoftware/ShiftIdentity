@@ -95,6 +95,7 @@ export function create(options: Options): LoginClient {
     lastFailure: { kind: 'temporarilyUnavailable', cause: 'network' },
     generation: 0,
     signOuts: 0,
+    attempt: 0,
     startSession(session) {
       if (!store.read()) context.adopt(null);
       store.write(session);
@@ -164,8 +165,8 @@ export function create(options: Options): LoginClient {
     getProviders: () => run(() => getProviders(context)),
     signInWithProvider: (provider, providerOptions) => run(() => signInWithProvider(context, provider, providerOptions)),
     handleProviderReturn: (url) => run(() => handleProviderReturn(context, url)),
-    requestPasswordReset: (identifier) => run(() => requestPasswordReset(context, identifier)),
-    requestEmailVerification: (identifier) => run(() => requestEmailVerification(context, identifier)),
+    requestPasswordReset: (identifier, emailOptions) => run(() => requestPasswordReset(context, identifier, emailOptions)),
+    requestEmailVerification: (identifier, emailOptions) => run(() => requestEmailVerification(context, identifier, emailOptions)),
     openSecurityLink: (link) => run(() => openSecurityLink(context, link)),
     completePasswordReset: (handle, newPassword) => run(() => completePasswordReset(context, handle, newPassword)),
     completeEmailVerification: (handle) => run(() => completeEmailVerification(context, handle)),

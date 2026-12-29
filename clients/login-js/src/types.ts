@@ -195,12 +195,14 @@ export interface LoginClient {
   changePassword(newPassword: string): Promise<SignInResult>;
   confirmAuthenticator(code: string): Promise<SignInResult>;
   recoverAuthenticator(details: { username: string; password: string; recoveryCode: string }): Promise<SignInResult>;
-  cancelStep(): Promise<void>;
+  /** False when the server did not confirm it: the step may have been completed. */
+  cancelStep(): Promise<boolean>;
   getProviders(): Promise<Providers>;
   signInWithProvider(provider: Provider, options?: { returnUrl?: string }): Promise<{ kind: 'redirecting' } | Refused | Unavailable>;
   handleProviderReturn(url?: string): Promise<ProviderReturn | null>;
-  requestPasswordReset(identifier: string): Promise<EmailResult>;
-  requestEmailVerification(identifier: string): Promise<EmailResult>;
+  /** The language of the email; without it, the client's own. */
+  requestPasswordReset(identifier: string, options?: { language?: string }): Promise<EmailResult>;
+  requestEmailVerification(identifier: string, options?: { language?: string }): Promise<EmailResult>;
   openSecurityLink(link: { grant: string; purpose: LinkPurpose }): Promise<LinkResult>;
   completePasswordReset(handle: string, newPassword: string): Promise<{ kind: 'passwordReset' } | Refused | Unavailable>;
   completeEmailVerification(handle: string): Promise<{ kind: 'emailVerified'; redirectUrl: string | null } | Refused | Unavailable>;
