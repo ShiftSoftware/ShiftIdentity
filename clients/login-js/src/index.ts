@@ -21,7 +21,7 @@ import { signInWithWindow } from './window.ts';
 export type * from './types.ts';
 export { TokenError, tokenDtoStore };
 
-export const version = '0.8.1';
+export const version = '0.8.2';
 
 function sharedStore(storage: KeyValueStorage, options: Options, earlierKey: string): SessionStore {
   const store = tokenDtoStore({ storage, cookieDomain: options.cookieDomain, now: options.now });
