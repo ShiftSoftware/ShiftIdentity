@@ -313,6 +313,9 @@ export const AUTH_PAGES_CSS = `
 }
 
 .login-js-auth .field > .field-error.shown { opacity: 1; translate: 0 0; }
+/* The error stands in the space below its field. Where the window is low, that space is too small for it. */
+.login-js-auth .field { transition: margin-bottom var(--settle) var(--ease-out); }
+.login-js-auth .field:has(> .field-error.shown) { margin-bottom: max(0rem, 1.625rem - var(--gap, 1.75rem)); }
 .login-js-auth .field input:disabled { opacity: .6; }
 .login-js-auth .field.password input { padding-inline-end: 3rem; }
 .login-js-auth .field.password input::-ms-reveal, .login-js-auth .field.password input::-ms-clear { display: none; }
@@ -477,7 +480,8 @@ export const AUTH_PAGES_CSS = `
   transition: grid-template-rows var(--settle) var(--ease), opacity var(--fade) var(--ease), visibility 0s var(--settle);
 }
 
-.login-js-auth .collapsible > div { min-height: 0; overflow: hidden; }
+/* The room around the content is for the focus ring, and for a border that ends between two pixels. */
+.login-js-auth .collapsible > div { min-height: 0; overflow: hidden; padding: .3125rem; margin: -.3125rem; }
 .login-js-auth .collapsible.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
 
 .login-js-auth .notice-slot { margin-top: calc(var(--gap) * -1); }
@@ -596,6 +600,7 @@ export const AUTH_PAGES_CSS = `
 .login-js-auth .key-row .icon-button.copied { color: var(--success); }
 
 .login-js-auth .strength { display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem; margin-top: -.375rem; padding-inline: .25rem; }
+.login-js-auth .field:has(> .field-error.shown) + .strength { margin-top: 0; }
 .login-js-auth .strength i { height: .25rem; border-radius: 999px; background: var(--line); transition: background-color var(--fade) var(--ease); }
 .login-js-auth .strength[data-level="1"] i:nth-child(-n+1), .login-js-auth .strength[data-level="2"] i:nth-child(-n+2) { background: #e3a008; }
 .login-js-auth .strength[data-level="3"] i:nth-child(-n+3), .login-js-auth .strength[data-level="4"] i { background: var(--success); }

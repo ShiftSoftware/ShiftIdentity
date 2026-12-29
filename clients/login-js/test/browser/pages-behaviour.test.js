@@ -583,8 +583,36 @@ function measureScreen() {
   if (scrollWidth > innerWidth) problems.push(`${scrollWidth - innerWidth} pixels wider than the window`);
   if (!document.documentElement.lang.startsWith('en')) {
     const english = [...document.querySelectorAll('[data-screen].current [data-t], [data-part=resultTitle], [data-part=resultText], [data-part=resultAction]')]
-      .filter((element) => element.getClientRects().length && /^[A-Za-z][\x20-\x7e…–]*$/.test(element.textContent.trim()));
+      .filter((element) => element.getClientRects().length && /^[A-Za-z][\x20-\x7e…–\u2060]*$/.test(element.textContent.trim()));
     for (const element of english) problems.push(`"${element.textContent.trim()}" is not translated`);
+  }
+  // A box that hides what stands out of it needs room for the focus ring. Without it, a border can lose its last line too.
+  for (const control of document.querySelectorAll('[data-screen].current :is(button, a, input, .notice)')) {
+    const own = control.getBoundingClientRect();
+    if (!own.width || getComputedStyle(control).visibility === 'hidden') continue;
+    for (let box = control.parentElement; box && !box.matches('.card'); box = box.parentElement) {
+      if (getComputedStyle(box).overflowY === 'visible') continue;
+      const around = box.getBoundingClientRect();
+      const room = Math.min(own.top - around.top, around.bottom - own.bottom, own.left - around.left, around.right - own.right);
+      if (room < 4) problems.push(`${control.className || control.name || control.tagName} has ${room.toFixed(1)} pixels of room in ${box.className || box.dataset.part || box.tagName}`);
+    }
+  }
+  for (const error of document.querySelectorAll('[data-screen].current .field-error.shown')) {
+    const own = error.getBoundingClientRect();
+    let next = error.closest('.field').nextElementSibling;
+    while (next && !next.getBoundingClientRect().height) next = next.nextElementSibling;
+    const room = next ? next.getBoundingClientRect().top - own.bottom : Infinity;
+    if (room < 5) problems.push(`the error "${error.textContent}" is ${room.toFixed(1)} pixels above the next part`);
+  }
+  // "6-digit" and "two-factor" stay on one line, in every language.
+  for (const element of document.querySelectorAll('[data-screen].current :is(h1, .lead, .hint, .caution, .caption, .notice-title, .notice-text, small)')) {
+    const text = [...element.childNodes].find((node) => node.nodeType === 3 && /(?<![\p{L}\d-])[\p{L}\d]{1,3}-\u2060?\p{L}/u.test(node.data));
+    if (!text || !element.getClientRects().length) continue;
+    const at = /(?<![\p{L}\d-])[\p{L}\d]{1,3}-\u2060?\p{L}/u.exec(text.data);
+    const range = document.createRange();
+    range.setStart(text, at.index);
+    range.setEnd(text, at.index + at[0].length);
+    if (new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size > 1) problems.push(`"${at[0]}…" breaks at its hyphen`);
   }
   if (innerWidth < 600) return problems;
   // A phone is narrow, so many texts need two lines. On anything larger, a text that fits on one line stays on one.

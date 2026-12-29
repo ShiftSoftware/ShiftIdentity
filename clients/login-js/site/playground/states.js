@@ -187,6 +187,7 @@ export const GROUPS = [
       [...signIn, at('password'), send('password', { password: 'wrong' }), settled('password')]),
     state('password-change', 'You must change your password', 'newPassword', LOGIN, { login: [passwordChange] }, signIn),
     state('password-busy', 'Saving (loading)', 'newPassword', LOGIN, { login: [passwordChange], 'password-change/complete': [HANG] }, [...signIn, ...newPassword()]),
+    state('password-missing', 'Empty new password', 'newPassword', LOGIN, { login: [passwordChange] }, [...signIn, at('newPassword'), send('newPassword', {})]),
     state('password-mismatch', 'Passwords do not match', 'newPassword', LOGIN, { login: [passwordChange] }, [...signIn, ...newPassword('another')]),
     ...refusedPasswords,
     state('password-then-mfa', 'Changed, and a code is needed', 'mfa', LOGIN, { login: [passwordChange], 'password-change/complete': [answer('passwordChanged', (body) => { body.continuation = mfa.body; })] }, [...signIn, ...newPassword()])

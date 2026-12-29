@@ -87,7 +87,7 @@ const strings: Record<string, string> = {
   "Retry": "Повторить",
   "Scan the QR code": "Отсканируйте QR-код",
   "Scan this code with your authenticator app, or enter the setup key by hand. Then enter the 6-digit code the app shows.": "Отсканируйте код приложением-аутентификатором или введите ключ вручную. Затем введите 6-значный код из приложения.",
-  "Send email verification link": "Отправить ссылку для подтверждения почты",
+  "Send email verification link": "Отправить ссылку для подтверждения",
   "Send reset link": "Отправить ссылку для сброса",
   "Send verification link": "Отправить ссылку для подтверждения",
   "Sending request…": "Отправка запроса…",

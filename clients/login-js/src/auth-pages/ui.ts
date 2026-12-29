@@ -9,8 +9,11 @@ export const part = <T extends Element = HTMLElement>(name: string) => $<T>(`[da
 export const screenOf = (name: string) => $(`[data-screen="${name}"]`);
 export const formOf = (name: string) => $<HTMLFormElement>(`form[data-form="${name}"]`);
 
+// A line does not break inside "6-digit" or "two-factor": the joiner after the hyphen has no width.
+const joined = (text: string) => text.replace(/\b(\d|two)-(?=\p{L})/gu, '$1-\u2060');
+
 export const t = (text: string, ...values: string[]) =>
-  (state.dictionary[text] || text).replace(/\{(\d)\}/g, (_, index) => values[Number(index)] ?? '');
+  joined(state.dictionary[text] || text).replace(/\{(\d)\}/g, (_, index) => values[Number(index)] ?? '');
 
 export function setText(name: string, text: string) {
   const element = part(name);
@@ -21,7 +24,7 @@ export function bold(name: string, template: string, ...values: string[]) {
   const element = part(name);
   if (!element) return;
   element.replaceChildren();
-  for (const piece of (state.dictionary[template] || template).split(/(\{\d\})/)) {
+  for (const piece of joined(state.dictionary[template] || template).split(/(\{\d\})/)) {
     const match = /^\{(\d)\}$/.exec(piece);
     if (match) {
       const strong = document.createElement('strong');
