@@ -1,8 +1,9 @@
 // Opens the sign-in page before the app downloads, when nobody is signed in in this browser.
 //
 // Blazor finds this file by its name and calls beforeWebAssemblyStart before it downloads the app. No page has to load it.
-// An app turns it on in its settings: "ShiftIdentity": { "SignInFirst": true }. The app must have no page that people open
-// without signing in: this file knows the address, not what the page allows.
+// An app turns it on in its settings: "ShiftIdentity": { "SignInFirst": true }, in the file that has the addresses of
+// Identity. The app must have no page that people open without signing in: this file knows the address, not what the page
+// allows. With this setting, a sign-out opens the sign-in page too, and not the start page (DefaultApp in ShiftBlazor).
 //
 // It only saves a download. It protects nothing: the app and the API check the session as they do without it. So whatever
 // is missing or fails here, the app starts, and signs in by itself.
@@ -81,6 +82,8 @@ async function readSettings() {
     const response = await fetch(new URL(name, document.baseURI), { cache: 'no-cache' });
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`${name} could not be read.`);
+    // A host can answer with index.html and 200 for a file that it does not have, as Azure Static Web Apps does.
+    if (response.headers.get('content-type')?.toLowerCase().startsWith('text/html')) return null;
     return response.json();
   }));
   return (...names) => files.map((file) => names.reduce(child, file)).find((value) => value !== undefined);

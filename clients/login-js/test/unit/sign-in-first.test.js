@@ -23,6 +23,9 @@ const APP = {
 const LOCAL = { ShiftIdentity: APP.ShiftIdentity };
 const IDENTITY = { CookieDomain: 'example.com', FrontEndBaseUrl: 'https://app.example.com', ShiftIdentity: { SignInFirst: true } };
 
+const JSON_TYPE = new Headers({ 'content-type': 'application/json' });
+const PAGE = { ok: true, status: 200, headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }), json: () => Promise.reject(new SyntaxError('no JSON')) };
+
 const refusing = () => { throw new DOMException('The browser refuses.', 'SecurityError'); };
 
 function open(address, { settings = APP, cookie = '', token, base = 'https://app.example.com/', saved = memoryStorage(), environment = 'Production', ofEnvironment = null, respond } = {}) {
@@ -37,9 +40,9 @@ function open(address, { settings = APP, cookie = '', token, base = 'https://app
     Blazor: { _internal: { getApplicationEnvironment: () => environment } },
     fetch: async (to, init) => {
       requests.push([String(to), init?.cache]);
-      if (respond) return respond();
+      if (respond) return respond(String(to));
       const file = String(to).endsWith(`/appsettings.${environment}.json`) ? ofEnvironment : settings;
-      return { ok: file !== null, status: file === null ? 404 : 200, json: async () => file };
+      return { ok: file !== null, status: file === null ? 404 : 200, headers: JSON_TYPE, json: async () => file };
     }
   });
   return { left, requests, saved };
@@ -160,15 +163,30 @@ test('the names of the settings are read as .NET reads them, in upper or lower c
 
 test('when the file of the environment cannot be read, the values of another environment are not used', async () => {
   let calls = 0;
-  const respond = () => calls++ === 0 ? { ok: false, status: 503 } : { ok: true, status: 200, json: async () => APP };
+  const respond = () => calls++ === 0 ? { ok: false, status: 503 } : { ok: true, status: 200, headers: JSON_TYPE, json: async () => APP };
   assert.equal((await run('/', { respond })).sent, false);
+});
+
+test('a host that sends its start page for a missing file has no such file', async () => {
+  const missing = (name, settings) => (to) => to.endsWith(name) ? PAGE : { ok: true, status: 200, headers: JSON_TYPE, json: async () => settings };
+  assert.equal((await run('/', { respond: missing('/appsettings.Production.json', APP) })).sent, true);
+  assert.deepEqual((await run('/', { respond: missing('/appsettings.Production.json', IDENTITY) })).left, ['https://app.example.com/Identity/login']);
+  assert.equal((await run('/', { respond: missing('/appsettings.json', APP) })).sent, true);
+  const typed = (type, body) => (to) => to.endsWith('/appsettings.json') ? { ok: true, status: 200, headers: JSON_TYPE, json: async () => APP } : { ok: true, status: 200, headers: new Headers(type), json: body };
+  assert.equal((await run('/', { respond: typed({ 'content-type': 'Text/HTML' }, PAGE.json) })).sent, true);
+  // Settings with another type, or with none, are read: they can hold other values.
+  for (const type of [{}, { 'content-type': 'text/plain' }]) {
+    assert.equal((await run('/', { respond: typed(type, async () => ({ ShiftIdentity: { SignInFirst: false } })) })).sent, false);
+  }
+  // Every address answers with a page: there are no settings.
+  assert.equal((await run('/', { respond: () => PAGE })).sent, false);
 });
 
 test('when something fails, the app starts', async () => {
   const failures = {
     offline: { respond: () => Promise.reject(new TypeError('Failed to fetch')) },
     'a settings file that the server cannot send now': { respond: () => ({ ok: false, status: 503 }) },
-    'settings that are no JSON': { respond: () => ({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError('no JSON')) }) },
+    'settings that are no JSON': { respond: () => ({ ok: true, status: 200, headers: JSON_TYPE, json: () => Promise.reject(new SyntaxError('no JSON')) }) },
     'local storage that is refused': { saved: { getItem: refusing, setItem: refusing, removeItem: refusing } },
     'a full local storage': { saved: { getItem: () => null, removeItem: () => {}, setItem: refusing } },
     'an address that is no address': { settings: { ...IDENTITY, FrontEndBaseUrl: 'identity' } }
